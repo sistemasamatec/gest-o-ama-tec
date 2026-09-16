@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="pt-PT" translate="no">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AmaTec ERP</title>
+    <meta name="theme-color" content="#0f2b48" />
+    <meta name="description" content="AmaTec 365 ERP - Gestão Integrada de Eletrónica, Serviços Técnicos e Faturação" />
+    
+    <!-- Mobile & PWA Configuration -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="AmaTec 365" />
+    <meta name="application-name" content="AmaTec 365" />
+    <meta name="msapplication-TileColor" content="#0f2b48" />
+    <meta name="msapplication-TileImage" content="/icon-144.png" />
+
+    <!-- Icons -->
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="152x152" href="/icon-152.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="apple-touch-icon" sizes="192x192" href="/icon-192.png" />
+
+    <!-- Web App Manifest -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="alternate" type="application/manifest+json" href="/manifest.json" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <div id="error-overlay" style="display: none; position: fixed; inset: 0; background: red; color: white; padding: 2rem; z-index: 9999; font-family: monospace; white-space: pre-wrap; overflow: auto;"></div>
+    <script>
+      window.addEventListener('error', function(event) {
+        if (event.filename && event.filename.indexOf('content.js') !== -1) return;
+        const overlay = document.getElementById('error-overlay');
+        overlay.style.display = 'block';
+        overlay.innerText += 'Global Error: ' + event.message + '\nAt: ' + event.filename + ':' + event.lineno + '\n\n';
+      });
+      window.addEventListener('unhandledrejection', function(event) {
+        if (event.reason && event.reason.name === "FirebaseError" && event.reason.code === "unavailable") return;
+        if (!event.reason) return;
+        const msg = event.reason.message || event.reason.toString();
+        if (msg.includes("Missing or insufficient permissions") || msg.includes("Could not reach Cloud Firestore")) return;
+        if (msg.includes("WebSocket") || msg.includes("websocket") || msg.includes("HMR")) return;
+        const overlay = document.getElementById('error-overlay');
+        overlay.style.display = 'block';
+        overlay.innerText += 'Unhandled Promise Rejection: ' + (event.reason.stack || event.reason) + '\n\n';
+      });
+    </script>
+    <script>
+      // Register Progressive Web App Service Worker
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function() {
+          navigator.serviceWorker.register('/sw.js')
+            .then(function(registration) {
+              console.log('PWA ServiceWorker registered successfully with scope:', registration.scope);
+            })
+            .catch(function(err) {
+              console.log('PWA ServiceWorker registration failed:', err);
+            });
+        });
+      }
+    </script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+

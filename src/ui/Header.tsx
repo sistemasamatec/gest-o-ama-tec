@@ -1,0 +1,452 @@
+import React from "react";
+import {
+  Menu,
+  Sun,
+  Moon,
+  Bell,
+  Hash,
+  Phone,
+  AlertCircle,
+  CheckCircle,
+  XCircle,
+  Plus,
+  X,
+  FileText,
+  Calendar,
+} from "lucide-react";
+import { motion, AnimatePresence } from "motion/react";
+
+interface HeaderProps {
+  activeTab: string;
+  setActiveTab: (tab: any) => void;
+  setViewState: (state: any) => void;
+  darkMode: boolean;
+  setDarkMode: (val: boolean) => void;
+  sidebarOpen: boolean;
+  setSidebarOpen: (val: boolean) => void;
+  isOnline: boolean;
+  pendingInvoicesCount: number;
+  currentUserData: any;
+  branches: any[];
+  activeBranchId: string | null;
+  setActiveBranchId: (val: string | null) => void;
+  showNotificationsDropdown: boolean;
+  setShowNotificationsDropdown: (val: boolean) => void;
+  notificationsItems: any[];
+  handleUpdate: (id: string, updates: any, flag: boolean, collection: string) => void;
+  showToast: (msg: string) => void;
+  onDismissNotification?: (id: string) => void;
+  onClearAllNotifications?: () => void;
+}
+
+export const Header: React.FC<HeaderProps> = ({
+  activeTab,
+  setActiveTab,
+  setViewState,
+  darkMode,
+  setDarkMode,
+  sidebarOpen,
+  setSidebarOpen,
+  isOnline,
+  pendingInvoicesCount,
+  currentUserData,
+  branches,
+  activeBranchId,
+  setActiveBranchId,
+  showNotificationsDropdown,
+  setShowNotificationsDropdown,
+  notificationsItems,
+  handleUpdate,
+  showToast,
+  onDismissNotification,
+  onClearAllNotifications,
+}) => {
+  return (
+    <header
+      className={`p-3 md:py-2.5 sticky top-0 z-30 shadow-sm border-b transition-all duration-300 ${
+        darkMode ? "bg-slate-900 border-slate-800" : "bg-white border-slate-100"
+      }`}
+    >
+      <div className="max-w-[1720px] mx-auto w-full flex items-center justify-between">
+        <div className="flex items-center gap-4">
+          <button
+            onClick={() => setSidebarOpen(!sidebarOpen)}
+            className="p-2 rounded-xl cursor-pointer hover:scale-105 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all duration-300"
+          >
+            <Menu size={24} />
+          </button>
+          <div className="hidden sm:block">
+            <h1
+              className={`text-xs sm:text-sm md:text-base lg:text-lg font-black leading-tight uppercase transition-colors ${
+                darkMode ? "text-white" : "text-slate-900"
+              }`}
+            >
+              {activeTab === "dashboard"
+                ? "Painel de Controlo"
+                : activeTab === "bookings"
+                  ? "Pedidos do Site (Bookings)"
+                  : activeTab === "clients"
+                    ? "Gestão de Clientes"
+                    : activeTab === "os"
+                      ? "Ordens de Serviço"
+                      : activeTab === "finance"
+                        ? "Gestão Financeira"
+                        : activeTab === "stock"
+                          ? "Inventário & Stock"
+                          : activeTab === "employees"
+                            ? "Gestão de Equipa"
+                            : activeTab === "equipment"
+                              ? "Equipamentos"
+                              : activeTab === "users"
+                                ? "Utilizadores"
+                                : activeTab === "connect"
+                                  ? "AmaTec 365"
+                                  : "Sistema AmaTec"}
+            </h1>
+            <p className="text-[10px] font-black text-brand-accent uppercase tracking-wider">
+              Amamos a Electrônica e Tecnologia
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3">
+          {(currentUserData?.role === "admin" ||
+            currentUserData?.role === "gerente") &&
+            branches.length > 0 && (
+              <div className="hidden sm:flex items-center">
+                <select
+                  value={activeBranchId || "all"}
+                  onChange={(e) =>
+                    setActiveBranchId(
+                      e.target.value === "all" ? null : e.target.value
+                    )
+                  }
+                  className={`text-xs font-bold p-2.5 rounded-xl border outline-none appearance-none pr-8 cursor-pointer transition-colors ${
+                    darkMode
+                      ? "bg-slate-800 text-slate-200 border-slate-700 hover:border-brand-accent focus:border-brand-accent"
+                      : "bg-slate-50 text-slate-700 border-slate-100 hover:border-brand-accent focus:border-brand-accent"
+                  }`}
+                  style={{
+                    backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E")`,
+                    backgroundRepeat: "no-repeat",
+                    backgroundPosition: "right 10px center",
+                  }}
+                >
+                  <option value="all">Todas as Filiais</option>
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+          <div className="hidden lg:flex items-center gap-4 mr-4 text-[10px] md:text-xs font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">
+            <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800/50 px-2.5 py-1.5 rounded-lg border border-slate-100 dark:border-slate-800">
+              <Hash size={13} className="text-brand-accent shrink-0" />
+              <span>5001399837</span>
+            </div>
+            <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800/50 px-2.5 py-1.5 rounded-lg border border-slate-100 dark:border-slate-800">
+              <Phone size={13} className="text-brand-accent shrink-0" />
+              <span>930 372 597</span>
+            </div>
+          </div>
+
+          {/* LED Indicators */}
+          <div className="flex items-center gap-2 mr-2">
+            {/* Status AGT */}
+            <div
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all ${
+                isOnline
+                  ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20"
+                  : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20 animate-pulse"
+              }`}
+              title={
+                isOnline
+                  ? "A ligação com a AGT está ativa e estável."
+                  : "AGT indisponível. Operando em regime de contingência."
+              }
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  isOnline ? "bg-emerald-500" : "bg-amber-500"
+                } shrink-0`}
+              ></span>
+              <span className="hidden xs:inline">
+                {isOnline ? "AGT ONLINE" : "CONTINGÊNCIA"}
+              </span>
+              <span className="xs:hidden">
+                {isOnline ? "ONLINE" : "OFFLINE"}
+              </span>
+            </div>
+
+            {/* Faturas Pendentes */}
+            {pendingInvoicesCount > 0 && (
+              <div
+                onClick={() => {
+                  setActiveTab("finance");
+                  setViewState({ type: "list" });
+                }}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest border bg-brand-500/10 text-brand-500 border-brand-500/20 cursor-pointer hover:bg-brand-500/20 transition-all animate-pulse"
+                title={`${pendingInvoicesCount} faturas de contingência aguardando sincronização com os servidores da AGT.`}
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-brand-500 shrink-0"></span>
+                <span>
+                  {pendingInvoicesCount} PENDENTE
+                  {pendingInvoicesCount > 1 ? "S" : ""}
+                </span>
+              </div>
+            )}
+          </div>
+
+          <button
+            onClick={() => setDarkMode(!darkMode)}
+            className={`p-2.5 rounded-xl cursor-pointer hover:scale-110 transition-all duration-300 active:scale-90 ${
+              darkMode
+                ? "bg-slate-800 text-yellow-400 border border-slate-700 hover:bg-slate-700"
+                : "bg-slate-50 text-slate-400 border border-slate-100 hover:bg-slate-100 hover:text-slate-600"
+            }`}
+          >
+            {darkMode ? <Sun size={18} /> : <Moon size={18} />}
+          </button>
+
+          <div className="relative">
+            <div
+              onClick={() => setShowNotificationsDropdown(!showNotificationsDropdown)}
+              className={`relative p-2.5 rounded-xl cursor-pointer hover:scale-110 transition-all duration-300 active:scale-90 ${
+                darkMode
+                  ? "bg-slate-800 text-slate-400 border border-slate-700 hover:bg-slate-700"
+                  : "bg-slate-50 text-slate-400 border border-slate-100 hover:bg-slate-100 hover:text-slate-600"
+              }`}
+            >
+              <Bell size={18} />
+              {notificationsItems.length > 0 && (
+                <span
+                  className={`absolute top-2 right-2 w-2.5 h-2.5 bg-brand-500 rounded-full border-2 ${
+                    darkMode ? "border-slate-800" : "border-white"
+                  }`}
+                ></span>
+              )}
+            </div>
+
+            <AnimatePresence>
+              {showNotificationsDropdown && (
+                <motion.div
+                  key="notifications-dropdown"
+                  initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 10, scale: 0.95 }}
+                  className={`absolute right-0 top-full mt-2 w-80 md:w-96 rounded-2xl shadow-2xl border z-50 overflow-hidden ${
+                    darkMode ? "bg-slate-800 border-slate-700" : "bg-white border-slate-200"
+                  }`}
+                >
+                  <div
+                    className={`p-4 border-b ${
+                      darkMode
+                        ? "border-slate-700 backdrop-blur-md bg-slate-800/80"
+                        : "border-slate-100 bg-slate-50/80 backdrop-blur-md"
+                    } flex items-center justify-between`}
+                  >
+                    <h3 className="font-bold text-sm tracking-tight flex items-center gap-2">
+                      <Bell size={16} className="text-brand-accent delay-75" />
+                      Notificações
+                    </h3>
+                    <div className="flex items-center gap-3">
+                      {onClearAllNotifications && notificationsItems.length > 0 && (
+                        <button
+                          onClick={onClearAllNotifications}
+                          className="text-[10px] font-black uppercase tracking-wider text-slate-400 hover:text-brand-accent transition-colors"
+                        >
+                          Limpar Todas
+                        </button>
+                      )}
+                      {notificationsItems.length > 0 && (
+                        <span className="text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full bg-brand-100 text-brand-600 dark:bg-brand-900/50 dark:text-brand-400">
+                          {notificationsItems.length} Novas
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="max-h-[60vh] overflow-y-auto custom-scrollbar">
+                    {notificationsItems.length > 0 ? (
+                      <div className="p-2 space-y-2">
+                        {notificationsItems.map((notif) => (
+                          <div
+                            key={notif.id}
+                            className={`p-3 rounded-xl border ${
+                              darkMode ? "bg-slate-900 border-slate-700" : "bg-white border-slate-100"
+                            } shadow-sm flex flex-col`}
+                          >
+                            <div className="flex justify-between items-start gap-2 mb-2">
+                              <div className="flex gap-3 items-start">
+                                <div
+                                  className={`shrink-0 w-8 h-8 rounded-full flex items-center justify-center ${
+                                    notif.type === "expense_pending"
+                                      ? "bg-amber-100 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400"
+                                      : notif.type === "low_stock"
+                                        ? "bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400"
+                                        : notif.type === "leave_request" || notif.type === "leave_response"
+                                          ? "bg-indigo-100 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-400"
+                                          : notif.type === "payment_proof"
+                                            ? "bg-emerald-100 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400"
+                                            : "bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400"
+                                  }`}
+                                >
+                                  {notif.type === "leave_request" || notif.type === "leave_response" ? (
+                                    <Calendar size={14} />
+                                  ) : notif.type === "payment_proof" ? (
+                                    <CheckCircle size={14} />
+                                  ) : (
+                                    <AlertCircle size={14} />
+                                  )}
+                                </div>
+                                <div className="flex-1">
+                                  <p className="text-xs font-bold mb-0.5 text-slate-800 dark:text-white">
+                                    {notif.title}
+                                  </p>
+                                  <p className="text-[10px] text-slate-600 dark:text-slate-400 mb-0">
+                                    {notif.description}
+                                  </p>
+                                </div>
+                              </div>
+                              {onDismissNotification && (
+                                <button
+                                  onClick={() => onDismissNotification(notif.id)}
+                                  className="p-1 text-slate-400 hover:text-rose-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-all shrink-0"
+                                  title="Ocultar"
+                                >
+                                  <X size={12} />
+                                </button>
+                              )}
+                            </div>
+                            {notif.type === "expense_pending" && (
+                              <div className="flex items-center gap-2 mt-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                                <button
+                                  onClick={() => {
+                                    handleUpdate(notif.id, { status: "approved" }, false, "transactions");
+                                    showToast("Despesa Aprovada!");
+                                  }}
+                                  className="flex-1 py-1.5 bg-emerald-50 text-emerald-600 hover:bg-emerald-100 dark:bg-emerald-900/20 dark:text-emerald-400 dark:hover:bg-emerald-900/40 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors flex items-center justify-center gap-1.5"
+                                >
+                                  <CheckCircle size={12} /> Aprovar
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    handleUpdate(notif.id, { status: "rejected" }, false, "transactions");
+                                    showToast("Despesa Rejeitada!");
+                                  }}
+                                  className="flex-1 py-1.5 bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/40 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors flex items-center justify-center gap-1.5"
+                                >
+                                  <XCircle size={12} /> Rejeitar
+                                </button>
+                              </div>
+                            )}
+                            {notif.type === "low_stock" && (
+                              <div className="flex items-center gap-2 mt-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                                <button
+                                  onClick={() => {
+                                    setActiveTab("procurement");
+                                    setViewState({
+                                      type: "add",
+                                      tab: "procurement",
+                                      initialData: {
+                                        date: new Date().toISOString().split("T")[0],
+                                        marketType: "online",
+                                        items: [
+                                          {
+                                            description: `Reposição de Stock: ${notif.itemName}`,
+                                            quantity: Math.max(1, notif.minQuantity * 2 - notif.quantity),
+                                            unitPrice: notif.purchasePrice || 0,
+                                            total: Math.max(1, notif.minQuantity * 2 - notif.quantity) * (notif.purchasePrice || 0),
+                                            stockItemId: notif.stockItemId,
+                                          },
+                                        ],
+                                      },
+                                    });
+                                    setShowNotificationsDropdown(false);
+                                  }}
+                                  className="flex-1 py-1.5 bg-indigo-50 text-indigo-600 hover:bg-indigo-100 dark:bg-indigo-900/20 dark:text-indigo-400 dark:hover:bg-indigo-900/40 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors flex items-center justify-center gap-1.5"
+                                >
+                                  <Plus size={12} /> Criar Ordem de Compra
+                                </button>
+                              </div>
+                            )}
+                            {notif.type === "leave_request" && (
+                              <div className="flex items-center gap-2 mt-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                                <button
+                                  onClick={() => {
+                                    setActiveTab("hr");
+                                    setShowNotificationsDropdown(false);
+                                  }}
+                                  className="flex-1 py-1.5 bg-indigo-50 text-indigo-600 hover:bg-indigo-100 dark:bg-indigo-900/20 dark:text-indigo-400 dark:hover:bg-indigo-900/40 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors flex items-center justify-center gap-1.5"
+                                >
+                                  <Calendar size={12} /> Rever Pedido de Ausência (RH)
+                                </button>
+                              </div>
+                            )}
+                            {notif.type === "leave_response" && (
+                              <div className="flex items-center gap-2 mt-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                                <button
+                                  onClick={() => {
+                                    setActiveTab("my_leaves");
+                                    setShowNotificationsDropdown(false);
+                                  }}
+                                  className="flex-1 py-1.5 bg-indigo-50 text-indigo-600 hover:bg-indigo-100 dark:bg-indigo-900/20 dark:text-indigo-400 dark:hover:bg-indigo-900/40 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors flex items-center justify-center gap-1.5"
+                                >
+                                  <Calendar size={12} /> Ver As Minhas Ausências
+                                </button>
+                              </div>
+                            )}
+                            {(notif.type === "negotiation_proposal" || notif.type === "payment_proof") && notif.osId && (
+                              <div className="flex items-center gap-2 mt-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                                <button
+                                  onClick={() => {
+                                    setActiveTab("os");
+                                    setViewState({ type: "detail", id: notif.osId });
+                                    setShowNotificationsDropdown(false);
+                                  }}
+                                  className="flex-1 py-1.5 bg-blue-50 text-blue-600 hover:bg-blue-100 dark:bg-blue-900/20 dark:text-blue-400 dark:hover:bg-blue-900/40 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors flex items-center justify-center gap-1.5"
+                                >
+                                  <FileText size={12} /> Abrir OS {notif.osNumber || ''}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="p-8 text-center text-slate-400 flex flex-col items-center">
+                        <CheckCircle size={32} className="mb-3 opacity-20" />
+                        <p className="text-sm font-bold opacity-50">Tudo limpo!</p>
+                        <p className="text-[10px] uppercase tracking-widest opacity-40 mt-1">
+                          Nenhuma notificação pendente
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
+          <div className="h-8 w-px bg-slate-200 dark:bg-slate-800 mx-1 hidden sm:block"></div>
+
+          <div className="flex items-center gap-3 pl-1">
+            <div className="hidden sm:block text-right">
+              <p className="text-[10px] font-black uppercase leading-none mb-0.5 text-slate-800 dark:text-slate-150">
+                {currentUserData?.name || "Utilizador"}
+              </p>
+              <p className="text-[8px] font-bold text-brand-accent uppercase tracking-tighter">
+                {currentUserData?.role || "Acesso"}
+              </p>
+            </div>
+            <div className="w-9 h-9 bg-brand-gradient rounded-xl flex items-center justify-center text-white font-black text-xs shadow-lg shadow-brand-accent/20">
+              {(currentUserData?.name || "U").charAt(0).toUpperCase()}
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+  );
+};

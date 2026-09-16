@@ -1,0 +1,128 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    
+    // Auxiliar: Obter documento do utilizador no Firestore
+    function getUserData() {
+      return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+    }
+    
+    // Auxiliar: Obter o ID da empresa do utilizador (companyId)
+    function getUserCompanyId() {
+      return getUserData().companyId;
+    }
+    
+    // Auxiliar: Verificar se é Super Admin
+    function isSuperAdmin() {
+      return request.auth != null 
+        && getUserData().role == 'admin' 
+        && ('isSuperAdmin' in getUserData() && getUserData().isSuperAdmin == true);
+    }
+    
+    // Auxiliar: Verificar se o utilizador pertence à empresa do caminho
+    function isUserInTenant(companyId) {
+      return request.auth != null && (
+        getUserCompanyId() == companyId || isSuperAdmin()
+      );
+    }
+
+    // Auxiliar: Permissões do Módulo de Stock (Apenas Gestores / Comercial)
+    function isStockAuthorized() {
+      return getUserData().role in ['admin', 'gerente', 'vendedor', 'caixa'];
+    }
+
+    // Auxiliar: Permissões do Módulo de Património / Inventário (Apenas Gestores / Comercial)
+    function isPatrimonyAuthorized() {
+      return getUserData().role in ['admin', 'gerente', 'vendedor', 'caixa'];
+    }
+
+    // ------------------------------------------------------------------
+    // Regras para Imagens de Stock
+    // Path: stock/{companyId}/{itemId}/{filename}
+    // ------------------------------------------------------------------
+    match /stock/{companyId}/{itemId}/{filename} {
+      // Leitura permitida aos utilizadores autenticados do mesmo tenant
+      allow read: if isUserInTenant(companyId);
+      
+      // Criação e Atualização de Imagens (Apenas admin, gerente, vendedor, caixa)
+      allow create, update: if isUserInTenant(companyId) 
+        && isStockAuthorized()
+        && request.resource.contentType.matches('image/(jpeg|png|webp)')
+        && request.resource.size <= 5 * 1024 * 1024;
+        
+      // Eliminação de Imagens
+      allow delete: if isUserInTenant(companyId)
+        && isStockAuthorized();
+    }
+
+    // ------------------------------------------------------------------
+    // Regras para Imagens de Património / Inventário
+    // Path: patrimony/{companyId}/{patrimonyId}/{filename}
+    // ------------------------------------------------------------------
+    match /patrimony/{companyId}/{patrimonyId}/{filename} {
+      // Leitura permitida aos utilizadores autenticados do mesmo tenant
+      allow read: if isUserInTenant(companyId);
+      
+      // Criação e Atualização de Imagens (Apenas admin, gerente, vendedor, caixa)
+      allow create, update: if isUserInTenant(companyId) 
+        && isPatrimonyAuthorized()
+        && request.resource.contentType.matches('image/(jpeg|png|webp)')
+        && request.resource.size <= 5 * 1024 * 1024;
+        
+      // Eliminação de Imagens
+      allow delete: if isUserInTenant(companyId)
+        && isPatrimonyAuthorized();
+    }
+
+    // ------------------------------------------------------------------
+    // Regras para Imagens de Anúncios / Marketplace (AmaTec Connect)
+    // Path: connect_listings/{companyId}/{listingId}/{filename}
+    // ------------------------------------------------------------------
+    match /connect_listings/{companyId}/{listingId}/{filename} {
+      // Leitura pública para o marketplace e catálogo de anúncios
+      allow read: if true;
+      
+      // Criação e Atualização de Imagens por utilizadores autenticados
+      allow create, update: if request.auth != null
+        && request.resource.contentType.matches('image/(jpeg|png|webp)')
+        && request.resource.size <= 8 * 1024 * 1024;
+        
+      // Eliminação de Imagens
+      allow delete: if request.auth != null;
+    }
+
+    // ------------------------------------------------------------------
+    // Regras para Comprovativos da Tesouraria / Gestão Operacional
+    // Path: receipts/{filename}
+    // Apenas Administrador, Gerente, Financeiro e Caixa podem carregar comprovativos.
+    // ------------------------------------------------------------------
+    match /receipts/{filename} {
+      allow read: if request.auth != null;
+      allow create, update: if request.auth != null
+        && getUserData().role in ['admin', 'gerente', 'financeiro', 'caixa']
+        && (
+          request.resource.contentType.matches('image/(jpeg|png|webp|jpg)') ||
+          request.resource.contentType == 'application/pdf'
+        )
+        && request.resource.size <= 10 * 1024 * 1024;
+      allow delete: if request.auth != null && (isSuperAdmin() || getUserData().role in ['admin', 'gerente']);
+    }
+
+    // ------------------------------------------------------------------
+    // Regras para Documentos Internos (Normas Internas)
+    // Path: internal-documents/{allPaths=**} e internal_documents/{allPaths=**}
+    // ------------------------------------------------------------------
+    match /internal-documents/{allPaths=**} {
+      allow read, write: if true;
+    }
+
+    match /internal_documents/{allPaths=**} {
+      allow read, write: if true;
+    }
+
+    // Regra de compatibilidade/fallback para todos os caminhos no Storage
+    match /{allPaths=**} {
+      allow read, write: if true;
+    }
+  }
+}

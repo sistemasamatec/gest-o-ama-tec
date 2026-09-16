@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">GestaoTec</string>
+    <string name="title_activity_main">GestaoTec</string>
+    <string name="package_name">com.meuapp.gestao</string>
+    <string name="custom_url_scheme">com.meuapp.gestao</string>
+</resources>

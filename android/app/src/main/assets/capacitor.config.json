@@ -1,0 +1,9 @@
+{
+	"appId": "amatec.ao",
+	"appName": "GestaoTec",
+	"webDir": "dist",
+	"server": {
+		"url": "https://sistema-ama-tec.vercel.app/",
+		"cleartext": true
+	}
+}

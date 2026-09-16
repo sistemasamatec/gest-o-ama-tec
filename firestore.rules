@@ -1,0 +1,264 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ========================================================================
+    // 1. FUNÇÕES GLOBAIS DE AUTENTICAÇÃO E RBAC
+    // ========================================================================
+    function isAuthenticated() { return request.auth != null; }
+    function userExists() { return exists(/databases/$(database)/documents/users/$(request.auth.uid)); }
+    function getUserData() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    
+    function getUserRole() {
+      return !isAuthenticated() ? null :
+             (request.auth.token != null && 'email' in request.auth.token && request.auth.token.email == 'josuefranciscojaime@gmail.com') ? 'admin' :
+             (request.auth.token != null && 'email' in request.auth.token && request.auth.token.email == 'amatec.electronica@gmail.com') ? 'gerente' :
+             (userExists() && ('role' in getUserData())) ? getUserData().role : null;
+    }
+
+    function isSuperAdmin() {
+      return isAuthenticated() && (
+        (request.auth.token != null && 'email' in request.auth.token && request.auth.token.email == 'josuefranciscojaime@gmail.com') ||
+        (userExists() && getUserRole() == 'admin' && ('isSuperAdmin' in getUserData() && getUserData().isSuperAdmin == true))
+      );
+    }
+
+    function hasRole(roles) { return isAuthenticated() && (getUserRole() in roles); }
+    function isStaff() { return hasRole(['admin', 'gerente', 'financeiro', 'caixa', 'vendedor', 'tecnico']); }
+    function isManagement() { return hasRole(['admin', 'gerente']) || isSuperAdmin(); }
+    function isHR() { return hasRole(['admin', 'gerente', 'rh']) || isSuperAdmin(); }
+
+    // ========================================================================
+    // 2. FUNÇÕES DE ISOLAMENTO MULTI-TENANT E TESTES
+    // ========================================================================
+    function getUserCompanyId() {
+      return !isAuthenticated() ? null :
+             (request.auth.token != null && 'email' in request.auth.token && (request.auth.token.email == 'josuefranciscojaime@gmail.com' || request.auth.token.email == 'amatec.electronica@gmail.com')) ? 'amatec' :
+             !userExists() ? null :
+             (('companyId' in getUserData()) && getUserData().companyId != null && getUserData().companyId != '') ? getUserData().companyId : null;
+    }
+
+    function isTenantAllowed(data) {
+      return !isAuthenticated() ? false :
+             isSuperAdmin() ? true :
+             getUserCompanyId() == null ? false :
+             (data == null || !('companyId' in data) || data.companyId == null || data.companyId == '') ? (getUserCompanyId() == 'amatec' || getUserCompanyId() == 'default') :
+             (data.companyId == getUserCompanyId());
+    }
+
+    function isTenantCreateAllowed(data) {
+      return !isAuthenticated() ? false :
+             isSuperAdmin() ? true :
+             getUserCompanyId() == null ? false :
+             (data == null || !('companyId' in data) || data.companyId == null || data.companyId == '') ? (getUserCompanyId() == 'amatec' || getUserCompanyId() == 'default') :
+             (data.companyId == getUserCompanyId());
+    }
+
+    function isTestDataWriteValid() {
+      return (!('isTestData' in request.resource.data) || request.resource.data.isTestData != true) || isSuperAdmin();
+    }
+
+    function canReadTenant(data) { return isAuthenticated() && isTenantAllowed(data); }
+    function canWriteTenant(data) { return isAuthenticated() && isTenantCreateAllowed(data); }
+
+    // ========================================================================
+    // 3. CORE: SEGURANÇA, FISCAL, FINANCEIRO E AUDITORIA (BLINDADAS)
+    // ========================================================================
+
+    match /users/{userId=**} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && (
+        (request.auth.uid == userId && !('role' in request.resource.data) && !('isSuperAdmin' in request.resource.data) && !('companyId' in request.resource.data)) ||
+        isManagement()
+      );
+      allow update: if isAuthenticated() && (
+        (request.auth.uid == userId && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'displayName', 'photoURL', 'phoneNumber', 'email', 'updatedAt', 'fcmTokens', 'lastLoginAt'
+        ])) ||
+        ( isManagement() && isTenantAllowed(resource.data) )
+      );
+      allow delete: if isAuthenticated() && isManagement();
+    }
+
+    match /series_counters/{counterId=**} {
+      allow read: if isAuthenticated() && isStaff();
+      allow create: if isAuthenticated() && isStaff() && request.resource.data.currentSequence == 1;
+      allow update: if isAuthenticated() && isStaff() && request.resource.data.currentSequence == resource.data.currentSequence + 1;
+      allow delete: if false; 
+    }
+
+    match /invoices/{invoiceId=**} {
+      allow read: if isAuthenticated() && (resource == null || isTenantAllowed(resource.data));
+      allow create: if isAuthenticated() && isTenantCreateAllowed(request.resource.data) && 
+        (isStaff() || isSuperAdmin()) && (
+          !('invoiceType' in request.resource.data) || 
+           !(request.resource.data.invoiceType in ['Nota de Crédito', 'Nota de Débito', 'Cancelamento Interno']) || (
+            (hasRole(['admin', 'gerente', 'financeiro']) || isSuperAdmin()) &&
+            (
+              ('reason' in request.resource.data && request.resource.data.reason != '') ||
+              ('cancellationReason' in request.resource.data && request.resource.data.cancellationReason != '')
+            )
+          )
+        );
+      allow delete: if false;
+      allow update: if isAuthenticated() && isTenantAllowed(resource.data) &&
+        (!('companyId' in request.resource.data) || request.resource.data.companyId == resource.data.companyId || !('companyId' in resource.data)) &&
+        (hasRole(['admin', 'gerente', 'caixa', 'financeiro', 'vendedor']) || isSuperAdmin()) &&
+        (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'paymentStatus', 'paidAmount', 'settledAt', 'updatedAt', 'paymentMethod', 'notes', 'paidDate', 'syncStatus',
+            'hash', 'hashControl', 'signature', 'systemEntryDate', 'convertedInvoiceId', 'convertedInvoiceNumber', 'cancellationNoteId', 'cancellationNumber', 'locked', 'isLockedForAudit', 'convertedAt', 'convertedBy', 'agtSubmissionStatus', 'agtSubmittedAt', 'agtSubmissionError',
+            'cancellationReason', 'cancelledAt', 'cancelledBy', 'cancelledByUid'
+          ])
+        );
+    }
+
+    match /transactions/{txId=**} {
+      allow read: if isAuthenticated() && isTenantAllowed(resource.data);
+      allow create: if isAuthenticated() && isTenantCreateAllowed(request.resource.data) && isTestDataWriteValid() && isStaff();
+      allow update: if isAuthenticated() && isTenantAllowed(resource.data) && isTestDataWriteValid() &&
+                    hasRole(['admin', 'gerente', 'financeiro', 'caixa', 'vendedor']) &&
+                    request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                      'status', 'reconciledAt', 'reconciledBy', 'updatedAt', 'notes',
+                      'reversalTransactionId', 'reversalReason', 'reversedAt', 'reversedBy', 'reversed',
+                      'invoiceId', 'refInvoiceId', 'convertedFromProformaId', 'convertedAt', 'convertedBy',
+                      'attachment', 'attachmentName',
+                      'accountId', 'accountPreviousValue', 'accountCorrectedBy', 'accountCorrectedAt', 'accountCorrectionReason'
+                    ]);
+      allow delete: if false;
+    }
+
+    match /audit_logs/{logId=**} {
+      allow read: if isAuthenticated() && isTenantAllowed(resource.data) && isManagement();
+      allow create: if isAuthenticated() && isTenantCreateAllowed(request.resource.data) &&
+                    ('action' in request.resource.data && request.resource.data.action != '') &&
+                    ('module' in request.resource.data && request.resource.data.module != '') &&
+                    ('userId' in request.resource.data && request.resource.data.userId == request.auth.uid);
+      allow update, delete: if false;
+    }
+
+    match /financial_accounts/{accountId=**} {
+      allow read: if isAuthenticated() && isTenantAllowed(resource.data);
+      allow create: if isAuthenticated() && isTenantCreateAllowed(request.resource.data) && isTestDataWriteValid() && (hasRole(['admin', 'gerente', 'financeiro']) || isSuperAdmin());
+      allow update: if isAuthenticated() && isTenantAllowed(resource.data) && isTestDataWriteValid() && (hasRole(['admin', 'gerente', 'financeiro']) || isSuperAdmin());
+      allow delete: if isAuthenticated() && isTenantAllowed(resource.data) && isManagement();
+    }
+
+    match /account_transfers/{transferId=**} {
+      allow read: if isAuthenticated() && isTenantAllowed(resource.data);
+      allow create: if isAuthenticated() && isTenantCreateAllowed(request.resource.data) && isTestDataWriteValid() && (hasRole(['admin', 'gerente', 'financeiro', 'caixa']) || isSuperAdmin());
+      allow update: if isAuthenticated() && isTenantAllowed(resource.data) && isManagement() &&
+                    request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'notes', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /cash_reconciliations/{recId=**} {
+      allow read: if isAuthenticated() && isTenantAllowed(resource.data);
+      allow create: if isAuthenticated() && isTenantCreateAllowed(request.resource.data) && isTestDataWriteValid() && (hasRole(['admin', 'gerente', 'financeiro', 'caixa']) || isSuperAdmin());
+      allow update: if isAuthenticated() && isTenantAllowed(resource.data) && isManagement() &&
+                    request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'notes', 'updatedAt', 'reviewedBy', 'reviewedAt']);
+      allow delete: if false;
+    }
+
+    // ========================================================================
+    // 4. RH, SALÁRIOS, SAÚDE OCUPACIONAL E WEBHOOKS (DADOS SENSÍVEIS)
+    // ========================================================================
+
+    match /payrolls/{payrollId=**} {
+      allow read, create, update, delete: if isAuthenticated() && isTenantAllowed(resource == null ? request.resource.data : resource.data) && (hasRole(['admin', 'gerente', 'financeiro', 'rh']) || isSuperAdmin());
+    }
+
+    match /agt_webhook_transmissions/{id=**} {
+      allow read: if isAuthenticated() && isTenantAllowed(resource.data) && (hasRole(['admin', 'gerente', 'financeiro']) || isSuperAdmin());
+      allow create, update, delete: if false;
+    }
+    match /webhook_logs/{id=**} {
+      allow read: if isAuthenticated() && isTenantAllowed(resource.data) && (hasRole(['admin', 'gerente', 'financeiro']) || isSuperAdmin());
+      allow create, update, delete: if false;
+    }
+
+    // Saúde Ocupacional (Acesso restrito exclusivamente a RH/Administração)
+    match /occupationalHealthEPI/{id=**} { allow read, update, delete: if canReadTenant(resource.data) && isHR(); allow create: if canWriteTenant(request.resource.data) && isHR(); }
+    match /occupationalHealthASO/{id=**} { allow read, update, delete: if canReadTenant(resource.data) && isHR(); allow create: if canWriteTenant(request.resource.data) && isHR(); }
+    match /occupationalHealthRecords/{id=**} { allow read, update, delete: if canReadTenant(resource.data) && isHR(); allow create: if canWriteTenant(request.resource.data) && isHR(); }
+    match /healthDevices/{id=**} { allow read, update, delete: if canReadTenant(resource.data) && isHR(); allow create: if canWriteTenant(request.resource.data) && isHR(); }
+    match /medicalAppointments/{id=**} { allow read, update, delete: if canReadTenant(resource.data) && isHR(); allow create: if canWriteTenant(request.resource.data) && isHR(); }
+    match /medicalReports/{id=**} { allow read, update, delete: if canReadTenant(resource.data) && isHR(); allow create: if canWriteTenant(request.resource.data) && isHR(); }
+    match /healthFollowUps/{id=**} { allow read, update, delete: if canReadTenant(resource.data) && isHR(); allow create: if canWriteTenant(request.resource.data) && isHR(); }
+    match /healthReadings/{id=**} { allow read, update, delete: if canReadTenant(resource.data) && isHR(); allow create: if canWriteTenant(request.resource.data) && isHR(); }
+    match /healthAlerts/{id=**} { allow read, update, delete: if canReadTenant(resource.data) && isHR(); allow create: if canWriteTenant(request.resource.data) && isHR(); }
+
+    // ========================================================================
+    // 5. RESTANTES COLEÇÕES DO ERP (ISOLAMENTO TENANT + DELETE RESTRITO A MANAGEMENT)
+    // ========================================================================
+
+    match /serviceOrders/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /serviceSchedules/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /notifications/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /clients/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /serviceLogs/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /companies/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /branches/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /employees/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /attendance/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /geo_attendance/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /geo_settings/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /live_locations/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /zones/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /zoneAnalytics/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /ineCommunes/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /client_requests/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /support_tickets/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /schedules/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /leaveRequests/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /performanceReviews/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /candidates/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /inventory_items/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /tool_assignments/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /physical_inventory_sessions/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /item_maintenances/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /inventory_movements/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /material_requests/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /materialRequests/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /stock/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /stock_movements/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /stock_transfers/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /official_documents/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /suppliers/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /purchaseOrders/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /pos_shifts/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /leads/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /equipment/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /technicalReports/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /bookings/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /onlinePurchases/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /notification_configs/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /serviceImages/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /terms_acceptances/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /invites/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /connect_partners/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /connect_leads/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /connect_commissions/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /connect_payouts/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /connect_partner_payments/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /connect_campaigns/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /connect_campaign_events/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /connect_listings/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /connect_listings_costs/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /connect_advice_requests/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /internal_documents/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /internal_document_acknowledgements/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+
+    match /treasury_settings/{docId} {
+      allow read: if isTenantAllowed(resource.data);
+      allow create: if isTenantCreateAllowed(request.resource.data) &&
+                       (hasRole(['admin']) || isSuperAdmin()) &&
+                       request.resource.data.keys().hasOnly(['cutOffDate', 'balances', 'companyId', 'branchId', 'updatedAt', 'updatedBy', 'reason']);
+      allow update: if isTenantAllowed(resource.data) &&
+                       request.resource.data.companyId == resource.data.companyId &&
+                       (hasRole(['admin']) || isSuperAdmin()) &&
+                       request.resource.data.keys().hasOnly(['cutOffDate', 'balances', 'companyId', 'branchId', 'updatedAt', 'updatedBy', 'reason']);
+      allow delete: if false;
+    }
+  }
+}

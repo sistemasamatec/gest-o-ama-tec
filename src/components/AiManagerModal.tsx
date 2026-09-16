@@ -1,0 +1,99 @@
+import React, { useState, useEffect } from "react";
+import { motion } from "motion/react";
+import { X, BrainCircuit, Loader2 } from "lucide-react";
+import Markdown from "react-markdown";
+import { generateManagerInsights } from "../services/aiService";
+
+interface AiManagerModalProps {
+  stats: any;
+  bankBalance: number;
+  onClose: () => void;
+}
+
+export function AiManagerModal({
+  stats,
+  bankBalance,
+  onClose,
+}: AiManagerModalProps) {
+  const [loading, setLoading] = useState(true);
+  const [insights, setInsights] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const fetchInsights = async () => {
+      try {
+        const dashboardData = {
+          bankBalance,
+          ...stats,
+        };
+        const result = await generateManagerInsights(dashboardData);
+        setInsights(result);
+      } catch (err: any) {
+        setError(err.message || "Erro desconhecido ao gerar insights.");
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchInsights();
+  }, [stats, bankBalance]);
+
+  return (
+    <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+      <motion.div
+        initial={{ opacity: 0, scale: 0.95 }}
+        animate={{ opacity: 1, scale: 1 }}
+        className="bg-white dark:bg-slate-900 rounded-3xl p-6 w-full max-w-2xl shadow-xl border border-slate-100 dark:border-slate-800 flex flex-col max-h-[90vh]"
+      >
+        <div className="flex items-center justify-between mb-6 flex-shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="p-2 bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 rounded-xl">
+              <BrainCircuit size={24} />
+            </div>
+            <div>
+              <h2 className="text-xl font-black text-slate-900 dark:text-white uppercase tracking-tight">
+                Estratégia e Insights IA
+              </h2>
+              <p className="text-xs text-slate-500 font-bold">
+                Resumo Organizacional
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"
+          >
+            <X size={20} />
+          </button>
+        </div>
+
+        <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-emerald-100 dark:border-emerald-900/30 min-h-[200px] flex-1 overflow-y-auto">
+          {loading ? (
+            <div className="flex flex-col items-center justify-center h-full text-slate-400 space-y-3 py-8">
+              <Loader2 className="animate-spin text-emerald-500" size={32} />
+              <p className="text-sm font-bold animate-pulse">
+                A analisar métricas e a processar diretivas de otimização...
+              </p>
+            </div>
+          ) : error ? (
+            <div className="text-red-500 text-sm font-bold text-center py-8">
+              {error}
+            </div>
+          ) : (
+            <div className="prose prose-sm dark:prose-invert max-w-none text-slate-700 dark:text-slate-300 font-medium">
+              <Markdown>{insights}</Markdown>
+            </div>
+          )}
+        </div>
+
+        <div className="mt-6 flex justify-end flex-shrink-0">
+          <button
+            onClick={onClose}
+            className="px-6 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-white rounded-xl text-xs font-black uppercase tracking-widest transition-colors"
+          >
+            Fechar
+          </button>
+        </div>
+      </motion.div>
+    </div>
+  );
+}

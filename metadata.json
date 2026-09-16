@@ -1,0 +1,10 @@
+{
+  "name": "gestao-tec",
+  "description": "Aplicacao profissional para gestao de assistencia",
+  "requestFramePermissions": [
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

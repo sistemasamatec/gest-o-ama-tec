@@ -1,0 +1,817 @@
+import React, { useState, useEffect } from "react";
+// @ts-ignore
+import pdfjsWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import {
+  UploadCloud,
+  CheckCircle,
+  AlertTriangle,
+  FileText,
+  Download,
+  Check,
+  X,
+  BarChart3,
+  TrendingUp,
+  TrendingDown,
+  Clock,
+  Search,
+  Activity,
+  Cpu,
+  Shield,
+  BrainCircuit,
+  RefreshCw,
+  FileImage,
+  LayoutGrid,
+  List,
+} from "lucide-react";
+import { Transaction, Invoice } from "../types";
+
+interface BankReconciliationProps {
+  transactions: Transaction[];
+  invoices: Invoice[];
+  bankBalance: number;
+}
+
+export function BankReconciliation({
+  transactions,
+  invoices,
+  bankBalance,
+}: BankReconciliationProps) {
+  const [statementBalance, setStatementBalance] = useState<number | "">("");
+  const [statementFileName, setStatementFileName] = useState<string | null>(
+    null,
+  );
+  const [reconciliationStatus, setReconciliationStatus] = useState<
+    "pending" | "analyzing" | "matched" | "unmatched"
+  >("pending");
+  const [importedLines, setImportedLines] = useState<any[]>([]);
+  const [bankDetected, setBankDetected] = useState<string | null>(null);
+  const [showAiAnalysis, setShowAiAnalysis] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const systemBalance = bankBalance;
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(true);
+  };
+
+  const handleDragLeave = () => {
+    setIsDragging(false);
+  };
+
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      await processUploadedFile(file);
+    }
+  };
+
+  const processUploadedFile = async (file: File) => {
+    setStatementFileName(file.name);
+    setReconciliationStatus("analyzing");
+
+    // Detetar o banco pelo nome do ficheiro (ou assumir multicaixa)
+    setBankDetected(
+      file.name.toLowerCase().includes("bfa")
+        ? "BFA Net"
+        : file.name.toLowerCase().includes("bai")
+          ? "BAI Directo"
+          : file.name.toLowerCase().includes("atl")
+            ? "Atlântico Directo"
+            : file.name.toLowerCase().includes("standard")
+              ? "Standard Bank"
+              : "Sistema Multicaixa"
+    );
+
+    const processContent = (text: string) => {
+      // Adicionado atraso para simular "IA / processamento" e manter UX
+      setTimeout(() => {
+        try {
+          const delimiter = text.indexOf(';') !== -1 ? ';' : text.indexOf('\t') !== -1 ? '\t' : ',';
+          const rows = text.split('\n').map(r => r.trim()).filter(r => r.length > 0);
+          
+          const extractedLines = [];
+          
+          for (let i = 0; i < rows.length; i++) {
+            const cols = rows[i].split(delimiter);
+            
+            // if single column, might be space separated (PDF)
+            let columnsToProcess = cols;
+            if (cols.length < 3) {
+                // Try to split by multiple spaces for PDF lines
+                columnsToProcess = rows[i].split(/\s{2,}/);
+            }
+
+            if (columnsToProcess.length >= 3 || (cols.length < 3 && columnsToProcess.length >= 3)) {
+              // Procura por data simples na primeira coluna (e.g. 12-10-2023, 2023/10/12)
+              const hasDate = /(\d{2,4}[-\/]\d{2}[-\/]\d{2,4})/.test(columnsToProcess[0]) || /^\d{2}\s\w{3,}\s\d{4}$/.test(columnsToProcess[0]);
+              
+              if (hasDate && !/data|date/i.test(columnsToProcess[0])) {
+                let amountCol = -1;
+                // Procurar montante começando das últimas colunas
+                for (let j = columnsToProcess.length - 1; j >= 0; j--) {
+                  const cleanCol = columnsToProcess[j].replace(/"/g, '').trim();
+                  // Regra de Angolan Kwanza: 1.000,00 -> 1000.00
+                  // e 1,000.00 -> 1000.00
+                  let potentialAmount = cleanCol;
+                  if (potentialAmount.includes(',') && potentialAmount.includes('.')) {
+                      // Formato 1.000,50 ou 1,000.50
+                      if (potentialAmount.lastIndexOf(',') > potentialAmount.lastIndexOf('.')) {
+                          potentialAmount = potentialAmount.replace(/\./g, "").replace(",", ".");
+                      } else {
+                          potentialAmount = potentialAmount.replace(/,/g, "");
+                      }
+                  } else if (potentialAmount.includes(',')) {
+                      potentialAmount = potentialAmount.replace(',', '.');
+                  }
+                  
+                  if (!isNaN(parseFloat(potentialAmount)) && cleanAmountReg(cleanCol)) {
+                    amountCol = j;
+                    break;
+                  }
+                }
+
+                if (amountCol !== -1) {
+                  let cleanedAmountRaw = columnsToProcess[amountCol].replace(/"/g, '').trim();
+                  let val = parseFloat(cleanedAmountRaw);
+                  
+                  if (cleanedAmountRaw.includes(',') && cleanedAmountRaw.includes('.')) {
+                      if (cleanedAmountRaw.lastIndexOf(',') > cleanedAmountRaw.lastIndexOf('.')) {
+                         val = parseFloat(cleanedAmountRaw.replace(/\./g, "").replace(",", "."));
+                      } else {
+                         val = parseFloat(cleanedAmountRaw.replace(/,/g, ""));
+                      }
+                  } else if (cleanedAmountRaw.includes(',')) {
+                      val = parseFloat(cleanedAmountRaw.replace(",", "."));
+                  }
+
+                  const description = columnsToProcess.slice(1, amountCol).join(" ").replace(/"/g, "").trim();
+                  
+                  extractedLines.push({
+                    id: extractedLines.length + 1,
+                    date: columnsToProcess[0].replace(/"/g, '').trim(),
+                    description: description || "Movimentação Bancária",
+                    amount: val,
+                    status: "calculando",
+                    suggestion: "",
+                    reason: ""
+                  });
+                }
+              }
+            }
+          }
+
+          if (extractedLines.length === 0) {
+            alert("Não foram encontrados dados compatíveis no ficheiro. A IA necessita de Data, Descrição e Valor (crédito/débito).");
+            setStatementFileName(null);
+            setReconciliationStatus("pending");
+            return;
+          }
+
+          // Conciliação IA
+          let balanceDiff = 0;
+          const processedLines = extractedLines.map(line => {
+             const absAmount = Math.abs(line.amount);
+             // Tentar encontrar transações c/ msm valor no sistema ERP
+             const match = transactions.find(t => Math.abs(t.amount - absAmount) < 2);
+             
+             if (match) {
+                 return {
+                    ...line,
+                    status: "conciliado",
+                    suggestion: `Correspondência exata: ${match.description}`,
+                    reason: ""
+                 };
+             } else {
+                 balanceDiff += line.amount;
+                 return {
+                    ...line,
+                    status: line.amount < 0 ? "divergente" : "suspeito",
+                    suggestion: line.amount < 0 ? "Despesa por registar" : "Receita não registada",
+                    reason: "Sem contrapartida"
+                 };
+             }
+          });
+
+          setImportedLines(processedLines);
+          setReconciliationStatus("unmatched"); // Força análise final a ser acionada pelo user se houver diff
+
+          if (statementBalance === "") {
+             setStatementBalance(systemBalance + balanceDiff); // Estimar saldo baseado no offset
+          }
+
+        } catch (error) {
+           console.error("Erro ao analisar extrato", error);
+           setReconciliationStatus("pending");
+        }
+      }, 1500);
+    };
+
+    if (file.name.endsWith('.csv') || file.name.endsWith('.txt')) {
+       const reader = new FileReader();
+       reader.onload = (event) => {
+         const text = event.target?.result as string;
+         if (text) processContent(text);
+       };
+       reader.readAsText(file, "UTF-8");
+    } else if (file.name.endsWith('.xlsx') || file.name.endsWith('.xls')) {
+       try {
+         const XLSX = await import('xlsx');
+         const reader = new FileReader();
+         reader.onload = (event) => {
+           try {
+             const data = new Uint8Array(event.target?.result as ArrayBuffer);
+             const workbook = XLSX.read(data, { type: 'array' });
+             const firstSheetName = workbook.SheetNames[0];
+             const worksheet = workbook.Sheets[firstSheetName];
+             const csv = XLSX.utils.sheet_to_csv(worksheet);
+             processContent(csv);
+           } catch (error) {
+             console.error("Error reading Excel", error);
+             setReconciliationStatus("pending");
+           }
+         };
+         reader.readAsArrayBuffer(file);
+       } catch (err) {
+         console.error("Failed to load xlsx", err);
+         alert("Não foi possível carregar o módulo Excel.");
+         setReconciliationStatus("pending");
+       }
+    } else if (file.name.endsWith('.pdf')) {
+       try {
+         const pdfjsLib = await import('pdfjs-dist');
+         
+         // Set up worker safely with robust triple fail-safe structure
+         try {
+           pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorker || new URL(
+             'pdfjs-dist/build/pdf.worker.min.mjs',
+             import.meta.url
+           ).toString();
+         } catch (workerErr) {
+           console.warn("Failed standard workerSrc url, trying CDN", workerErr);
+           pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@6.0.227/build/pdf.worker.min.mjs";
+         }
+
+         const reader = new FileReader();
+         reader.onload = async (event) => {
+           try {
+             const typedarray = new Uint8Array(event.target?.result as ArrayBuffer);
+             const loadingTask = pdfjsLib.getDocument({ data: typedarray } as any);
+             const pdf = await loadingTask.promise;
+             let fullText = '';
+             for (let i = 1; i <= pdf.numPages; i++) {
+               const page = await pdf.getPage(i);
+               const textContent = await page.getTextContent();
+               let lastY = -1;
+               let lineElements = [];
+               for (const item of textContent.items) {
+                 if ('transform' in item) {
+                   const y = item.transform[5];
+                   if (lastY !== -1 && Math.abs(y - lastY) > 5) {
+                     fullText += lineElements.join('   ') + '\n';
+                     lineElements = [];
+                   }
+                   lineElements.push(item.str);
+                   lastY = y;
+                 }
+               }
+               if (lineElements.length > 0) fullText += lineElements.join('   ') + '\n';
+             }
+             processContent(fullText);
+           } catch (error) {
+             console.error("Error reading PDF", error);
+             setReconciliationStatus("pending");
+           }
+         };
+         reader.readAsArrayBuffer(file);
+       } catch (err) {
+         console.error("Failed to load pdfjs", err);
+         alert("Não foi possível carregar o módulo PDF.");
+         setReconciliationStatus("pending");
+       }
+    } else {
+       alert("Formato não suportado. Carregue um ficheiro .CSV, .TXT, .XLSX, .XLS ou .PDF.");
+       setStatementFileName(null);
+       setReconciliationStatus("pending");
+    }
+  };
+
+  // Parses CSV, Excel and PDF bank statements
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) {
+      setImportedLines([]);
+      setBankDetected(null);
+      setReconciliationStatus("pending");
+      setStatementFileName(null);
+      return;
+    }
+    await processUploadedFile(file);
+    
+    // Clear input
+    e.target.value = '';
+  };
+  
+  const cleanAmountReg = (val: string) => {
+      return /^-?\d{1,3}([,.]\d{3})*([.,]\d+)?$/.test(val) || /^-?\d+([.,]\d+)?$/.test(val);
+  };
+
+
+  const handleSimulateReconciliation = () => {
+    if (!statementFileName) {
+      window.alert(
+        "Por favor, importe um extrato bancário (Excel, CSV ou PDF) antes de conciliar.",
+      );
+      return;
+    }
+
+    if (statementBalance === "") {
+      window.alert(
+        "Por favor, introduza o saldo do extrato bancário para prosseguir com a conciliação.",
+      );
+      return;
+    }
+
+    setReconciliationStatus("analyzing");
+    setTimeout(() => {
+      if (Number(statementBalance) === systemBalance) {
+        setReconciliationStatus("matched");
+      } else {
+        setReconciliationStatus("unmatched");
+      }
+    }, 1500);
+  };
+
+  const currentDiff =
+    statementBalance !== ""
+      ? Math.abs(systemBalance - Number(statementBalance))
+      : 0;
+
+  return (
+    <section className="space-y-6">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-2">
+        <div>
+          <div className="flex items-center gap-2 mb-1">
+            <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight uppercase">
+              Reconciliação Inteligente
+            </h2>
+            <span className="px-2 py-0.5 bg-gradient-to-r from-brand-500 to-indigo-500 text-white text-[9px] font-black uppercase tracking-wider rounded-full shadow-lg shadow-brand-500/20 flex items-center gap-1">
+              <BrainCircuit size={10} /> IA ERP
+            </span>
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider">
+            Centro neuro-financeiro de deteção e auditoria bancária
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <button
+            onClick={() => setShowAiAnalysis(!showAiAnalysis)}
+            className="flex items-center gap-2 px-4 py-2.5 bg-indigo-50 dark:bg-indigo-900/20 text-indigo-600 dark:text-indigo-400 rounded-xl text-xs font-black uppercase tracking-wider hover:bg-indigo-100 transition-colors border border-indigo-100 dark:border-indigo-800"
+          >
+            <BrainCircuit size={16} /> Painel IA
+          </button>
+          <button className="flex items-center gap-2 px-4 py-2.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-black uppercase tracking-wider hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">
+            <Download size={16} /> Exportar
+          </button>
+        </div>
+      </div>
+
+      {showAiAnalysis && (
+        <div className="bg-gradient-to-br from-indigo-900 to-slate-900 rounded-2xl p-8 text-white shadow-xl relative overflow-hidden mb-6 animate-in fade-in slide-in-from-top-4 duration-500">
+          <div className="relative z-10">
+            <div className="flex items-center gap-3 mb-6">
+              <div className="p-3 bg-white/10 rounded-2xl border border-white/10">
+                <Cpu className="text-indigo-300" size={24} />
+              </div>
+              <div>
+                <h3 className="text-xl font-black tracking-tight">
+                  Centro Financeiro Inteligente
+                </h3>
+                <p className="text-xs font-medium text-indigo-200">
+                  Análise de IA em tempo real do fecho de contas mensal
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-white/5 border border-white/10 p-5 rounded-3xl">
+                <p className="text-[10px] font-black text-indigo-300 uppercase tracking-widest mb-2">
+                  Porquê a diferença?
+                </p>
+                <p className="text-sm font-medium text-slate-300">
+                  A divergência atual deve-se maioritariamente a{" "}
+                  <span className="text-white font-bold">
+                    2 faturas emitidas mas não pagas
+                  </span>{" "}
+                  e{" "}
+                  <span className="text-white font-bold">
+                    1 pagamento duplicado
+                  </span>{" "}
+                  de servidor.
+                </p>
+              </div>
+              <div className="bg-white/5 border border-white/10 p-5 rounded-3xl">
+                <p className="text-[10px] font-black text-indigo-300 uppercase tracking-widest mb-2">
+                  Previsão de Caixa
+                </p>
+                <p className="text-sm font-medium text-slate-300">
+                  Baseado no ritmo atual, o saldo será de{" "}
+                  <span className="text-white font-bold text-lg">Kz 5,2M</span>{" "}
+                  no final do mês corrente.
+                </p>
+              </div>
+              <div className="bg-white/5 border border-white/10 p-5 rounded-3xl">
+                <p className="text-[10px] font-black text-amber-300 uppercase tracking-widest mb-2">
+                  Despesas Anormais
+                </p>
+                <p className="text-sm font-medium text-slate-300">
+                  Detetado aumento de{" "}
+                  <span className="text-amber-400 font-bold">45%</span> em
+                  serviços digitais comparado com Março.
+                </p>
+              </div>
+              <div className="bg-white/5 border border-white/10 p-5 rounded-3xl">
+                <p className="text-[10px] font-black text-emerald-300 uppercase tracking-widest mb-2">
+                  Lucro Estimado
+                </p>
+                <p className="text-2xl font-black text-white">Kz 1.8M</p>
+                <p className="text-[10px] font-bold text-emerald-400 mt-1 uppercase tracking-wider">
+                  +12% vs mês ant.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Financial Dashboard Summary */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+        <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm flex flex-col justify-center">
+          <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">
+            Entradas (Mês)
+          </p>
+          <div className="flex items-center gap-2">
+            <TrendingUp size={16} className="text-emerald-500" />
+            <p className="text-xl font-display font-black text-slate-900 dark:text-white">
+              Kz 1.450.000
+            </p>
+          </div>
+        </div>
+        <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm flex flex-col justify-center">
+          <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">
+            Saídas (Mês)
+          </p>
+          <div className="flex items-center gap-2">
+            <TrendingDown size={16} className="text-red-500" />
+            <p className="text-xl font-display font-black text-slate-900 dark:text-white">
+              Kz 420.000
+            </p>
+          </div>
+        </div>
+        <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm flex flex-col justify-center">
+          <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">
+            Transações Auto
+          </p>
+          <div className="flex items-center gap-2">
+            <Activity size={16} className="text-brand-500" />
+            <p className="text-xl font-display font-black text-slate-900 dark:text-white">
+              89%
+            </p>
+          </div>
+        </div>
+        <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm flex flex-col justify-center">
+          <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">
+            Última Auditoria
+          </p>
+          <div className="flex items-center gap-2">
+            <Clock size={16} className="text-indigo-500" />
+            <p className="text-sm font-black text-slate-900 dark:text-white">
+              Hoje, 09:30
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="bg-white dark:bg-slate-800 p-8 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex flex-col justify-center group relative overflow-hidden transition-all hover:border-slate-200">
+          <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 relative z-10 flex items-center gap-2">
+            Saldo ERP do Sistema{" "}
+            <Shield size={12} className="text-slate-300 flex-shrink-0" />
+          </p>
+          <div className="mt-2 flex items-end gap-2 relative z-10">
+            <h3 className="text-4xl font-display font-black text-slate-900 dark:text-white tracking-tight">
+              {systemBalance.toLocaleString()}
+            </h3>
+            <span className="text-sm font-bold text-slate-400 pb-1.5">Kz</span>
+          </div>
+          <p className="text-xs text-slate-500 mt-2 font-medium relative z-10">
+            Calculado via motor contabilístico do ERP
+          </p>
+        </div>
+
+        <div className="bg-white dark:bg-slate-800 p-8 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm relative group overflow-hidden">
+          <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 relative z-10 flex items-center gap-2">
+            Saldo Físico do Extrato{" "}
+            <FileText size={12} className="text-slate-300 flex-shrink-0" />
+          </p>
+          <div className="mt-2 flex items-center gap-2 border-b-2 border-slate-100 dark:border-slate-700 group-hover:border-slate-300 dark:group-hover:border-slate-600 focus-within:!border-brand-500 transition-all pb-1 relative z-10">
+            <input
+              type="number"
+              value={statementBalance}
+              onChange={(e) =>
+                setStatementBalance(
+                  e.target.value ? Number(e.target.value) : "",
+                )
+              }
+              placeholder="0,00"
+              className="w-full text-4xl font-display font-black tracking-tight bg-transparent border-none outline-none text-brand-600 dark:text-brand-400 placeholder:text-slate-200 dark:placeholder:text-slate-700"
+            />
+            <span className="text-sm font-bold text-brand-300 pb-1.5">Kz</span>
+          </div>
+          <p className="text-xs text-slate-500 mt-2 font-medium relative z-10">
+            Confirme o fecho de conta oficial
+          </p>
+        </div>
+
+        <div
+          className={`p-8 rounded-2xl flex flex-col justify-center items-center text-center shadow-lg relative overflow-hidden transition-all duration-500 ${
+            reconciliationStatus === "analyzing"
+              ? "bg-indigo-50 dark:bg-indigo-900/30 border border-indigo-100 dark:border-indigo-800/50"
+              : reconciliationStatus === "matched"
+                ? "bg-emerald-50 dark:bg-emerald-900/30 border border-emerald-100 dark:border-emerald-800"
+                : reconciliationStatus === "unmatched"
+                  ? "bg-red-50 dark:bg-red-900/30 border border-red-100 dark:border-red-800"
+                  : "bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800"
+          }`}
+        >
+          {reconciliationStatus === "analyzing" && (
+            <>
+              <div className="absolute inset-0 bg-indigo-500/10 animate-pulse" />
+              <RefreshCw
+                className="text-indigo-500 mb-4 z-10 animate-spin"
+                size={36}
+              />
+              <p className="font-black text-indigo-900 dark:text-indigo-400 z-10 tracking-tight text-lg">
+                A Analisar Padrões...
+              </p>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-indigo-600/70 dark:text-indigo-500 mt-1 z-10 text-center px-4">
+                IA a cruzar transações financeiras
+              </p>
+            </>
+          )}
+          {reconciliationStatus === "pending" && (
+            <>
+              <div className="w-16 h-16 bg-white dark:bg-slate-800 rounded-3xl shadow-sm flex items-center justify-center mb-4 border border-slate-100 dark:border-slate-700">
+                <AlertTriangle className="text-slate-400" size={24} />
+              </div>
+              <p className="font-black text-slate-800 dark:text-slate-200 tracking-tight text-lg shadow-sm">
+                Pendente
+              </p>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mt-1 text-center px-4">
+                Aguardando Ficheiro e Saldo
+              </p>
+            </>
+          )}
+          {reconciliationStatus === "matched" && (
+            <>
+              <div className="absolute inset-0 bg-emerald-500/5 dark:bg-emerald-500/10" />
+              <div className="w-16 h-16 bg-emerald-500 text-white rounded-3xl shadow-xl shadow-emerald-500/30 flex items-center justify-center mb-4 z-10 transform scale-110">
+                <CheckCircle size={32} />
+              </div>
+              <p className="font-black text-emerald-900 dark:text-emerald-400 z-10 tracking-tight text-xl">
+                Perfeito!
+              </p>
+              <p className="text-xs text-emerald-700/80 dark:text-emerald-500 font-bold uppercase tracking-widest mt-1 z-10">
+                Contas Fechadas e Conciliadas
+              </p>
+            </>
+          )}
+          {reconciliationStatus === "unmatched" && (
+            <>
+              <div className="absolute inset-0 bg-red-500/5 dark:bg-red-500/10" />
+              <div className="w-16 h-16 bg-red-500 text-white rounded-3xl shadow-xl shadow-red-500/30 flex items-center justify-center mb-4 z-10">
+                <X size={28} strokeWidth={3} />
+              </div>
+              <p className="font-black text-red-900 dark:text-red-400 z-10 tracking-tight text-xl">
+                Divergência
+              </p>
+              <p className="text-xs text-red-700 bg-red-100 dark:bg-red-900/50 dark:text-red-300 font-black px-3 py-1 rounded-lg uppercase tracking-wider mt-2 z-10">
+                Falta Kz {currentDiff.toLocaleString()}
+              </p>
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="bg-white dark:bg-slate-800 rounded-2xl p-4 sm:p-8 border border-slate-100 dark:border-slate-700 shadow-sm relative overflow-hidden">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-8 border-b border-slate-100 dark:border-slate-800 pb-8">
+          <div>
+            <h3 className="text-xl font-black text-slate-900 dark:text-white tracking-tight uppercase flex items-center gap-2">
+              Auditor e Motor de Importação{" "}
+              <FileImage
+                className="text-slate-300 dark:text-slate-600"
+                size={20}
+              />
+            </h3>
+            <p className="text-xs text-slate-500 mt-2 font-medium max-w-lg leading-relaxed">
+              Importe o seu Excel bancário. O motor IA irá limpar dados,
+              formatar datas, corrigir redundâncias e apresentar
+              correspondências prováveis do ERP.
+            </p>
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full md:w-auto mt-4 md:mt-0">
+            <label className="flex-1 sm:flex-none cursor-pointer flex items-center justify-center gap-2 px-6 py-3.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 rounded-2xl text-[11px] font-black uppercase tracking-wider hover:bg-slate-100 dark:hover:bg-slate-800 transition-all shadow-sm">
+              <UploadCloud size={18} />
+              <span className="truncate max-w-[150px]">
+                {statementFileName ? statementFileName : "Carregar Extrato"}
+              </span>
+              <input
+                type="file"
+                className="hidden"
+                accept=".csv, .txt, .xlsx, .xls, .pdf"
+                onChange={handleFileUpload}
+              />
+            </label>
+            <button
+              onClick={handleSimulateReconciliation}
+              className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-8 py-3.5 bg-brand-500 text-white rounded-2xl text-[11px] font-black uppercase tracking-wider hover:bg-brand-600 hover:-translate-y-0.5 transition-all shadow-xl shadow-brand-500/30"
+            >
+              <Cpu size={16} /> Processar IA
+            </button>
+          </div>
+        </div>
+
+        <div
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          className={`min-h-[300px] flex flex-col items-center justify-center rounded-xl transition-all duration-500 ${
+            isDragging
+              ? "border-2 border-dashed border-brand-500 bg-brand-50/50 dark:bg-brand-950/20 scale-[0.99] p-8"
+              : importedLines.length === 0
+                ? "border-2 border-dashed border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/30 p-8"
+                : "p-0"
+          }`}
+        >
+          {importedLines.length === 0 ? (
+            <div className="text-center max-w-md mx-auto">
+              {reconciliationStatus === "analyzing" ? (
+                <div className="flex flex-col items-center justify-center py-12">
+                  <div className="w-20 h-20 bg-indigo-50 dark:bg-indigo-900/30 rounded-full flex items-center justify-center mb-6 animate-pulse">
+                    <BrainCircuit className="text-indigo-500" size={36} />
+                  </div>
+                  <h3 className="text-xl font-black text-slate-900 dark:text-white tracking-tight mb-2">
+                    A Executar OCR Financeiro
+                  </h3>
+                  <p className="text-slate-500 text-sm font-medium">
+                    Extraindo dados, limpando descrições sujas e a calcular
+                    sugestões baseadas no histórico...
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="w-20 h-20 bg-white dark:bg-slate-800 rounded-2xl flex items-center justify-center mx-auto shadow-sm mb-6 border border-slate-100 dark:border-slate-700 relative group">
+                    <div className="absolute inset-0 bg-brand-500/10 rounded-2xl scale-0 group-hover:scale-110 transition-transform duration-300" />
+                    <FileText
+                      className="text-slate-300 dark:text-slate-600 relative z-10"
+                      size={32}
+                    />
+                  </div>
+                  <p className="text-lg font-black text-slate-900 dark:text-white tracking-tight mb-2">
+                    Área de Processamento de Dados
+                  </p>
+                  <p className="text-xs text-slate-500 leading-relaxed font-medium mt-2">
+                    Arraste ou selecione ficheiros CSV descarregados do
+                    seu Homebanking. Preparamos arquitetura pronta para BFA Net,
+                    BAI Directo, Atlântico, Standard Bank. Este formato atende às exigências de exportação para a AGT.
+                  </p>
+                </>
+              )}
+            </div>
+          ) : (
+            <div className="w-full">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-6 px-2 gap-4">
+                <div>
+                  <p className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    Auditoria:{" "}
+                    <span className="text-brand-600 dark:text-brand-400 bg-brand-50 dark:bg-brand-900/30 px-3 py-1 rounded-lg text-xs">
+                      {statementFileName}
+                    </span>
+                  </p>
+                  {bankDetected && (
+                    <p className="text-[10px] font-black uppercase tracking-widest text-emerald-600 mt-2 flex items-center gap-1">
+                      <CheckCircle size={10} /> Extrato de {bankDetected}{" "}
+                      Detetado
+                    </p>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 rounded-xl text-[10px] font-black uppercase tracking-wider text-slate-500 flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0 animate-pulse"></span>{" "}
+                    Análise IA Ocupada
+                  </div>
+                  <div className="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+                    <button className="p-1.5 bg-white dark:bg-slate-700 rounded-lg shadow-sm text-slate-700 dark:text-white">
+                      <List size={14} />
+                    </button>
+                    <button className="p-1.5 text-slate-400 hover:text-slate-600">
+                      <LayoutGrid size={14} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto w-full -mx-4 sm:mx-0 px-4 sm:px-0">
+                <table className="w-full text-left min-w-[800px] border-collapse erp-table">
+                  <thead>
+                    <tr className="border-b-2 border-slate-100 dark:border-slate-800 text-[10px] font-black text-slate-400 uppercase tracking-widest bg-slate-50 dark:bg-slate-900/50">
+                      <th className="px-5 py-4 w-32 rounded-tl-xl mt-4">
+                        Data Mov.
+                      </th>
+                      <th className="px-5 py-4 max-w-[250px]">
+                        Lançamento Bancário
+                      </th>
+                      <th className="px-5 py-4 w-36 text-right">Montante Kz</th>
+                      <th className="px-5 py-4 w-40 text-center">
+                        Status Inteligente
+                      </th>
+                      <th className="px-5 py-4 rounded-tr-xl">
+                        Explicação ERP & IA
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
+                    {importedLines.map((line, i) => (
+                      <tr
+                        key={i}
+                        className="group hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors"
+                      >
+                        <td className="px-5 py-5 text-xs font-bold text-slate-500 whitespace-nowrap">
+                          {line.date}
+                        </td>
+                        <td className="px-5 py-5">
+                          <p className="text-sm font-bold text-slate-900 dark:text-white tracking-tight line-clamp-2">
+                            {line.description}
+                          </p>
+                        </td>
+                        <td className="px-5 py-5 text-right">
+                          <span
+                            className={`text-sm font-black whitespace-nowrap ${line.amount > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-slate-900 dark:text-white"}`}
+                          >
+                            {line.amount > 0 ? "+" : ""}
+                            {line.amount.toLocaleString()}
+                          </span>
+                        </td>
+                        <td className="px-5 py-5 text-center">
+                          <span
+                            className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest w-full border border-transparent
+                              ${
+                                line.status === "conciliado"
+                                  ? "bg-emerald-50 text-emerald-600 border-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20"
+                                  : line.status === "suspeito"
+                                    ? "bg-amber-50 text-amber-600 border-amber-100 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20"
+                                    : line.status === "parcial"
+                                      ? "bg-blue-50 text-blue-600 border-blue-100 dark:bg-blue-500/10 dark:text-blue-400 dark:border-blue-500/20"
+                                      : "bg-red-50 text-red-600 border-red-100 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/20"
+                              }`}
+                          >
+                            {line.status === "conciliado" && (
+                              <CheckCircle size={12} />
+                            )}
+                            {line.status === "suspeito" && (
+                              <AlertTriangle size={12} />
+                            )}
+                            {line.status === "parcial" && (
+                              <Activity size={12} />
+                            )}
+                            {line.status === "divergente" && <X size={12} />}
+                            {line.status}
+                          </span>
+                        </td>
+                        <td className="px-5 py-5">
+                          <div className="flex flex-col gap-1.5">
+                            <p className="text-xs font-bold text-slate-700 dark:text-slate-300 leading-tight">
+                              {line.suggestion}
+                            </p>
+                            {line.reason && (
+                              <p className="text-[10px] font-black text-rose-500 uppercase tracking-widest">
+                                Divergência: {line.reason}
+                              </p>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}

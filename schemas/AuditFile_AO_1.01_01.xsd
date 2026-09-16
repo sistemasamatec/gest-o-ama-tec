@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           targetNamespace="http://www.agt.gov.ao/xsd/auditfile"
+           xmlns="http://www.agt.gov.ao/xsd/auditfile"
+           elementFormDefault="qualified">
+  <xs:element name="AuditFile">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="Header">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="AuditFileVersion" type="xs:string"/>
+              <xs:element name="CompanyID">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="identificaçãoEmpresa" type="xs:string"/>
+                  </xs:sequence>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="AuditFileDateCreated" type="xs:date"/>
+              <xs:element name="StartDate" type="xs:date"/>
+              <xs:element name="EndDate" type="xs:date"/>
+              <xs:element name="CurrencyCode" type="xs:string"/>
+              <xs:element name="DateCreated" type="xs:dateTime"/>
+              <xs:element name="SoftwareCertificationNumber" type="xs:string"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="MasterFiles">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="Customer" minOccurs="0" maxOccurs="unbounded"/>
+              <xs:element name="Product" minOccurs="0" maxOccurs="unbounded"/>
+              <xs:element name="TaxTable"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="SalesInvoices"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

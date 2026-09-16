@@ -1,0 +1,167 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
+@import "tailwindcss";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Poppins", ui-sans-serif, system-ui, sans-serif;
+
+  --color-brand-50: #eff6ff;
+  --color-brand-100: #dbeafe;
+  --color-brand-200: #bfdbfe;
+  --color-brand-300: #93c5fd;
+  --color-brand-400: #60a5fa;
+  --color-brand-500: #3b82f6;
+  --color-brand-600: #2563eb;
+  --color-brand-700: #1d4ed8;
+  --color-brand-800: #1e40af;
+  --color-brand-900: #1e3a8a;
+  --color-brand-950: #172554;
+
+  --color-brand-primary: #0B0F19; /* Deeper Dark Blue */
+  --color-brand-accent: #3b82f6; /* Electric blue */
+  --color-brand-indigo: #4f46e5;
+  
+  --color-brand-success: #10b981; 
+  --color-brand-danger: #ef4444; 
+  --color-brand-bg: #f8fafc; 
+  
+  --background-image-brand-gradient: linear-gradient(135deg, #0B0F19 0%, #1e293b 100%);
+  --background-image-indigo-gradient: linear-gradient(135deg, #4f46e5 0%, #3730a3 100%);
+}
+
+@utility no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@utility custom-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.4) transparent;
+  &::-webkit-scrollbar {
+    height: 4px;
+    width: 4px;
+  }
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  &::-webkit-scrollbar-thumb {
+    background-color: rgba(148, 163, 184, 0.4);
+    border-radius: 4px;
+  }
+  &:hover::-webkit-scrollbar-thumb {
+    background-color: rgba(148, 163, 184, 0.6);
+  }
+}
+
+@utility no-scrollbar {
+  -ms-overflow-style: none;  /* IE and Edge */
+  scrollbar-width: none;  /* Firefox */
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Glassmorphism utilities - Simplified for performance */
+@utility glass {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+@utility glass-dark {
+  background: rgba(17, 24, 39, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+@utility shadow-glow {
+  box-shadow: 0 0 24px rgba(59, 130, 246, 0.2);
+}
+
+@layer base {
+  body {
+    @apply antialiased text-slate-900 bg-slate-50 selection:bg-brand-accent selection:text-white dark:bg-[#0B0F19] dark:text-slate-100;
+  }
+
+  /* Simplify dark mode cards */
+  .dark .bg-slate-800 {
+    background-color: #161c28 !important;
+    border-color: rgba(255, 255, 255, 0.05) !important;
+  }
+
+  .dark .bg-slate-900 {
+    background-color: #0B0F19 !important;
+  }
+
+  .dark .border-slate-700 {
+    border-color: rgba(255, 255, 255, 0.08) !important;
+  }
+  
+  /* Increase text contrast in dark mode */
+  .dark .text-slate-500 {
+    color: #94a3b8 !important; /* Maps to slate-400 */
+  }
+  .dark .text-slate-400 {
+    color: #cbd5e1 !important; /* Maps to slate-300 */
+  }
+
+  /* Professional ERP Tables */
+  .erp-table {
+    @apply w-full text-left border-collapse;
+  }
+  .erp-table th {
+    @apply px-4 py-3 font-medium border-b border-slate-200 dark:border-slate-700/60 text-[11px] text-slate-500 bg-slate-50 dark:bg-slate-800/30 uppercase tracking-wider;
+  }
+  .erp-table td {
+    @apply px-4 py-3 border-b border-slate-100 dark:border-slate-700/30 text-sm align-middle;
+  }
+  .erp-table tr:hover td {
+    @apply bg-slate-50/50 dark:bg-slate-700/10;
+  }
+
+  /* Dense Table Mode - Maximizing data visible on screen (18-22 lines) */
+  .erp-table-dense {
+    @apply w-full text-left border-collapse;
+  }
+  .erp-table-dense th {
+    @apply px-3 py-2 font-black border-b border-slate-200 dark:border-slate-800 text-[10px] text-slate-400 dark:text-slate-500 bg-slate-100/50 dark:bg-slate-900/30 uppercase tracking-wider;
+  }
+  .erp-table-dense td {
+    @apply px-3 py-1.5 border-b border-slate-100 dark:border-slate-800/40 text-xs align-middle font-semibold text-slate-700 dark:text-slate-300;
+  }
+  .erp-table-dense tr {
+    @apply h-9;
+  }
+  .erp-table-dense tr:hover td {
+    @apply bg-slate-100/40 dark:bg-slate-800/20;
+  }
+
+  /* Standardize Inputs & Buttons globally */
+  input[type="text"], input[type="number"], input[type="email"], input[type="password"], input[type="date"], select, textarea {
+    @apply transition-all duration-200;
+  }
+  
+  input:focus, select:focus, textarea:focus {
+    @apply border-brand-accent ring-1 ring-brand-accent/30 outline-none;
+  }
+  
+  button {
+    @apply transition-all duration-200;
+  }
+
+  /* Otimização para Mobile em Paisagem (Ecrãs Baixos <= 500px) */
+  @media (orientation: landscape) and (max-height: 500px) {
+    .mobile-landscape-compact {
+      padding-top: 0.35rem !important;
+      padding-bottom: 0.35rem !important;
+      min-height: 44px !important;
+    }
+    .mobile-landscape-scroll {
+      max-height: calc(100dvh - 50px) !important;
+      overflow-y: auto !important;
+    }
+  }
+}

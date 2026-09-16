@@ -1,0 +1,389 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "System user account",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string" },
+        "name": { "type": "string" },
+        "role": { "type": "string", "enum": ["admin", "superadmin", "manager", "tecnico"] },
+        "companyId": { "type": "string" },
+        "status": { "type": "string" }
+      },
+      "required": ["email", "role"]
+    },
+    "Company": {
+      "title": "Company",
+      "description": "Tenant company",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "nif": { "type": "string" },
+        "planId": { "type": "string" },
+        "validUntil": { "type": "string" },
+        "ownerId": { "type": "string" }
+      },
+      "required": ["name"]
+    },
+    "Client": {
+      "title": "Client",
+      "description": "Customer of the tenant company",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" }
+      },
+      "required": ["companyId", "name"]
+    },
+    "Equipment": {
+      "title": "Equipment",
+      "description": "Equipment owned by a client",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "clientId": { "type": "string" }
+      },
+      "required": ["companyId", "clientId"]
+    },
+    "ServiceOrder": {
+      "title": "Service Order",
+      "description": "Maintenance work order",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "clientId": { "type": "string" },
+        "equipmentId": { "type": "string" }
+      },
+      "required": ["companyId", "clientId"]
+    },
+    "Stock": {
+      "title": "Stock Item",
+      "description": "Inventory item",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "name": { "type": "string" }
+      },
+      "required": ["companyId", "name"]
+    },
+    "Transaction": {
+      "title": "Finance Transaction",
+      "description": "Income or expense",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "amount": { "type": "number" },
+        "type": { "type": "string" }
+      },
+      "required": ["companyId"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Billing document",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "clientId": { "type": "string" }
+      },
+      "required": ["companyId"]
+    },
+    "Employee": {
+      "title": "Employee",
+      "description": "Staff member",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "name": { "type": "string" }
+      },
+      "required": ["companyId"]
+    },
+    "Payroll": {
+      "title": "Payroll",
+      "description": "Salary processing",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "employeeId": { "type": "string" }
+      },
+      "required": ["companyId"]
+    },
+    "Attendance": {
+      "title": "Attendance",
+      "description": "Time tracking",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "employeeId": { "type": "string" }
+      },
+      "required": ["companyId"]
+    },
+    "OnlinePurchase": {
+      "title": "Online Purchase",
+      "description": "Digital purchases",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" }
+      },
+      "required": ["companyId"]
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "Vendor account",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" }
+      },
+      "required": ["companyId"]
+    },
+    "PurchaseOrder": {
+      "title": "Purchase Order",
+      "description": "Procurement orders",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "supplierId": { "type": "string" }
+      },
+      "required": ["companyId"]
+    },
+    "AuditLog": {
+      "title": "Audit Log",
+      "description": "History of actions",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" }
+      },
+      "required": ["companyId"]
+    },
+    "DashboardWidget": {
+      "title": "Dashboard Widget",
+      "description": "Custom widget layout",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" }
+      },
+      "required": ["companyId"]
+    },
+    "HR Leave Request": {
+      "title": "Leave Request",
+      "description": "Time off request",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" }
+      },
+      "required": ["companyId"]
+    },
+    "HR Performance Review": {
+      "title": "Performance Review",
+      "description": "Employee review",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" }
+      },
+      "required": ["companyId"]
+    },
+    "HR Candidate": {
+      "title": "Candidate",
+      "description": "Recruitment prospect",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" }
+      },
+      "required": ["companyId"]
+    },
+    "WebhookLog": {
+      "title": "Webhook Log",
+      "description": "Recent website integration webhooks logs",
+      "type": "object",
+      "properties": {
+        "event": { "type": "string" },
+        "status": { "type": "string" },
+        "timestamp": { "type": "string" },
+        "details": { "type": "string" }
+      },
+      "required": ["event", "status", "timestamp"]
+    },
+    "OccupationalHealthRecord": {
+      "title": "Occupational Health Record",
+      "description": "Ficha central de saúde ocupacional por colaborador",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string" },
+        "employeeName": { "type": "string" },
+        "bloodType": { "type": "string" },
+        "allergies": { "type": "string" },
+        "chronicConditions": { "type": "string" },
+        "workStatus": { "type": "string", "enum": ["apto", "apto_restricoes", "inapto"] }
+      },
+      "required": ["employeeId", "employeeName", "workStatus"]
+    },
+    "OccupationalHealthASO": {
+      "title": "Occupational Health ASO",
+      "description": "Histórico de exames ASO",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string" },
+        "examType": { "type": "string", "enum": ["admissional", "periodico", "demissional", "mudanca_funcao", "retorno_trabalho"] },
+        "examDate": { "type": "string" },
+        "validUntil": { "type": "string" },
+        "result": { "type": "string", "enum": ["apto", "apto_restricoes", "inapto"] },
+        "certificateUrl": { "type": "string" }
+      },
+      "required": ["employeeId", "examType", "examDate", "validUntil", "result"]
+    },
+    "OccupationalHealthEPI": {
+      "title": "Occupational Health EPI",
+      "description": "Controle de entrega de EPI",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string" },
+        "epiName": { "type": "string" },
+        "quantity": { "type": "number" },
+        "deliveryDate": { "type": "string" },
+        "replacementDate": { "type": "string" },
+        "status": { "type": "string", "enum": ["entregue", "substituido", "vencido"] },
+        "deliveryProofUrl": { "type": "string" }
+      },
+      "required": ["employeeId", "epiName", "quantity", "deliveryDate", "replacementDate", "status"]
+    }
+  },
+  "firestore": {
+    "healthProfiles/{id}": {
+      "schema": { "$ref": "#/entities/OccupationalHealthRecord" },
+      "description": "Perfis de saúde dos colaboradores"
+    },
+    "healthReadings/{id}": {
+      "schema": { "$ref": "#/entities/OccupationalHealthRecord" },
+      "description": "Leituras biométricas"
+    },
+    "healthAlerts/{id}": {
+      "schema": { "$ref": "#/entities/OccupationalHealthRecord" },
+      "description": "Alertas de saúde"
+    },
+    "healthFollowUps/{id}": {
+      "schema": { "$ref": "#/entities/OccupationalHealthRecord" },
+      "description": "Follow-ups médicos"
+    },
+    "healthASOs/{id}": {
+      "schema": { "$ref": "#/entities/OccupationalHealthASO" },
+      "description": "Fichas e atestados ASO"
+    },
+    "healthEPIs/{id}": {
+      "schema": { "$ref": "#/entities/OccupationalHealthEPI" },
+      "description": "Equipamentos de proteção individual"
+    },
+    "occupationalHealthRecords/{id}": {
+      "schema": { "$ref": "#/entities/OccupationalHealthRecord" },
+      "description": "Fichas de saúde ocupacional"
+    },
+    "occupationalHealthASO/{id}": {
+      "schema": { "$ref": "#/entities/OccupationalHealthASO" },
+      "description": "Histórico de exames ocupacionais (ASO)"
+    },
+    "occupationalHealthEPI/{id}": {
+      "schema": { "$ref": "#/entities/OccupationalHealthEPI" },
+      "description": "Controle e comprovativos de entrega de EPI"
+    },
+    "users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "System users"
+    },
+    "companies/{companyId}": {
+      "schema": { "$ref": "#/entities/Company" },
+      "description": "Tenants"
+    },
+    "clients/{clientId}": {
+      "schema": { "$ref": "#/entities/Client" },
+      "description": "Tenant clients"
+    },
+    "equipment/{equipmentId}": {
+      "schema": { "$ref": "#/entities/Equipment" },
+      "description": "Tenant equipment"
+    },
+    "serviceOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/ServiceOrder" },
+      "description": "Tenant service orders"
+    },
+    "stock/{stockId}": {
+      "schema": { "$ref": "#/entities/Stock" },
+      "description": "Tenant stock items"
+    },
+    "transactions/{transId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Tenant finance transactions"
+    },
+    "invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/Invoice" },
+      "description": "Tenant invoices"
+    },
+    "employees/{empId}": {
+      "schema": { "$ref": "#/entities/Employee" },
+      "description": "Tenant staff"
+    },
+    "payrolls/{pyrlId}": {
+      "schema": { "$ref": "#/entities/Payroll" },
+      "description": "Tenant payrolls"
+    },
+    "attendance/{attId}": {
+      "schema": { "$ref": "#/entities/Attendance" },
+      "description": "Tenant attendance logs"
+    },
+    "onlinePurchases/{opId}": {
+      "schema": { "$ref": "#/entities/OnlinePurchase" },
+      "description": "Tenant online purchases"
+    },
+    "suppliers/{supId}": {
+      "schema": { "$ref": "#/entities/Supplier" },
+      "description": "Tenant suppliers"
+    },
+    "purchaseOrders/{poId}": {
+      "schema": { "$ref": "#/entities/PurchaseOrder" },
+      "description": "Tenant purchase orders"
+    },
+    "auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Tenant audit history"
+    },
+    "dashboardWidgets/{widgetId}": {
+      "schema": { "$ref": "#/entities/DashboardWidget" },
+      "description": "Tenant layout"
+    },
+    "leaveRequests/{reqId}": {
+      "schema": { "$ref": "#/entities/HR Leave Request" },
+      "description": "Tenant leave requests"
+    },
+    "performanceReviews/{revId}": {
+      "schema": { "$ref": "#/entities/HR Performance Review" },
+      "description": "Tenant employee performance"
+    },
+    "candidates/{candId}": {
+      "schema": { "$ref": "#/entities/HR Candidate" },
+      "description": "Tenant HR candidates"
+    },
+    "webhook_logs/{logId}": {
+      "schema": { "$ref": "#/entities/WebhookLog" },
+      "description": "Recent website integration webhook logs"
+    },
+    "inventory_items/{id}": {
+      "schema": { "$ref": "#/entities/Stock" },
+      "description": "Itens de inventário interno, ferramentas e equipamentos"
+    },
+    "tool_assignments/{id}": {
+      "schema": { "$ref": "#/entities/Stock" },
+      "description": "Atribuição de ferramentas a funcionários"
+    },
+    "inventory_movements/{id}": {
+      "schema": { "$ref": "#/entities/Stock" },
+      "description": "Movimentações de inventário interno"
+    },
+    "item_maintenances/{id}": {
+      "schema": { "$ref": "#/entities/Stock" },
+      "description": "Manutenções de ferramentas e equipamentos"
+    },
+    "physical_inventory_sessions/{id}": {
+      "schema": { "$ref": "#/entities/Stock" },
+      "description": "Sessões de auditoria e contagem de inventário físico"
+    }
+  }
+}

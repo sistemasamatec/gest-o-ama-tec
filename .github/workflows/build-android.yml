@@ -1,0 +1,57 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout Código
+      uses: actions/checkout@v4
+
+    - name: Setup Node.js 20
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+        cache: 'npm'
+
+    - name: Instalar Dependências Web
+      run: npm install
+
+    - name: Compilar o código Web
+      run: npm run build
+
+    - name: Setup Java 21
+      uses: actions/setup-java@v4
+      with:
+        java-version: '21'
+        distribution: 'temurin'
+        cache: 'gradle'
+
+    - name: Setup Android SDK
+      run: |
+        yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+        $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platform-tools" "build-tools;34.0.0"
+
+    - name: Sincronizar com o Android (Capacitor)
+      run: npx cap sync android
+
+    - name: Configurar Permissões do Gradle
+      run: chmod +x android/gradlew
+
+    - name: Corrigir Gradle Wrapper (Bypass do erro de Jar corrompido)
+      run: curl -sL https://raw.githubusercontent.com/gradle/gradle/v8.14.3/gradle/wrapper/gradle-wrapper.jar -o android/gradle/wrapper/gradle-wrapper.jar
+
+    - name: Construir o Aplicativo (APK)
+      working-directory: ./android
+      run: ./gradlew assembleDebug --stacktrace --info
+
+    - name: Disponibilizar o APK para Download
+      uses: actions/upload-artifact@v4
+      with:
+        name: Amatec-Gestao-App
+        path: android/app/build/outputs/apk/debug/app-debug.apk
