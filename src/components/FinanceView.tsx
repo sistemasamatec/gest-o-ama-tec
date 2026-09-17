@@ -138,6 +138,159 @@ interface FinanceViewProps {
   currentUser?: any;
   branchId?: string;
   showToast?: (msg: string, type?: "success" | "error" | "warning" | "info") => void;
+  loading?: boolean;
+}
+
+export function FinanceSkeleton() {
+  return (
+    <div className="space-y-6 animate-pulse">
+      {/* 1. Tax Dashboard Skeleton (4 cards) */}
+      <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+        {[1, 2, 3].map((i) => (
+          <div
+            key={i}
+            className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex flex-col justify-center min-h-[110px] space-y-2"
+          >
+            <div className="h-7 w-36 bg-slate-200 dark:bg-slate-700 rounded-xl" />
+            <div className="h-3 w-28 bg-slate-100 dark:bg-slate-700/60 rounded" />
+          </div>
+        ))}
+        <div className="flex sm:flex-col gap-2 min-h-[110px]">
+          <div className="flex-1 h-12 sm:h-auto bg-slate-200 dark:bg-slate-700 rounded-2xl" />
+          <div className="flex-1 h-12 sm:h-auto bg-slate-100 dark:bg-slate-700/50 rounded-2xl" />
+        </div>
+      </section>
+
+      {/* 2. Top Summary KPI Cards (3 cards: Saldo Bancário, Receita Mensal, Despesas Mensais) */}
+      <section className="space-y-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+          {[1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex flex-col justify-center min-h-[110px] space-y-3"
+            >
+              <div className="h-8 w-44 bg-slate-200 dark:bg-slate-700 rounded-xl" />
+              <div className="flex items-center justify-between">
+                <div className="h-3.5 w-28 bg-slate-100 dark:bg-slate-700/60 rounded" />
+                <div className="h-3 w-16 bg-slate-100 dark:bg-slate-700/50 rounded" />
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* 3. Title & Sub-tabs Row */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+          <div className="space-y-2">
+            <div className="h-7 w-48 bg-slate-200 dark:bg-slate-700 rounded-xl" />
+            <div className="h-3.5 w-64 bg-slate-100 dark:bg-slate-700/60 rounded-md" />
+          </div>
+          <div className="flex bg-white dark:bg-slate-800 p-1.5 rounded-2xl gap-1.5 border border-slate-200/50 dark:border-slate-700/50 overflow-x-auto">
+            {[1, 2, 3, 4, 5, 6].map((i) => (
+              <div
+                key={i}
+                className="h-9 w-24 sm:w-28 bg-slate-100 dark:bg-slate-700/60 rounded-xl shrink-0"
+              />
+            ))}
+          </div>
+        </div>
+
+        {/* 4. Profit Banner & Quick Actions */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="md:col-span-2 bg-slate-200/80 dark:bg-[#161c28] p-8 rounded-2xl border border-slate-200/60 dark:border-slate-800/80 shadow-sm flex flex-col justify-between min-h-[220px]">
+            <div className="space-y-3">
+              <div className="h-3 w-36 bg-slate-300 dark:bg-slate-700 rounded" />
+              <div className="h-10 w-64 bg-slate-300 dark:bg-slate-700 rounded-xl" />
+            </div>
+            <div className="flex items-center gap-6 mt-8 pt-4 border-t border-slate-300/40 dark:border-slate-700/40">
+              <div className="space-y-1.5 flex-1">
+                <div className="h-2.5 w-16 bg-slate-300 dark:bg-slate-700 rounded" />
+                <div className="h-5 w-28 bg-slate-300 dark:bg-slate-700 rounded-md" />
+              </div>
+              <div className="space-y-1.5 flex-1">
+                <div className="h-2.5 w-16 bg-slate-300 dark:bg-slate-700 rounded" />
+                <div className="h-5 w-28 bg-slate-300 dark:bg-slate-700 rounded-md" />
+              </div>
+              <div className="space-y-1.5 flex-1 hidden sm:block">
+                <div className="h-2.5 w-20 bg-slate-300 dark:bg-slate-700 rounded" />
+                <div className="h-5 w-24 bg-slate-300 dark:bg-slate-700 rounded-md" />
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex flex-col justify-between">
+            <div className="h-3 w-24 bg-slate-200 dark:bg-slate-700 rounded mb-4" />
+            <div className="grid grid-cols-4 sm:grid-cols-2 gap-2">
+              {[1, 2, 3, 4].map((i) => (
+                <div
+                  key={i}
+                  className="h-16 rounded-2xl bg-slate-100 dark:bg-slate-700/60 flex flex-col items-center justify-center gap-1.5"
+                >
+                  <div className="w-5 h-5 rounded bg-slate-200 dark:bg-slate-600" />
+                  <div className="h-2 w-10 bg-slate-200 dark:bg-slate-600 rounded hidden sm:block" />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 5. Advanced Filter Bar Skeleton */}
+      <div className="max-w-[1600px] mx-auto bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700/80 shadow-sm p-4 flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <div className="w-4 h-4 rounded bg-slate-200 dark:bg-slate-700" />
+          <div className="h-3.5 w-28 bg-slate-200 dark:bg-slate-700 rounded" />
+          <div className="h-4 w-40 bg-slate-100 dark:bg-slate-700/50 rounded-full" />
+        </div>
+        <div className="h-6 w-24 bg-slate-100 dark:bg-slate-700/60 rounded-lg" />
+      </div>
+
+      {/* 6. Transactions Header & Grid Skeleton */}
+      <section className="space-y-4">
+        <div className="flex items-center justify-between gap-4">
+          <div className="h-5 w-40 bg-slate-200 dark:bg-slate-700 rounded-lg" />
+          <div className="flex items-center gap-2">
+            <div className="h-8 w-24 bg-slate-100 dark:bg-slate-700/60 rounded-xl" />
+            <div className="h-8 w-36 bg-slate-100 dark:bg-slate-700/60 rounded-xl" />
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 pb-2">
+          {[1, 2, 3, 4].map((i) => (
+            <div
+              key={i}
+              className="h-7 w-20 sm:w-24 bg-slate-100 dark:bg-slate-700/60 rounded-full shrink-0"
+            />
+          ))}
+        </div>
+
+        {/* Transaction Cards Skeleton (8 cards) */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+            <div
+              key={i}
+              className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200/60 dark:border-slate-700/60 shadow-sm flex flex-col justify-between h-[240px] space-y-3"
+            >
+              <div className="flex items-start justify-between">
+                <div className="w-12 h-12 rounded-2xl bg-slate-200 dark:bg-slate-700" />
+                <div className="flex gap-1">
+                  <div className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-700/60" />
+                  <div className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-700/60" />
+                </div>
+              </div>
+              <div className="space-y-2">
+                <div className="h-5 w-32 bg-slate-200 dark:bg-slate-700 rounded-lg" />
+                <div className="h-3.5 w-44 bg-slate-100 dark:bg-slate-700/60 rounded" />
+              </div>
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-700/60 flex items-center justify-between">
+                <div className="h-3 w-20 bg-slate-100 dark:bg-slate-700/50 rounded" />
+                <div className="h-4 w-16 bg-slate-100 dark:bg-slate-700/60 rounded-md" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
 }
 
 export function FinanceView({
@@ -178,6 +331,7 @@ export function FinanceView({
   onAddExpense,
   onAiAnalysis,
   currentUserRole,
+  loading,
 }: FinanceViewProps) {
   const { logAction } = useAudit();
   const [activeSubTab, setActiveSubTab] = useState<
@@ -193,6 +347,33 @@ export function FinanceView({
     | "audit"
     | "notificacoes"
   >(initialSubTab);
+
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
+
+  // Monitor arrival of real Firestore data to transition smoothly from skeleton
+  useEffect(() => {
+    const hasData =
+      (rawTransactions && rawTransactions.length > 0) ||
+      (rawInvoices && rawInvoices.length > 0) ||
+      (payrolls && payrolls.length > 0) ||
+      (clients && clients.length > 0) ||
+      bankBalance > 0 ||
+      (stats && (Number(stats.monthlyRevenue || 0) > 0 || Number(stats.monthlyExpenses || 0) > 0 || Number(stats.totalRevenue || 0) > 0));
+
+    if (hasData) {
+      setIsInitialLoading(false);
+      return;
+    }
+
+    // Fallback: dismiss skeleton after 1000ms if Firestore collection is legitimately empty
+    const timer = setTimeout(() => {
+      setIsInitialLoading(false);
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, [rawTransactions, rawInvoices, payrolls, clients, bankBalance, stats]);
+
+  const isLoading = loading !== undefined ? loading : isInitialLoading;
 
   // Trigger Notification States (Subtask 3)
   const [triggerHighExpense, setTriggerHighExpense] = useState("500000");
@@ -1834,6 +2015,10 @@ export function FinanceView({
       };
     }
   }, [companyInfo?.taxRegime, profit]);
+
+  if (isLoading) {
+    return <FinanceSkeleton />;
+  }
 
   return (
     <div className="space-y-6">
