@@ -1,5 +1,5 @@
 import { safeOpen } from '../lib/utils';
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import {
   Search,
   Filter,
@@ -27,8 +27,8 @@ import {
 } from "../lib/pdfUtils";
 
 interface OSListProps {
-  orders: ServiceOrder[];
-  clients: Client[];
+  orders?: ServiceOrder[];
+  clients?: Client[];
   onDetail: (id: string) => void;
   onNavigate: (tab: Tab, view: ViewState) => void;
   onDownloadPDF: (order: ServiceOrder, client: Client | undefined) => void;
@@ -38,11 +38,132 @@ interface OSListProps {
   onDelete?: (id: string) => void;
   onAiDiagnosis?: (order: ServiceOrder) => void;
   onAdd?: () => void;
+  loading?: boolean;
+}
+
+export function OSSkeleton() {
+  return (
+    <div className="space-y-6 max-w-[1600px] mx-auto animate-pulse">
+      {/* Header Panel Skeleton */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="space-y-2">
+          <div className="h-8 w-56 bg-slate-200 dark:bg-slate-700 rounded-xl" />
+          <div className="h-3.5 w-72 sm:w-96 bg-slate-100 dark:bg-slate-700/60 rounded-md" />
+        </div>
+        <div className="flex items-center gap-3 w-full md:w-auto">
+          <div className="h-9 w-full md:w-64 bg-slate-100 dark:bg-slate-700/60 rounded-xl" />
+          <div className="h-9 w-28 bg-slate-200 dark:bg-slate-700 rounded-xl shrink-0" />
+        </div>
+      </div>
+
+      {/* KPI Cards Row Skeleton (4 cards) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {[1, 2, 3, 4].map((i) => (
+          <div
+            key={i}
+            className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm space-y-2 flex flex-col justify-between min-h-[110px]"
+          >
+            <div className="space-y-1.5">
+              <div className="h-4 w-28 bg-slate-200 dark:bg-slate-700 rounded" />
+              <div className="h-3 w-40 bg-slate-100 dark:bg-slate-700/50 rounded" />
+            </div>
+            <div className="h-8 w-16 bg-slate-200 dark:bg-slate-700 rounded-lg mt-2" />
+          </div>
+        ))}
+      </div>
+
+      {/* Filter and Sorting Row Skeleton */}
+      <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-100 dark:border-slate-800 space-y-3">
+        {/* Status Filters */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="h-6 w-16 bg-slate-100 dark:bg-slate-700/60 rounded-lg shrink-0" />
+          {[1, 2, 3, 4, 5, 6].map((i) => (
+            <div
+              key={i}
+              className="h-6 w-20 bg-slate-100 dark:bg-slate-700/60 rounded-lg shrink-0"
+            />
+          ))}
+        </div>
+
+        {/* Technician Filters */}
+        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-50 dark:border-slate-700/50">
+          <div className="h-6 w-16 bg-slate-100 dark:bg-slate-700/60 rounded-lg shrink-0" />
+          {[1, 2, 3, 4].map((i) => (
+            <div
+              key={i}
+              className="h-6 w-20 bg-slate-100 dark:bg-slate-700/60 rounded-lg shrink-0"
+            />
+          ))}
+        </div>
+      </div>
+
+      {/* DenseTable Container Skeleton */}
+      <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm space-y-5">
+        <div className="space-y-1.5">
+          <div className="h-5 w-52 bg-slate-200 dark:bg-slate-700 rounded-lg" />
+          <div className="h-3.5 w-80 bg-slate-100 dark:bg-slate-700/60 rounded-md" />
+        </div>
+
+        {/* Table Rows Skeleton */}
+        <div className="divide-y divide-slate-100 dark:divide-slate-700/60">
+          {/* Table Header Placeholder */}
+          <div className="py-3 grid grid-cols-6 gap-4">
+            <div className="h-3 w-24 bg-slate-200 dark:bg-slate-700 rounded" />
+            <div className="h-3 w-20 bg-slate-200 dark:bg-slate-700 rounded" />
+            <div className="h-3 w-24 bg-slate-200 dark:bg-slate-700 rounded hidden md:block" />
+            <div className="h-3 w-20 bg-slate-200 dark:bg-slate-700 rounded hidden sm:block" />
+            <div className="h-3 w-16 bg-slate-200 dark:bg-slate-700 rounded" />
+            <div className="h-3 w-14 bg-slate-200 dark:bg-slate-700 rounded text-right ml-auto" />
+          </div>
+
+          {/* Table Rows (7 rows) */}
+          {[1, 2, 3, 4, 5, 6, 7].map((i) => (
+            <div key={i} className="py-3.5 grid grid-cols-6 gap-4 items-center">
+              {/* Código / Cliente */}
+              <div className="space-y-1.5">
+                <div className="h-2.5 w-14 bg-slate-200 dark:bg-slate-700 rounded" />
+                <div className="h-4 w-28 sm:w-36 bg-slate-200 dark:bg-slate-700 rounded" />
+              </div>
+
+              {/* Equipamento */}
+              <div className="space-y-1.5">
+                <div className="h-3.5 w-24 sm:w-32 bg-slate-200 dark:bg-slate-700 rounded" />
+                <div className="h-2 w-14 bg-slate-100 dark:bg-slate-700/60 rounded" />
+              </div>
+
+              {/* Técnico Alocado */}
+              <div className="hidden md:block">
+                <div className="h-3.5 w-24 bg-slate-100 dark:bg-slate-700/60 rounded" />
+              </div>
+
+              {/* Data Abertura */}
+              <div className="hidden sm:block">
+                <div className="h-3.5 w-20 bg-slate-100 dark:bg-slate-700/60 rounded" />
+              </div>
+
+              {/* Estado */}
+              <div>
+                <div className="h-6 w-20 bg-slate-100 dark:bg-slate-700/60 rounded-full" />
+              </div>
+
+              {/* Ações */}
+              <div className="flex items-center gap-1.5 justify-end">
+                <div className="w-6 h-6 rounded bg-slate-100 dark:bg-slate-700/50" />
+                <div className="w-6 h-6 rounded bg-slate-100 dark:bg-slate-700/50" />
+                <div className="w-6 h-6 rounded bg-slate-100 dark:bg-slate-700/50" />
+                <div className="w-6 h-6 rounded bg-slate-100 dark:bg-slate-700/50 hidden sm:block" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function OSList({
-  orders,
-  clients,
+  orders = [],
+  clients = [],
   onDetail,
   onNavigate,
   onDownloadPDF,
@@ -52,6 +173,7 @@ export function OSList({
   onDelete,
   onAiDiagnosis,
   onAdd,
+  loading,
 }: OSListProps) {
   const { companyInfo } = useAuth();
   const [sortBy, setSortBy] = useState<"createdAt" | "status">("createdAt");
@@ -61,6 +183,27 @@ export function OSList({
   const [technicianFilter, setTechnicianFilter] = useState<string | "all">(
     "all",
   );
+
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
+
+  // Monitor arrival of real Firestore data to transition smoothly from skeleton
+  useEffect(() => {
+    const hasData = (orders && orders.length > 0) || (clients && clients.length > 0);
+
+    if (hasData) {
+      setIsInitialLoading(false);
+      return;
+    }
+
+    // Fallback: dismiss skeleton after 1000ms if Firestore collection is legitimately empty
+    const timer = setTimeout(() => {
+      setIsInitialLoading(false);
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, [orders, clients]);
+
+  const isLoading = loading !== undefined ? loading : isInitialLoading;
 
   const technicians = useMemo(() => {
     const techs = new Set<string>();
@@ -171,6 +314,10 @@ export function OSList({
         return status.toUpperCase();
     }
   };
+
+  if (isLoading) {
+    return <OSSkeleton />;
+  }
 
   return (
     <div className="space-y-6 max-w-[1600px] mx-auto">
