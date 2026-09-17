@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import {
   Search,
   Filter,
@@ -13,23 +13,100 @@ import {
 import { Equipment } from "../types";
 
 interface EquipmentListProps {
-  equipment: Equipment[];
+  equipment?: Equipment[];
   onDetail: (id: string) => void;
   onEdit?: (id: string) => void;
   onDelete?: (id: string) => void;
   onAdd?: () => void;
+  loading?: boolean;
+}
+
+export function EquipmentSkeleton() {
+  return (
+    <div className="space-y-4 animate-pulse">
+      {/* Header Skeleton */}
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="h-7 w-36 bg-slate-200 dark:bg-slate-700 rounded-xl" />
+          <div className="h-9 w-24 bg-slate-200 dark:bg-slate-700 rounded-xl" />
+        </div>
+        <div className="w-full sm:w-64 h-9 bg-slate-100 dark:bg-slate-700/60 rounded-xl" />
+      </div>
+
+      {/* Sorting Controls Skeleton */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-2">
+        <div className="h-7 w-20 bg-slate-100 dark:bg-slate-700/60 rounded-lg shrink-0" />
+        {[1, 2, 3].map((i) => (
+          <div
+            key={i}
+            className="h-7 w-20 bg-slate-100 dark:bg-slate-700/60 rounded-full shrink-0"
+          />
+        ))}
+      </div>
+
+      {/* Equipment Cards Grid Skeleton */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 items-stretch">
+        {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+          <div
+            key={i}
+            className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex items-center justify-between min-h-[90px] h-full"
+          >
+            <div className="flex items-center gap-3 min-w-0 flex-1 mr-2">
+              <div className="w-12 h-12 rounded-full bg-slate-200 dark:bg-slate-700 shrink-0" />
+              <div className="min-w-0 flex-1 space-y-2">
+                <div className="h-4 w-32 bg-slate-200 dark:bg-slate-700 rounded" />
+                <div className="flex items-center gap-2">
+                  <div className="h-3 w-12 bg-slate-100 dark:bg-slate-700/60 rounded" />
+                  <div className="h-3 w-20 bg-slate-100 dark:bg-slate-700/60 rounded" />
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="flex gap-1">
+                <div className="w-6 h-6 rounded-lg bg-slate-100 dark:bg-slate-700/50" />
+                <div className="w-6 h-6 rounded-lg bg-slate-100 dark:bg-slate-700/50" />
+              </div>
+              <div className="w-4 h-4 rounded bg-slate-100 dark:bg-slate-700/40 ml-1" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 export function EquipmentList({
-  equipment,
+  equipment = [],
   onDetail,
   onEdit,
   onDelete,
   onAdd,
+  loading,
 }: EquipmentListProps) {
   const [sortBy, setSortBy] = useState<"brand" | "type" | "model">("brand");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
   const [search, setSearch] = useState("");
+
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
+
+  // Monitor arrival of real Firestore data to transition smoothly from skeleton
+  useEffect(() => {
+    const hasData = equipment && equipment.length > 0;
+
+    if (hasData) {
+      setIsInitialLoading(false);
+      return;
+    }
+
+    // Fallback: dismiss skeleton after 1000ms if Firestore collection is legitimately empty
+    const timer = setTimeout(() => {
+      setIsInitialLoading(false);
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, [equipment]);
+
+  const isLoading = loading !== undefined ? loading : isInitialLoading;
 
   const filteredEquipment = useMemo(() => {
     let result = [...equipment];
@@ -61,6 +138,10 @@ export function EquipmentList({
       setSortOrder("asc");
     }
   };
+
+  if (isLoading) {
+    return <EquipmentSkeleton />;
+  }
 
   return (
     <div className="space-y-4">
