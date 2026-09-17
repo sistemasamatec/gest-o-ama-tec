@@ -75,10 +75,10 @@ import {
 import { generateOfficialDocumentPDF } from "../lib/pdfUtils";
 
 interface HRViewProps {
-  employees: Employee[];
-  leaveRequests: LeaveRequest[];
-  performanceReviews: PerformanceReview[];
-  candidates: Candidate[];
+  employees?: Employee[];
+  leaveRequests?: LeaveRequest[];
+  performanceReviews?: PerformanceReview[];
+  candidates?: Candidate[];
   payrolls?: Payroll[];
   companyInfo?: CompanyInfo;
   showToast?: (message: string, type?: "success" | "error" | "warning" | "info") => void;
@@ -100,14 +100,127 @@ interface HRViewProps {
   onGeneratePayroll?: (id: string) => void;
   onAiAnalysis?: () => void;
   onImportEmployees?: (employeesList: any[]) => Promise<void>;
+  loading?: boolean;
+}
+
+export function HRSkeleton() {
+  return (
+    <div className="space-y-8 animate-pulse">
+      {/* Header Skeleton */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <div className="h-7 w-56 bg-slate-200 dark:bg-slate-700 rounded-xl" />
+          <div className="h-3.5 w-72 bg-slate-100 dark:bg-slate-700/60 rounded-md mt-2" />
+        </div>
+        <div className="w-full md:w-auto overflow-x-auto custom-scrollbar pb-2 md:pb-0 -mx-4 px-4 md:mx-0 md:px-0">
+          <div className="flex bg-white dark:bg-slate-800 p-1.5 rounded-2xl gap-1 border border-slate-200/50 dark:border-slate-700/50 w-max shrink-0 mt-2 md:mt-0">
+            {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+              <div
+                key={i}
+                className="h-8 w-28 bg-slate-100 dark:bg-slate-700/60 rounded-xl shrink-0"
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Content Skeleton (mimics employees tab) */}
+      <div className="space-y-4 max-w-[1600px] mx-auto">
+        {/* Title and Action Row Skeleton */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4 mt-4">
+          <div>
+            <div className="h-6 w-44 bg-slate-200 dark:bg-slate-700 rounded-lg" />
+            <div className="h-3 w-64 bg-slate-100 dark:bg-slate-700/60 rounded mt-1.5" />
+          </div>
+          <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
+            <div className="h-9 w-full sm:w-64 bg-slate-100 dark:bg-slate-700/60 rounded-xl" />
+            <div className="h-9 w-24 bg-slate-100 dark:bg-slate-700/60 rounded-xl" />
+            <div className="h-9 w-28 bg-slate-100 dark:bg-slate-700/60 rounded-xl" />
+            <div className="h-9 w-28 bg-slate-100 dark:bg-slate-700/60 rounded-xl hidden sm:block" />
+            <div className="h-9 w-24 bg-slate-200 dark:bg-slate-700 rounded-xl" />
+          </div>
+        </div>
+
+        {/* Metrics Cards Skeleton (6 items) */}
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3.5">
+          {[1, 2, 3, 4, 5, 6].map((i) => (
+            <div
+              key={i}
+              className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200/50 dark:border-slate-700/50 shadow-sm space-y-2"
+            >
+              <div className="h-2.5 w-16 bg-slate-100 dark:bg-slate-700/50 rounded" />
+              <div className="h-6 w-24 bg-slate-200 dark:bg-slate-700 rounded" />
+              <div className="h-2.5 w-20 bg-slate-100 dark:bg-slate-700/40 rounded" />
+            </div>
+          ))}
+        </div>
+
+        {/* Charts Row Skeleton */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200/50 dark:border-slate-700/50 shadow-sm space-y-4">
+            <div className="h-4 w-44 bg-slate-200 dark:bg-slate-700 rounded" />
+            <div className="h-64 bg-slate-50 dark:bg-slate-900/50 rounded-xl flex items-end justify-between p-6 gap-3">
+              {[40, 70, 55, 30].map((h, idx) => (
+                <div
+                  key={idx}
+                  className="flex-1 bg-slate-200 dark:bg-slate-700 rounded-t-lg"
+                  style={{ height: `${h}%` }}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200/50 dark:border-slate-700/50 shadow-sm space-y-4">
+            <div className="h-4 w-52 bg-slate-200 dark:bg-slate-700 rounded" />
+            <div className="h-64 bg-slate-50 dark:bg-slate-900/50 rounded-xl flex items-center justify-center">
+              <div className="w-36 h-36 rounded-full border-4 border-dashed border-slate-200 dark:border-slate-700" />
+            </div>
+          </div>
+        </div>
+
+        {/* Employees Table Skeleton */}
+        <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-200/50 dark:border-slate-700/50 shadow-sm space-y-4">
+          <div className="space-y-1.5">
+            <div className="h-5 w-48 bg-slate-200 dark:bg-slate-700 rounded" />
+            <div className="h-3 w-56 bg-slate-100 dark:bg-slate-700/60 rounded" />
+          </div>
+
+          <div className="space-y-3 pt-2">
+            {[1, 2, 3, 4, 5].map((i) => (
+              <div
+                key={i}
+                className="flex items-center justify-between p-3 rounded-xl border border-slate-100 dark:border-slate-700/50"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-8 h-8 rounded-lg bg-slate-200 dark:bg-slate-700 shrink-0" />
+                  <div className="space-y-1.5">
+                    <div className="h-4 w-32 bg-slate-200 dark:bg-slate-700 rounded" />
+                    <div className="h-2.5 w-24 bg-slate-100 dark:bg-slate-700/60 rounded" />
+                  </div>
+                </div>
+                <div className="hidden sm:block space-y-1.5">
+                  <div className="h-3.5 w-24 bg-slate-200 dark:bg-slate-700 rounded" />
+                  <div className="h-2.5 w-16 bg-slate-100 dark:bg-slate-700/60 rounded" />
+                </div>
+                <div className="h-5 w-16 bg-slate-100 dark:bg-slate-700/60 rounded-full" />
+                <div className="flex gap-2">
+                  <div className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-700/50" />
+                  <div className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-700/50" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function HRView({
-  employees,
-  leaveRequests,
-  performanceReviews,
-  candidates,
-  payrolls,
+  employees = [],
+  leaveRequests = [],
+  performanceReviews = [],
+  candidates = [],
+  payrolls = [],
   companyInfo,
   showToast,
   onUpdateLeave,
@@ -128,9 +241,35 @@ export function HRView({
   onGeneratePayroll,
   onAiAnalysis,
   onImportEmployees,
+  loading,
 }: HRViewProps) {
   const { user } = usePermission();
   const currentUserName = user?.name || user?.email || "RH / Gestor";
+
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
+
+  // Monitor arrival of real Firestore data to transition smoothly from skeleton
+  useEffect(() => {
+    const hasData =
+      (employees && employees.length > 0) ||
+      (leaveRequests && leaveRequests.length > 0) ||
+      (performanceReviews && performanceReviews.length > 0) ||
+      (candidates && candidates.length > 0);
+
+    if (hasData) {
+      setIsInitialLoading(false);
+      return;
+    }
+
+    // Fallback: dismiss skeleton after 1000ms if Firestore collection is legitimately empty
+    const timer = setTimeout(() => {
+      setIsInitialLoading(false);
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, [employees, leaveRequests, performanceReviews, candidates]);
+
+  const isLoading = loading !== undefined ? loading : isInitialLoading;
 
   const [counterModalReq, setCounterModalReq] = useState<LeaveRequest | null>(null);
   const [counterStartDate, setCounterStartDate] = useState("");
@@ -2933,6 +3072,10 @@ export function HRView({
       </div>
     );
   };
+
+  if (isLoading) {
+    return <HRSkeleton />;
+  }
 
   return (
     <div className="space-y-8">

@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import {
   Transaction,
   ServiceOrder,
@@ -39,20 +39,118 @@ import {
 } from "recharts";
 import { motion } from "motion/react";
 
+export function AnalyticsSkeleton() {
+  return (
+    <div className="space-y-8 animate-pulse">
+      {/* Header Skeleton */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <div className="h-7 w-56 bg-slate-200 dark:bg-slate-700 rounded-xl" />
+          <div className="h-3.5 w-72 bg-slate-100 dark:bg-slate-700/60 rounded-md mt-2" />
+        </div>
+        <div className="h-11 w-44 bg-slate-200 dark:bg-slate-700 rounded-2xl" />
+      </div>
+
+      {/* DRE Summary Cards Skeleton (4 cards) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+        {[1, 2, 3, 4].map((i) => (
+          <div
+            key={i}
+            className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex flex-col justify-center min-h-[110px] space-y-3"
+          >
+            <div className="h-8 w-36 bg-slate-200 dark:bg-slate-700 rounded-lg" />
+            <div className="flex items-center justify-between">
+              <div className="h-3 w-20 bg-slate-100 dark:bg-slate-700/60 rounded" />
+              <div className="h-3 w-24 bg-slate-100 dark:bg-slate-700/60 rounded" />
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Charts Row Skeleton */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Cash Flow Chart Skeleton */}
+        <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm space-y-6">
+          <div className="h-4 w-48 bg-slate-200 dark:bg-slate-700 rounded" />
+          <div className="h-80 bg-slate-50 dark:bg-slate-900/50 rounded-2xl flex items-end justify-between p-6 gap-3">
+            {[35, 60, 45, 80, 50, 70].map((h, idx) => (
+              <div
+                key={idx}
+                className="flex-1 bg-slate-200 dark:bg-slate-700 rounded-t-lg"
+                style={{ height: `${h}%` }}
+              />
+            ))}
+          </div>
+        </div>
+
+        {/* Breakdown Charts Skeleton */}
+        <div className="grid grid-cols-1 gap-6">
+          {/* Expense Breakdown Skeleton */}
+          <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm space-y-4">
+            <div className="h-4 w-44 bg-slate-200 dark:bg-slate-700 rounded" />
+            <div className="h-40 bg-slate-50 dark:bg-slate-900/50 rounded-2xl flex items-center justify-center">
+              <div className="w-28 h-28 rounded-full border-8 border-slate-200 dark:border-slate-700" />
+            </div>
+          </div>
+
+          {/* Market Type Expenses Skeleton */}
+          <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm space-y-4">
+            <div className="h-4 w-52 bg-slate-200 dark:bg-slate-700 rounded" />
+            <div className="h-40 bg-slate-50 dark:bg-slate-900/50 rounded-2xl flex items-center justify-center">
+              <div className="w-28 h-28 rounded-full border-8 border-slate-200 dark:border-slate-700" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Technician Productivity Skeleton */}
+      <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm space-y-6">
+        <div className="h-4 w-48 bg-slate-200 dark:bg-slate-700 rounded" />
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          {[1, 2, 3, 4].map((i) => (
+            <div
+              key={i}
+              className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-700 space-y-3"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-full bg-slate-200 dark:bg-slate-700 shrink-0" />
+                <div className="space-y-1.5 flex-1">
+                  <div className="h-3.5 w-24 bg-slate-200 dark:bg-slate-700 rounded" />
+                  <div className="h-2.5 w-16 bg-slate-100 dark:bg-slate-700/60 rounded" />
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex justify-between">
+                  <div className="h-2.5 w-16 bg-slate-100 dark:bg-slate-700/60 rounded" />
+                  <div className="h-2.5 w-20 bg-slate-200 dark:bg-slate-700 rounded" />
+                </div>
+                <div className="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export const ReportsSkeleton = AnalyticsSkeleton;
+
 export function AnalyticsView({
-  transactions,
-  orders,
-  stock,
-  employees,
+  transactions = [],
+  orders = [],
+  stock = [],
+  employees = [],
   invoices = [],
   purchaseOrders = [],
   payrolls = [],
   onDownloadDRE,
+  loading,
 }: {
-  transactions: Transaction[];
-  orders: ServiceOrder[];
-  stock: StockItem[];
-  employees: Employee[];
+  transactions?: Transaction[];
+  orders?: ServiceOrder[];
+  stock?: StockItem[];
+  employees?: Employee[];
   invoices?: Invoice[];
   purchaseOrders?: PurchaseOrder[];
   payrolls?: Payroll[];
@@ -61,7 +159,33 @@ export function AnalyticsView({
     cashFlow: any[],
     technicianProductivity: any[],
   ) => void;
+  loading?: boolean;
 }) {
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
+
+  // Monitor arrival of real Firestore data to transition smoothly from skeleton
+  useEffect(() => {
+    const hasData =
+      (transactions && transactions.length > 0) ||
+      (orders && orders.length > 0) ||
+      (employees && employees.length > 0) ||
+      (invoices && invoices.length > 0);
+
+    if (hasData) {
+      setIsInitialLoading(false);
+      return;
+    }
+
+    // Fallback: dismiss skeleton after 1000ms if Firestore collection is legitimately empty
+    const timer = setTimeout(() => {
+      setIsInitialLoading(false);
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, [transactions, orders, employees, invoices]);
+
+  const isLoading = loading !== undefined ? loading : isInitialLoading;
+
   const cleanTransactions = useMemo(
     () => transactions.filter((t) => !t.isTestData && !t.isSimulated),
     [transactions],
@@ -233,6 +357,10 @@ export function AnalyticsView({
     "#8b5cf6",
     "#ec4899",
   ];
+
+  if (isLoading) {
+    return <AnalyticsSkeleton />;
+  }
 
   return (
     <div className="space-y-8">
