@@ -17,7 +17,7 @@ import { ServiceRequestForm } from "./portal/ServiceRequestForm";
 import { EquipmentPurchaseForm } from "./portal/EquipmentPurchaseForm";
 import { SupportTicketsView } from "./portal/SupportTicketsView";
 import { MyServicesView } from "./portal/MyServicesView";
-import { ClientDashboard } from "./portal/ClientDashboard";
+import { ClientDashboard, ClientDashboardSkeleton } from "./portal/ClientDashboard";
 import { RepairedEquipmentCatalogView } from "./portal/RepairedEquipmentCatalogView";
 import { EquipmentAdviceSection } from "./portal/EquipmentAdviceSection";
 
@@ -51,9 +51,53 @@ export interface ClientPortalViewProps {
   onBack: () => void;
   darkMode: boolean;
   onToggleDarkMode: () => void;
+  loading?: boolean;
 }
 
-export function ClientPortalView({ onBack, darkMode, onToggleDarkMode }: ClientPortalViewProps) {
+export function ClientPortalSkeleton({ onBack }: { onBack?: () => void }) {
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 transition-colors pb-20">
+      {/* Header Skeleton */}
+      <div className="bg-white dark:bg-[#161c28] border-b border-slate-100 dark:border-slate-800 shadow-sm sticky top-0 z-50">
+        <div className="max-w-4xl mx-auto px-4 py-4 flex items-center justify-between">
+          <div className="flex items-center gap-4">
+            <button
+              onClick={onBack}
+              type="button"
+              className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-slate-400 transition-colors"
+            >
+              <ArrowLeft size={20} />
+            </button>
+            <div className="w-28 h-8 rounded-lg bg-slate-200 dark:bg-slate-800 animate-pulse" />
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 animate-pulse" />
+            <div className="hidden sm:block h-4 w-36 bg-slate-100 dark:bg-slate-800 rounded animate-pulse" />
+          </div>
+        </div>
+      </div>
+
+      <div className="max-w-4xl mx-auto px-4 mt-6 space-y-6">
+        <ClientDashboardSkeleton />
+
+        {/* OS Quick Lookup Box Skeleton */}
+        <div className="max-w-lg mx-auto bg-white dark:bg-slate-900 p-6 rounded-[24px] shadow-sm border border-slate-100 dark:border-slate-800 text-center space-y-3 animate-pulse">
+          <div className="w-12 h-12 bg-cyan-50 dark:bg-cyan-950 rounded-2xl mx-auto" />
+          <div className="h-5 w-56 bg-slate-200 dark:bg-slate-700 rounded mx-auto" />
+          <div className="h-3 w-72 max-w-full bg-slate-100 dark:bg-slate-700/60 rounded mx-auto" />
+          <div className="space-y-3 pt-2">
+            <div className="h-12 w-full bg-slate-50 dark:bg-[#0f1520] rounded-xl border border-slate-200 dark:border-slate-700" />
+            <div className="h-11 w-full bg-cyan-600/30 rounded-xl" />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export const PortalSkeleton = ClientPortalSkeleton;
+
+export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: propsLoading }: ClientPortalViewProps) {
   const { currentUserData } = useAuth();
   const hasStaffRole = currentUserData && ["admin", "gerente", "tecnico", "vendedor"].includes(currentUserData.role);
 
@@ -69,6 +113,7 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode }: ClientP
   const [osNumber, setOsNumber] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
   
   // Navigation active tab for Portal 2.0
   const [activeTab, setActiveTab] = useState<"dashboard" | "pedidos_servico" | "comprar_equipamento" | "opiniao_tecnica" | "meus_servicos" | "ajuda" | "catalogo" | "os_detalhe">("dashboard");
@@ -1387,6 +1432,37 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode }: ClientP
   const currentIndex = getCurrentStageIndex();
 
   const isScheduleMode = !!scheduleData && !orderData;
+
+  // Monitor arrival of real Firestore data to transition smoothly from skeleton
+  useEffect(() => {
+    const hasData =
+      (clientActiveOrders && clientActiveOrders.length > 0) ||
+      (clientSchedules && clientSchedules.length > 0) ||
+      !!clientData ||
+      !!orderData ||
+      !!scheduleData;
+
+    if (hasData) {
+      setIsInitialLoading(false);
+      return;
+    }
+
+    // Fallback: dismiss skeleton after 1000ms if client has no orders/data yet
+    const timer = setTimeout(() => {
+      setIsInitialLoading(false);
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, [clientActiveOrders, clientSchedules, clientData, orderData, scheduleData]);
+
+  const isViewLoading =
+    propsLoading !== undefined
+      ? propsLoading
+      : isInitialLoading || (loading && !orderData && !scheduleData && !error);
+
+  if (isViewLoading) {
+    return <ClientPortalSkeleton onBack={onBack} />;
+  }
 
   const currentStatusDisplay = isScheduleMode 
       ? scheduleData.status 

@@ -154,7 +154,26 @@ export function MyServicesView({ clientId, clientPhone = "", onSelectOS, onBack 
       {/* Tab 1: OS List */}
       {activeTab === "os" && (
         <div className="space-y-3">
-          {serviceOrders.length === 0 ? (
+          {loading ? (
+            <div className="space-y-3 animate-pulse">
+              {[1, 2, 3].map((i) => (
+                <div
+                  key={i}
+                  className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/40 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div className="space-y-2 flex-1">
+                    <div className="flex items-center gap-2">
+                      <div className="h-4 w-20 bg-cyan-500/20 rounded" />
+                      <div className="h-4 w-36 bg-slate-200 dark:bg-slate-700 rounded" />
+                    </div>
+                    <div className="h-3 w-56 max-w-full bg-slate-100 dark:bg-slate-700/60 rounded" />
+                    <div className="h-2.5 w-24 bg-slate-100 dark:bg-slate-700/40 rounded" />
+                  </div>
+                  <div className="h-6 w-20 bg-slate-200 dark:bg-slate-700 rounded-full" />
+                </div>
+              ))}
+            </div>
+          ) : serviceOrders.length === 0 ? (
             <div className="p-8 text-center text-slate-400 text-xs bg-slate-50 dark:bg-slate-800/40 rounded-xl">
               Nenhuma ordem de serviço registada neste perfil.
             </div>
