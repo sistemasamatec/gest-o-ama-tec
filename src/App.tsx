@@ -2519,7 +2519,8 @@ function App() {
           }
         }
 
-        if (collectionName === "transactions" && docData.type === "expense") {
+        if (collectionName === "transactions") {
+          if (docData.type === "expense") {
             const threshold = Number(companyInfo?.expenseApprovalThreshold || 0);
             const expenseAmount = Number(docData.amount || 0);
             if (threshold > 0 && expenseAmount > threshold) {
@@ -2529,9 +2530,31 @@ function App() {
             } else {
               docData.status = "approved"; // Automatically approved if below threshold
             }
+          } else {
+            docData.status = "completed";
+          }
+          if (!docData.paymentMethod) {
+            docData.paymentMethod = "Dinheiro em espécie";
+          }
+          if (!docData.accountId) {
+            docData.accountId = getAccountIdForPaymentMethod(docData.paymentMethod);
+          }
         }
 
         const docRef = await addDoc(collection(db, collectionName), docData);
+
+        if (collectionName === "transactions") {
+          const targetAccountId = docData.accountId || getAccountIdForPaymentMethod(docData.paymentMethod);
+          if (targetAccountId && docData.status !== "pending") {
+            const isExpense = docData.type === "expense" || docData.type === "despesa";
+            const delta = isExpense ? -Math.abs(Number(docData.amount) || 0) : Math.abs(Number(docData.amount) || 0);
+            try {
+              await updateFinancialAccountBalance(db, targetAccountId, delta);
+            } catch (err) {
+              console.warn("Could not update financial account balance:", err);
+            }
+          }
+        }
 
         // If it's an online purchase, create an expense transaction immediately (since online purchases are usually paid upfront)
         if (collectionName === "onlinePurchases") {
@@ -4332,6 +4355,8 @@ function App() {
                 type: "add",
                 initialData: {
                   type: "income",
+                  paymentMethod: "Dinheiro em espécie",
+                  accountId: "conta_gestao_operacional",
                   date: new Date().toISOString().split("T")[0],
                 },
               });
@@ -4342,6 +4367,9 @@ function App() {
                 type: "add",
                 initialData: {
                   type: "expense",
+                  expenseType: "outros",
+                  paymentMethod: "Dinheiro em espécie",
+                  accountId: "conta_gestao_operacional",
                   date: new Date().toISOString().split("T")[0],
                 },
               });
@@ -4688,6 +4716,8 @@ function App() {
                 type: "add",
                 initialData: {
                   type: "income",
+                  paymentMethod: "Dinheiro em espécie",
+                  accountId: "conta_gestao_operacional",
                   date: new Date().toISOString().split("T")[0],
                 },
               });
@@ -4698,6 +4728,9 @@ function App() {
                 type: "add",
                 initialData: {
                   type: "expense",
+                  expenseType: "outros",
+                  paymentMethod: "Dinheiro em espécie",
+                  accountId: "conta_gestao_operacional",
                   date: new Date().toISOString().split("T")[0],
                 },
               });

@@ -253,6 +253,7 @@ export function OperationalAccountsView({
 
   // Income / Expense Form State
   const [movementForm, setMovementForm] = useState({
+    date: new Date().toISOString().split("T")[0],
     amount: "",
     category: "",
     subcategory: "",
@@ -535,7 +536,7 @@ export function OperationalAccountsView({
 
     const isIncome = activeModal === "income";
     const now = new Date();
-    const dateStr = now.toISOString().split("T")[0];
+    const dateStr = movementForm.date || now.toISOString().split("T")[0];
     const timeStr = now.toTimeString().split(" ")[0];
 
     try {
@@ -580,6 +581,7 @@ export function OperationalAccountsView({
         showToast(`${isIncome ? "Entrada" : "Saída"} registada com sucesso na Tesouraria!`, "success");
         setActiveModal(null);
         setMovementForm({
+          date: new Date().toISOString().split("T")[0],
           amount: "",
           category: "",
           subcategory: "",
@@ -874,7 +876,11 @@ export function OperationalAccountsView({
           )}
           <button
             onClick={() => {
-              setMovementForm((prev) => ({ ...prev, category: INCOME_CATEGORIES[0].name }));
+              setMovementForm((prev) => ({
+                ...prev,
+                date: prev.date || new Date().toISOString().split("T")[0],
+                category: INCOME_CATEGORIES[0].name,
+              }));
               setActiveModal("income");
             }}
             disabled={isReadOnly}
@@ -885,7 +891,11 @@ export function OperationalAccountsView({
           </button>
           <button
             onClick={() => {
-              setMovementForm((prev) => ({ ...prev, category: EXPENSE_CATEGORIES[0].name }));
+              setMovementForm((prev) => ({
+                ...prev,
+                date: prev.date || new Date().toISOString().split("T")[0],
+                category: EXPENSE_CATEGORIES[0].name,
+              }));
               setActiveModal("expense");
             }}
             disabled={isReadOnly}
@@ -1558,7 +1568,19 @@ export function OperationalAccountsView({
             </div>
 
             <form onSubmit={handleSaveMovement} className="space-y-4 text-xs">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-slate-700 dark:text-slate-300 font-semibold mb-1">
+                    Data do Movimento *
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={movementForm.date || new Date().toISOString().split("T")[0]}
+                    onChange={(e) => setMovementForm({ ...movementForm, date: e.target.value })}
+                    className="w-full p-2.5 border rounded-xl bg-slate-50 dark:bg-slate-950 dark:border-slate-800 font-medium text-xs text-slate-900 dark:text-white"
+                  />
+                </div>
                 <div>
                   <label className="block text-slate-700 dark:text-slate-300 font-semibold mb-1">
                     Valor (Kz) *

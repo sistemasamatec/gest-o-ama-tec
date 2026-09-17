@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { calculateAccountBalances, DEFAULT_ACCOUNTS } from "../lib/financialAccounts";
 import { safeFmt } from "../lib/utils";
 import { DEFAULT_WEEKLY_TARGET, getMonthlyTarget } from "../constants/targets";
@@ -169,9 +169,9 @@ const CustomAnnualTooltip = ({ active, payload, label }: any) => {
 };
 
 interface DashboardProps {
-  stats: any;
-  stock: StockItem[];
-  widgets: DashboardWidget[];
+  stats?: any;
+  stock?: StockItem[];
+  widgets?: DashboardWidget[];
   onUpdateWidgets: (widgets: DashboardWidget[]) => void;
   bankBalance: number;
   cutoffSettings?: { cutOffDate: string, balances: Record<string, number> };
@@ -186,14 +186,175 @@ interface DashboardProps {
   onAddExpense?: () => void;
   onAddInvoice?: () => void;
   onAiInsights?: () => void;
+  loading?: boolean;
+}
+
+export function DashboardSkeleton() {
+  return (
+    <div className="space-y-6 animate-pulse">
+      {/* Title Header Skeleton */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-2">
+          <div className="h-7 w-56 bg-slate-200 dark:bg-slate-800 rounded-xl" />
+          <div className="h-3.5 w-72 bg-slate-100 dark:bg-slate-800/60 rounded-md" />
+        </div>
+        <div className="h-10 w-44 bg-slate-200 dark:bg-slate-800 rounded-xl" />
+      </div>
+
+      {/* Motivational Banner Skeleton */}
+      <div className="bg-slate-200/80 dark:bg-[#161c28] border border-slate-200/60 dark:border-slate-800/80 rounded-2xl p-6 relative overflow-hidden">
+        <div className="flex flex-col md:flex-row gap-6 items-start md:items-center justify-between">
+          <div className="space-y-4 flex-1 w-full">
+            <div className="h-5 w-36 bg-slate-300 dark:bg-slate-700/80 rounded-full" />
+            <div className="space-y-2">
+              <div className="h-8 w-3/4 max-w-md bg-slate-300 dark:bg-slate-700 rounded-xl" />
+              <div className="h-4 w-1/2 max-w-sm bg-slate-300/60 dark:bg-slate-700/50 rounded-md" />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-6 w-full max-w-2xl">
+              <div className="bg-white/60 dark:bg-slate-800/60 rounded-xl p-4 border border-slate-200/50 dark:border-slate-700/50 space-y-3">
+                <div className="flex justify-between items-center">
+                  <div className="h-3 w-20 bg-slate-300 dark:bg-slate-700 rounded" />
+                  <div className="h-3 w-8 bg-slate-300 dark:bg-slate-700 rounded" />
+                </div>
+                <div className="h-1.5 w-full bg-slate-300/50 dark:bg-slate-700/50 rounded-full" />
+                <div className="h-3 w-32 bg-slate-300 dark:bg-slate-700 rounded" />
+              </div>
+              <div className="bg-white/60 dark:bg-slate-800/60 rounded-xl p-4 border border-slate-200/50 dark:border-slate-700/50 space-y-3">
+                <div className="flex justify-between items-center">
+                  <div className="h-3 w-20 bg-slate-300 dark:bg-slate-700 rounded" />
+                  <div className="h-3 w-8 bg-slate-300 dark:bg-slate-700 rounded" />
+                </div>
+                <div className="h-1.5 w-full bg-slate-300/50 dark:bg-slate-700/50 rounded-full" />
+                <div className="h-3 w-32 bg-slate-300 dark:bg-slate-700 rounded" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* KPI Cards Skeleton (4 cards) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {[1, 2, 3, 4].map((i) => (
+          <div
+            key={i}
+            className="bg-white dark:bg-[#161c28] p-4 rounded-2xl border border-slate-200/60 dark:border-slate-800/80 shadow-sm space-y-4"
+          >
+            <div className="space-y-1.5">
+              <div className="h-3.5 w-28 bg-slate-200 dark:bg-slate-800 rounded" />
+              <div className="h-2.5 w-40 bg-slate-100 dark:bg-slate-800/60 rounded" />
+            </div>
+            <div className="flex justify-between items-end pt-2">
+              <div className="h-7 w-32 bg-slate-200 dark:bg-slate-800 rounded-lg" />
+              <div className="h-5 w-16 bg-slate-100 dark:bg-slate-800/60 rounded-lg" />
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Quick Actions Skeleton (3 buttons) */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {[1, 2, 3].map((i) => (
+          <div
+            key={i}
+            className="bg-white dark:bg-[#161c28] p-5 rounded-2xl border border-slate-200/60 dark:border-slate-800/80 shadow-sm flex items-center gap-4"
+          >
+            <div className="w-12 h-12 rounded-xl bg-slate-200 dark:bg-slate-800 shrink-0" />
+            <div className="space-y-2 flex-1">
+              <div className="h-4 w-28 bg-slate-200 dark:bg-slate-800 rounded" />
+              <div className="h-3 w-40 bg-slate-100 dark:bg-slate-800/60 rounded" />
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Charts Grid Skeleton (2 charts) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {[1, 2].map((i) => (
+          <div
+            key={i}
+            className="bg-white dark:bg-[#161c28] p-5 rounded-2xl border border-slate-200/60 dark:border-slate-800/80 shadow-sm space-y-4"
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800/60">
+              <div className="space-y-1.5">
+                <div className="h-4 w-36 bg-slate-200 dark:bg-slate-800 rounded" />
+                <div className="h-2.5 w-52 bg-slate-100 dark:bg-slate-800/60 rounded" />
+              </div>
+              <div className="h-7 w-24 bg-slate-100 dark:bg-slate-800/60 rounded-xl" />
+            </div>
+            <div className="h-[250px] w-full bg-slate-50 dark:bg-slate-800/20 rounded-xl flex items-end justify-between p-6 gap-3">
+              {[40, 65, 30, 85, 50, 95, 70].map((h, idx) => (
+                <div key={idx} className="flex-1 flex flex-col items-center gap-2">
+                  <div
+                    className="w-full max-w-[28px] bg-slate-200 dark:bg-slate-800 rounded-t-md"
+                    style={{ height: `${h}%` }}
+                  />
+                  <div className="h-2.5 w-6 bg-slate-200 dark:bg-slate-800 rounded" />
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Recent Transactions & System Status Grid Skeleton */}
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+        {/* Recent Transactions Skeleton */}
+        <div className="xl:col-span-2 bg-white dark:bg-[#161c28] p-5 rounded-2xl border border-slate-200/60 dark:border-slate-800/80 shadow-sm space-y-4">
+          <div className="space-y-1.5">
+            <div className="h-4 w-44 bg-slate-200 dark:bg-slate-800 rounded" />
+            <div className="h-2.5 w-60 bg-slate-100 dark:bg-slate-800/60 rounded" />
+          </div>
+          <div className="space-y-3 pt-2">
+            <div className="h-8 w-full bg-slate-100 dark:bg-slate-800/60 rounded-xl" />
+            {[1, 2, 3, 4, 5].map((row) => (
+              <div
+                key={row}
+                className="h-10 w-full bg-slate-50 dark:bg-slate-800/30 rounded-xl flex items-center justify-between px-3 gap-4"
+              >
+                <div className="h-3 w-16 bg-slate-200 dark:bg-slate-800 rounded" />
+                <div className="h-4 w-16 bg-slate-200 dark:bg-slate-800 rounded-md" />
+                <div className="h-3 w-36 bg-slate-200 dark:bg-slate-800 rounded" />
+                <div className="h-3 w-20 bg-slate-100 dark:bg-slate-800/60 rounded" />
+                <div className="h-3.5 w-24 bg-slate-200 dark:bg-slate-800 rounded" />
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* System Health Skeleton */}
+        <div className="bg-white dark:bg-[#161c28] p-5 rounded-2xl border border-slate-200/60 dark:border-slate-800/80 shadow-sm flex flex-col justify-between">
+          <div className="space-y-4">
+            <div className="h-4 w-44 bg-slate-200 dark:bg-slate-800 rounded" />
+            <div className="space-y-3">
+              {[1, 2, 3].map((i) => (
+                <div
+                  key={i}
+                  className="h-12 w-full rounded-xl bg-slate-50 dark:bg-slate-800/30 border border-slate-100 dark:border-slate-800/40 p-3 flex items-center justify-between"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-4 h-4 rounded-full bg-slate-200 dark:bg-slate-800" />
+                    <div className="h-3 w-32 bg-slate-200 dark:bg-slate-800 rounded" />
+                  </div>
+                  <div className="h-5 w-16 bg-slate-200 dark:bg-slate-800 rounded-lg" />
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-800 flex justify-center">
+            <div className="h-3 w-48 bg-slate-100 dark:bg-slate-800/60 rounded" />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function Dashboard({
   companyInfo,
   equipment = [],
   clients = [],
-  stats,
-  stock,
+  stats = {},
+  stock = [],
   widgets = ["motivational", "chart", "annual_chart"],
   onUpdateWidgets,
   bankBalance,
@@ -206,9 +367,41 @@ export function Dashboard({
   onAddExpense,
   onAddInvoice,
   onAiInsights,
+  loading,
 }: DashboardProps) {
   const [showSettings, setShowSettings] = useState(false);
   const [selectedYearTab, setSelectedYearTab] = useState<"current" | "previous">("current");
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
+
+  // Monitor arrival of real Firestore data to transition smoothly from skeleton
+  useEffect(() => {
+    const hasData =
+      (transactions && transactions.length > 0) ||
+      (orders && orders.length > 0) ||
+      (invoices && invoices.length > 0) ||
+      (stock && stock.length > 0) ||
+      (equipment && equipment.length > 0) ||
+      (clients && clients.length > 0) ||
+      (stats && (Number(stats.monthlyRevenue || 0) > 0 || Number(stats.totalRevenue || 0) > 0 || Number(stats.totalOrders || 0) > 0));
+
+    if (hasData) {
+      setIsInitialLoading(false);
+      return;
+    }
+
+    // Fallback: dismiss skeleton after 1000ms if Firestore collection is legitimately empty
+    const timer = setTimeout(() => {
+      setIsInitialLoading(false);
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, [transactions, orders, invoices, stock, equipment, clients, stats]);
+
+  const isLoading = loading !== undefined ? loading : isInitialLoading;
+
+  if (isLoading) {
+    return <DashboardSkeleton />;
+  }
 
   // Sanitize data inputs: exclude test data / simulated data from stats and KPIs
   const realTransactions = useMemo(() => transactions.filter(t => !t.isTestData && !t.isSimulated), [transactions]);

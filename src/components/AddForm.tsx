@@ -207,6 +207,15 @@ export function AddForm({
         if (base.type === "expense" && !base.expenseType) {
           base.expenseType = "outros";
         }
+        if (!base.paymentMethod) {
+          base.paymentMethod = "Dinheiro em espécie";
+        }
+        if (!base.accountId) {
+          base.accountId = "conta_gestao_operacional";
+        }
+        if (!base.date) {
+          base.date = new Date().toISOString().split("T")[0];
+        }
         setFormData(base);
       } else {
         setFormData(initialData);
@@ -289,9 +298,12 @@ export function AddForm({
       if (data.amount === undefined || isNaN(data.amount) || data.amount <= 0)
         newErrors.amount = "Valor deve ser positivo";
       if (!data.date) newErrors.date = "Data é obrigatória";
-      if (!data.accountId) newErrors.accountId = "Conta de Movimentação é obrigatória";
-      if (data.type === "income" && !data.paymentMethod)
-        newErrors.paymentMethod = "Método de pagamento é obrigatório";
+      if (!data.paymentMethod) {
+        data.paymentMethod = "Dinheiro em espécie";
+      }
+      if (!data.accountId) {
+        data.accountId = "conta_gestao_operacional";
+      }
       if (data.type === "expense" && !data.expenseType) {
         data.expenseType = "outros";
       }
@@ -505,6 +517,14 @@ export function AddForm({
         if (field === "amount" && (next.type === "income" || next.type === "receita") && next.isRetentionApplied) {
           const amt = Number(value) || 0;
           next.retentionAmount = Math.round(amt * 0.065 * 100) / 100;
+        }
+
+        if (field === "paymentMethod") {
+          if (value === "Dinheiro em espécie") {
+            next.accountId = "conta_gestao_operacional";
+          } else if (value === "Transferência bancária" || value === "Pagamento por multicaixa Express") {
+            next.accountId = "conta_empresarial";
+          }
         }
 
         if (field === "isRetentionApplied") {
@@ -729,6 +749,16 @@ export function AddForm({
           }
         }
         
+        if (tab === "finance") {
+          finalData = {
+            ...finalData,
+            amount: Number(finalData.amount) || 0,
+            paymentMethod: finalData.paymentMethod || "Dinheiro em espécie",
+            accountId: finalData.accountId || "conta_gestao_operacional",
+            date: finalData.date || new Date().toISOString().split("T")[0],
+          };
+        }
+
         await onSave(finalData);
         // The parent component (App.tsx) handles the toast notification
         // We just need to go back immediately for a simpler flow
@@ -2412,57 +2442,6 @@ export function AddForm({
 
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-slate-400 uppercase">
-                    Método de Pagamento
-                  </label>
-                  <select
-                    className={`w-full bg-slate-50 border ${getFieldError("paymentMethod") ? "border-red-500" : "border-slate-100"} rounded-xl p-3 text-sm text-slate-700 outline-none focus:border-indigo-300 transition-colors`}
-                    onChange={(e) =>
-                      handleFieldChange("paymentMethod", e.target.value)
-                    }
-                    onBlur={() => handleBlur("paymentMethod")}
-                    value={formData.paymentMethod || ""}
-                  >
-                    <option value="">Selecionar...</option>
-                    <option value="Dinheiro em espécie">
-                      Dinheiro em espécie
-                    </option>
-                    <option value="Transferência bancária">
-                      Transferência bancária
-                    </option>
-                    <option value="Pagamento por multicaixa Express">
-                      Pagamento por multicaixa Express
-                    </option>
-                  </select>
-                  {getFieldError("paymentMethod") && (
-                    <p className="text-[10px] text-red-500 font-bold">
-                      {getFieldError("paymentMethod")}
-                    </p>
-                  )}
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-slate-400 uppercase">
-                    Conta de Movimentação *
-                  </label>
-                  <select
-                    className={`w-full bg-slate-50 border ${getFieldError("accountId") ? "border-red-500" : "border-slate-100"} rounded-xl p-3 text-sm text-slate-700 outline-none focus:border-indigo-300 transition-colors`}
-                    onChange={(e) => handleFieldChange("accountId", e.target.value)}
-                    onBlur={() => handleBlur("accountId")}
-                    value={formData.accountId || ""}
-                  >
-                    <option value="">Selecionar Conta...</option>
-                    <option value="conta_gestao_operacional">Conta Gestão Operacional (Caixa)</option>
-                    <option value="conta_empresarial">Conta Bancária (BAI)</option>
-                  </select>
-                  {getFieldError("accountId") && (
-                    <p className="text-[10px] text-red-500 font-bold">
-                      {getFieldError("accountId")}
-                    </p>
-                  )}
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-slate-400 uppercase">
                     Categoria
                   </label>
                   <input
@@ -2556,6 +2535,56 @@ export function AddForm({
                 </div>
               </>
             )}
+
+            <div className="space-y-1">
+              <label className="text-[10px] font-bold text-slate-400 uppercase">
+                Método de Pagamento
+              </label>
+              <select
+                className={`w-full bg-slate-50 border ${getFieldError("paymentMethod") ? "border-red-500" : "border-slate-100"} rounded-xl p-3 text-sm text-slate-700 outline-none focus:border-indigo-300 transition-colors`}
+                onChange={(e) =>
+                  handleFieldChange("paymentMethod", e.target.value)
+                }
+                onBlur={() => handleBlur("paymentMethod")}
+                value={formData.paymentMethod || "Dinheiro em espécie"}
+              >
+                <option value="Dinheiro em espécie">
+                  Dinheiro em espécie
+                </option>
+                <option value="Transferência bancária">
+                  Transferência bancária
+                </option>
+                <option value="Pagamento por multicaixa Express">
+                  Pagamento por multicaixa Express
+                </option>
+              </select>
+              {getFieldError("paymentMethod") && (
+                <p className="text-[10px] text-red-500 font-bold">
+                  {getFieldError("paymentMethod")}
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[10px] font-bold text-slate-400 uppercase">
+                Conta de Movimentação *
+              </label>
+              <select
+                className={`w-full bg-slate-50 border ${getFieldError("accountId") ? "border-red-500" : "border-slate-100"} rounded-xl p-3 text-sm text-slate-700 outline-none focus:border-indigo-300 transition-colors`}
+                onChange={(e) => handleFieldChange("accountId", e.target.value)}
+                onBlur={() => handleBlur("accountId")}
+                value={formData.accountId || "conta_gestao_operacional"}
+              >
+                <option value="conta_gestao_operacional">Conta Gestão Operacional (Caixa)</option>
+                <option value="conta_empresarial">Conta Bancária (BAI)</option>
+              </select>
+              {getFieldError("accountId") && (
+                <p className="text-[10px] text-red-500 font-bold">
+                  {getFieldError("accountId")}
+                </p>
+              )}
+            </div>
+
             <InputField
               label="Data"
               type="date"
