@@ -399,10 +399,6 @@ export function Dashboard({
 
   const isLoading = loading !== undefined ? loading : isInitialLoading;
 
-  if (isLoading) {
-    return <DashboardSkeleton />;
-  }
-
   // Sanitize data inputs: exclude test data / simulated data from stats and KPIs
   const realTransactions = useMemo(() => transactions.filter(t => !t.isTestData && !t.isSimulated), [transactions]);
   const realOrders = useMemo(() => orders.filter(o => !o.isTestData && !o.isSimulated), [orders]);
@@ -824,6 +820,10 @@ export function Dashboard({
         return null;
     }
   };
+
+  if (isLoading) {
+    return <DashboardSkeleton />;
+  }
 
   return (
     <div className="space-y-6">
