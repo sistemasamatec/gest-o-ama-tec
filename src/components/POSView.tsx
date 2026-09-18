@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { StockItem, Client, CompanyInfo, Invoice, POSShift, ServiceOrder } from "../types";
 import { safeFmt } from "../lib/utils";
 import { 
@@ -30,6 +30,117 @@ interface POSViewProps {
   onCheckoutOS: (invoiceData: any, osId: string) => void;
   onOpenShift: (data: any) => void;
   onCloseShift: (id: string, data: any) => void;
+  loading?: boolean;
+}
+
+export function POSSkeleton() {
+  return (
+    <div className="flex flex-col h-[calc(100vh-8rem)] gap-4 animate-pulse">
+      {/* Shift Banner Skeleton */}
+      <div className="bg-white dark:bg-slate-900 rounded-xl shadow-sm border border-slate-200 dark:border-slate-800 p-4 flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-4">
+          <div className="w-10 h-10 bg-slate-200 dark:bg-slate-700 rounded-full shrink-0" />
+          <div className="space-y-2">
+            <div className="h-4 w-44 bg-slate-200 dark:bg-slate-700 rounded" />
+            <div className="h-3 w-28 bg-slate-100 dark:bg-slate-700/60 rounded" />
+          </div>
+        </div>
+        <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800 p-1 rounded-lg">
+            <div className="h-8 w-28 bg-slate-200 dark:bg-slate-700 rounded-md" />
+            <div className="h-8 w-36 bg-slate-100 dark:bg-slate-700/60 rounded-md" />
+          </div>
+          <div className="h-9 w-28 bg-slate-200 dark:bg-slate-700 rounded-lg" />
+        </div>
+      </div>
+
+      <div className="flex gap-6 flex-1 min-h-0">
+        {/* Selection Area Skeleton */}
+        <div className="flex-1 flex flex-col bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden min-h-0">
+          {/* Search bar skeleton */}
+          <div className="p-4 border-b border-slate-200 dark:border-slate-800 shrink-0">
+            <div className="h-11 w-full bg-slate-100 dark:bg-slate-800 rounded-xl border border-slate-200/60 dark:border-slate-700/60" />
+          </div>
+
+          {/* Products Grid Skeleton */}
+          <div className="flex-1 p-4 overflow-y-auto custom-scrollbar">
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+              {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+                <div
+                  key={i}
+                  className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl border border-slate-200 dark:border-slate-700 space-y-3 shrink-0"
+                >
+                  <div className="flex justify-between items-start">
+                    <div className="w-9 h-9 bg-slate-200 dark:bg-slate-700 rounded-lg" />
+                    <div className="h-5 w-20 bg-slate-200 dark:bg-slate-700 rounded-full" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="h-4 w-3/4 bg-slate-200 dark:bg-slate-700 rounded" />
+                    <div className="h-3 w-1/2 bg-slate-100 dark:bg-slate-700/60 rounded" />
+                  </div>
+                  <div className="h-6 w-24 bg-slate-200 dark:bg-slate-700 rounded-md pt-2" />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Cart/Checkout Summary Skeleton */}
+        <div className="w-[400px] flex flex-col bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden shrink-0">
+          <div className="p-4 bg-slate-50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
+            <div className="h-5 w-28 bg-slate-200 dark:bg-slate-700 rounded" />
+            <div className="h-5 w-16 bg-slate-200 dark:bg-slate-700 rounded-full" />
+          </div>
+
+          {/* Cart items list skeleton */}
+          <div className="flex-1 p-4 overflow-y-auto custom-scrollbar space-y-3 min-h-[150px]">
+            {[1, 2, 3].map((i) => (
+              <div
+                key={i}
+                className="flex flex-col gap-2 p-3 bg-slate-50 dark:bg-slate-800/30 border border-slate-100 dark:border-slate-800 rounded-xl"
+              >
+                <div className="flex justify-between items-start pt-1">
+                  <div className="h-4 w-40 bg-slate-200 dark:bg-slate-700 rounded" />
+                  <div className="w-4 h-4 bg-slate-200 dark:bg-slate-700 rounded" />
+                </div>
+                <div className="flex justify-between items-center mt-2">
+                  <div className="h-7 w-20 bg-slate-200 dark:bg-slate-700 rounded-lg" />
+                  <div className="h-4 w-24 bg-slate-200 dark:bg-slate-700 rounded" />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Checkout controls skeleton */}
+          <div className="p-4 bg-slate-50 dark:bg-slate-800/50 border-t border-slate-200 dark:border-slate-800 space-y-4 shrink-0">
+            <div className="space-y-2">
+              <div className="h-3 w-16 bg-slate-100 dark:bg-slate-700/60 rounded" />
+              <div className="h-10 w-full bg-slate-200 dark:bg-slate-700 rounded-xl" />
+            </div>
+            <div className="space-y-2">
+              <div className="h-3 w-28 bg-slate-100 dark:bg-slate-700/60 rounded" />
+              <div className="grid grid-cols-3 gap-2">
+                <div className="h-9 bg-slate-200 dark:bg-slate-700 rounded-lg" />
+                <div className="h-9 bg-slate-100 dark:bg-slate-700/60 rounded-lg" />
+                <div className="h-9 bg-slate-100 dark:bg-slate-700/60 rounded-lg" />
+              </div>
+            </div>
+            <div className="pt-3 border-t border-slate-200 dark:border-slate-700 space-y-2">
+              <div className="flex justify-between">
+                <div className="h-3 w-16 bg-slate-100 dark:bg-slate-700/60 rounded" />
+                <div className="h-3 w-20 bg-slate-100 dark:bg-slate-700/60 rounded" />
+              </div>
+              <div className="flex justify-between">
+                <div className="h-5 w-12 bg-slate-200 dark:bg-slate-700 rounded" />
+                <div className="h-6 w-28 bg-slate-200 dark:bg-slate-700 rounded" />
+              </div>
+            </div>
+            <div className="h-12 w-full bg-slate-200 dark:bg-slate-700 rounded-xl" />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 interface CartItem extends StockItem {
@@ -37,7 +148,28 @@ interface CartItem extends StockItem {
   discount: number;
 }
 
-export function POSView({ stock, clients, orders, companyInfo, currentUser, posShifts, onCheckout, onCheckoutOS, onOpenShift, onCloseShift }: POSViewProps) {
+export function POSView({ stock, clients, orders, companyInfo, currentUser, posShifts, onCheckout, onCheckoutOS, onOpenShift, onCloseShift, loading: propsLoading }: POSViewProps & { loading?: boolean }) {
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
+
+  // Monitor arrival of real Firestore data to transition smoothly from skeleton
+  useEffect(() => {
+    const hasData = (stock && stock.length > 0) || (orders && orders.length > 0) || (posShifts && posShifts.length > 0);
+
+    if (hasData) {
+      setIsInitialLoading(false);
+      return;
+    }
+
+    // Fallback: dismiss skeleton after 1000ms if collections are legitimately empty
+    const timer = setTimeout(() => {
+      setIsInitialLoading(false);
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, [stock, orders, posShifts]);
+
+  const isLoading = propsLoading !== undefined ? propsLoading : isInitialLoading;
+
   const [searchTerm, setSearchTerm] = useState("");
   const [cart, setCart] = useState<CartItem[]>([]);
   const [selectedClient, setSelectedClient] = useState("");
@@ -203,6 +335,10 @@ export function POSView({ stock, clients, orders, companyInfo, currentUser, posS
   };
 
   // Views
+  if (isLoading) {
+    return <POSSkeleton />;
+  }
+
   if (!activeShift) {
     return (
       <div className="flex h-[calc(100vh-8rem)] items-center justify-center bg-slate-50 dark:bg-[#0B1120] rounded-2xl">

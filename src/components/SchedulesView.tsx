@@ -107,6 +107,90 @@ interface SchedulesViewProps {
   onCancel: (id: string) => void;
   onUpdateSchedule?: (id: string, updates: Partial<ServiceSchedule>) => void;
   showToast?: (message: string, type?: "success" | "error" | "warning" | "info") => void;
+  loading?: boolean;
+}
+
+export function SchedulesSkeleton() {
+  return (
+    <div className="space-y-6 max-w-[1600px] mx-auto animate-pulse">
+      {/* Top Title Bar Skeleton */}
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div className="space-y-2">
+          <div className="h-7 w-64 bg-slate-200 dark:bg-slate-700 rounded-xl" />
+          <div className="h-3.5 w-80 sm:w-96 max-w-full bg-slate-100 dark:bg-slate-700/60 rounded" />
+        </div>
+        <div className="flex bg-white dark:bg-slate-800 p-1 rounded-xl shadow-sm border border-slate-200/50 dark:border-slate-700/50 gap-1 shrink-0">
+          <div className="h-7 w-16 bg-slate-200 dark:bg-slate-700 rounded-lg" />
+          <div className="h-7 w-16 bg-slate-100 dark:bg-slate-700/60 rounded-lg" />
+          <div className="h-7 w-16 bg-slate-100 dark:bg-slate-700/60 rounded-lg" />
+        </div>
+      </div>
+
+      {/* Module Tabs Navigation Skeleton */}
+      <div className="flex border-b border-slate-200 dark:border-slate-800 pb-px overflow-x-auto gap-2">
+        <div className="h-8 w-44 bg-slate-200 dark:bg-slate-700 rounded-t-lg shrink-0" />
+        <div className="h-8 w-40 bg-slate-100 dark:bg-slate-700/60 rounded-t-lg shrink-0" />
+        <div className="h-8 w-40 bg-slate-100 dark:bg-slate-700/60 rounded-t-lg shrink-0" />
+        <div className="h-8 w-40 bg-slate-100 dark:bg-slate-700/60 rounded-t-lg shrink-0" />
+      </div>
+
+      {/* Filter and Control Bar Skeleton */}
+      <div className="flex flex-col md:flex-row gap-4 items-stretch md:items-center justify-between bg-white dark:bg-slate-800 p-4 rounded-2xl shadow-sm border border-slate-200/50 dark:border-slate-700/50">
+        {/* Navigation Controls Skeleton */}
+        <div className="flex items-center gap-2">
+          <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-700/60" />
+          <div className="h-7 w-14 rounded-lg bg-slate-100 dark:bg-slate-700/60" />
+          <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-700/60" />
+          <div className="w-px h-6 bg-slate-200 dark:bg-slate-700 mx-2" />
+          <div className="h-4 w-32 bg-slate-200 dark:bg-slate-700 rounded" />
+        </div>
+
+        {/* Search & Filters Skeleton */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          <div className="h-8 w-28 bg-slate-100 dark:bg-slate-700/60 rounded-xl" />
+          <div className="h-8 w-44 bg-slate-100 dark:bg-slate-700/60 rounded-xl" />
+          <div className="flex gap-1">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="h-7 w-16 bg-slate-100 dark:bg-slate-700/60 rounded-lg" />
+            ))}
+          </div>
+          <div className="h-8 w-36 bg-slate-100 dark:bg-slate-700/60 rounded-xl" />
+        </div>
+      </div>
+
+      {/* Month Calendar Grid Skeleton */}
+      <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200/60 dark:border-slate-700/60 shadow-sm overflow-hidden">
+        {/* Days of week header */}
+        <div className="grid grid-cols-7 border-b border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80">
+          {["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"].map((d) => (
+            <div key={d} className="py-2.5 text-center text-[10px] font-black uppercase tracking-widest text-slate-400">
+              {d}
+            </div>
+          ))}
+        </div>
+
+        {/* Calendar cells (5 weeks x 7 days = 35 cells) */}
+        <div className="grid grid-cols-7 auto-rows-[115px]">
+          {Array.from({ length: 35 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="border-r border-b border-slate-100 dark:border-slate-700/50 p-2 space-y-2 flex flex-col justify-between"
+            >
+              <div className="w-5 h-5 rounded-full bg-slate-100 dark:bg-slate-700/60" />
+              {idx % 3 === 0 && (
+                <div className="space-y-1.5 mt-auto">
+                  <div className="h-3.5 w-full bg-slate-100 dark:bg-slate-700/50 rounded" />
+                  {idx % 6 === 0 && (
+                    <div className="h-3.5 w-3/4 bg-slate-100 dark:bg-slate-700/40 rounded" />
+                  )}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function SchedulesView({
@@ -115,8 +199,30 @@ export function SchedulesView({
   onConvertToOS,
   onCancel,
   onUpdateSchedule,
-  showToast
+  showToast,
+  loading: propsLoading,
 }: SchedulesViewProps) {
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
+
+  // Monitor arrival of real Firestore data to transition smoothly from skeleton
+  useEffect(() => {
+    const hasData = schedules && schedules.length > 0;
+
+    if (hasData) {
+      setIsInitialLoading(false);
+      return;
+    }
+
+    // Fallback: dismiss skeleton after 1000ms if schedules collection is legitimately empty
+    const timer = setTimeout(() => {
+      setIsInitialLoading(false);
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, [schedules]);
+
+  const isLoading = propsLoading !== undefined ? propsLoading : isInitialLoading;
+
   const [currentDate, setCurrentDate] = useState(new Date());
   const [viewMode, setViewMode] = useState<"month" | "week" | "list">("month");
   const [search, setSearch] = useState("");
@@ -1097,6 +1203,10 @@ export function SchedulesView({
       </div>
     );
   };
+
+  if (isLoading) {
+    return <SchedulesSkeleton />;
+  }
 
   return (
     <div className="space-y-6 max-w-[1600px] mx-auto">

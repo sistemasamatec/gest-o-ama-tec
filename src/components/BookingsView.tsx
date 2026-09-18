@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { 
   Plus, Search, Calendar, FileText, CheckCircle, Clock, XCircle, 
   AlertCircle, RefreshCw, Trash2, Edit, QrCode, ExternalLink, 
@@ -21,6 +21,83 @@ interface BookingsViewProps {
   onEdit: (booking: Booking) => void;
   onConvertToOS?: (booking: Booking) => void;
   onNavigateToSchedules?: () => void;
+  loading?: boolean;
+}
+
+export function BookingsSkeleton() {
+  return (
+    <div className="space-y-6 animate-pulse">
+      {/* Top Navigation & Subtabs Skeleton */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-slate-800/80 p-4 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-sm">
+        <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-900 p-1.5 rounded-2xl">
+          <div className="h-8 w-36 bg-slate-200 dark:bg-slate-700 rounded-xl" />
+          <div className="h-8 w-36 bg-slate-100 dark:bg-slate-800 rounded-xl" />
+          <div className="h-8 w-36 bg-slate-100 dark:bg-slate-800 rounded-xl" />
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="h-9 w-28 bg-slate-100 dark:bg-slate-700/60 rounded-xl" />
+          <div className="h-9 w-24 bg-slate-100 dark:bg-slate-700/60 rounded-xl" />
+          <div className="h-9 w-40 bg-slate-200 dark:bg-slate-700 rounded-xl" />
+        </div>
+      </div>
+
+      {/* Metrics Row Skeleton (6 cards) */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        {[1, 2, 3, 4, 5, 6].map((i) => (
+          <div
+            key={i}
+            className="bg-white dark:bg-slate-800 border border-slate-200/60 dark:border-slate-700/60 rounded-2xl p-4 shadow-sm space-y-2"
+          >
+            <div className="flex items-center justify-between">
+              <div className="h-2.5 w-14 bg-slate-200 dark:bg-slate-700 rounded" />
+              <div className="w-4 h-4 rounded bg-slate-100 dark:bg-slate-700" />
+            </div>
+            <div className="h-7 w-10 bg-slate-200 dark:bg-slate-700 rounded-lg" />
+            <div className="h-2.5 w-20 bg-slate-100 dark:bg-slate-700/60 rounded" />
+          </div>
+        ))}
+      </div>
+
+      {/* Filter Bar Skeleton */}
+      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-1 p-1 bg-slate-100 dark:bg-slate-800/90 rounded-xl">
+          {[1, 2, 3, 4, 5, 6].map((i) => (
+            <div key={i} className="h-7 w-20 bg-slate-200 dark:bg-slate-700/80 rounded-lg" />
+          ))}
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="h-8 w-36 bg-slate-100 dark:bg-slate-700/60 rounded-xl" />
+          <div className="h-8 w-56 bg-slate-100 dark:bg-slate-700/60 rounded-xl" />
+        </div>
+      </div>
+
+      {/* Cards Grid Skeleton (6 cards) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {[1, 2, 3, 4, 5, 6].map((i) => (
+          <div
+            key={i}
+            className="bg-white dark:bg-slate-800 border border-slate-200/60 dark:border-slate-700/60 rounded-2xl p-5 shadow-sm space-y-4"
+          >
+            <div className="flex items-start justify-between">
+              <div className="space-y-2 flex-1">
+                <div className="h-4 w-36 bg-slate-200 dark:bg-slate-700 rounded" />
+                <div className="h-3 w-28 bg-slate-100 dark:bg-slate-700/60 rounded" />
+              </div>
+              <div className="h-6 w-20 bg-slate-100 dark:bg-slate-700 rounded-full" />
+            </div>
+            <div className="h-12 w-full bg-slate-50 dark:bg-slate-900/50 rounded-xl" />
+            <div className="flex justify-between items-center pt-2 border-t border-slate-100 dark:border-slate-700/40">
+              <div className="h-3 w-24 bg-slate-100 dark:bg-slate-700/60 rounded" />
+              <div className="flex gap-1.5">
+                <div className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-700/60" />
+                <div className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-700/60" />
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 export function BookingsView({
@@ -33,7 +110,28 @@ export function BookingsView({
   onEdit,
   onConvertToOS,
   onNavigateToSchedules,
+  loading: propsLoading,
 }: BookingsViewProps) {
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
+
+  // Monitor arrival of real Firestore data to transition smoothly from skeleton
+  useEffect(() => {
+    const hasData = (bookings && bookings.length > 0) || (schedules && schedules.length > 0);
+
+    if (hasData) {
+      setIsInitialLoading(false);
+      return;
+    }
+
+    // Fallback: dismiss skeleton after 1000ms if bookings collection is legitimately empty
+    const timer = setTimeout(() => {
+      setIsInitialLoading(false);
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, [bookings, schedules]);
+
+  const isLoading = propsLoading !== undefined ? propsLoading : isInitialLoading;
   const [activeSubTab, setActiveSubTab] = useState<"inbox" | "dashboard" | "reports">("inbox");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -239,6 +337,10 @@ export function BookingsView({
     }
     setIsModalOpen(false);
   };
+
+  if (isLoading) {
+    return <BookingsSkeleton />;
+  }
 
   return (
     <div className="space-y-6">
