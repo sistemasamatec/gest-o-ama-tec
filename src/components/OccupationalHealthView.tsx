@@ -78,12 +78,99 @@ import {
   WellBeingScore
 } from "../types";
 
-interface OccupationalHealthViewProps {
-  employees: Employee[];
+export function OccupationalHealthSkeleton() {
+  return (
+    <div className="space-y-6 animate-pulse">
+      {/* Upper Navigation and Info panel Skeleton */}
+      <div className="bg-white dark:bg-slate-800 border border-slate-150 dark:border-slate-700/60 rounded-3xl p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-sm">
+        <div className="space-y-2">
+          <div className="flex items-center gap-2">
+            <div className="w-10 h-10 rounded-2xl bg-slate-200 dark:bg-slate-700 shrink-0" />
+            <div className="h-6 w-64 sm:w-80 bg-slate-200 dark:bg-slate-700 rounded-xl" />
+            <div className="h-5 w-20 bg-slate-100 dark:bg-slate-700/60 rounded-full" />
+          </div>
+          <div className="h-3.5 w-72 sm:w-96 bg-slate-100 dark:bg-slate-700/50 rounded-md" />
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="h-9 w-28 bg-slate-100 dark:bg-slate-700/60 rounded-2xl" />
+          <div className="h-9 w-32 bg-slate-200 dark:bg-slate-700 rounded-2xl" />
+        </div>
+      </div>
+
+      {/* Subtabs Skeleton */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        {[1, 2, 3, 4, 5, 6].map((i) => (
+          <div
+            key={i}
+            className="h-11 w-36 bg-white dark:bg-slate-800 border border-slate-150 dark:border-slate-700 rounded-2xl shrink-0"
+          />
+        ))}
+      </div>
+
+      {/* Action Bar / Search Skeleton */}
+      <div className="bg-white dark:bg-slate-800 border border-slate-150 dark:border-slate-700/60 rounded-3xl p-4 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-sm">
+        <div className="w-full sm:w-80 h-10 bg-slate-100 dark:bg-slate-700/60 rounded-2xl" />
+        <div className="w-full sm:w-44 h-10 bg-slate-200 dark:bg-slate-700 rounded-2xl" />
+      </div>
+
+      {/* Cards Grid Skeleton (6 cards) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {[1, 2, 3, 4, 5, 6].map((i) => (
+          <div
+            key={i}
+            className="bg-white dark:bg-slate-800 border border-slate-150 dark:border-slate-700 p-5 rounded-3xl space-y-4 shadow-sm flex flex-col justify-between min-h-[220px]"
+          >
+            <div className="space-y-4">
+              <div className="flex justify-between items-start">
+                <div className="space-y-1.5 flex-1">
+                  <div className="h-4 w-36 bg-slate-200 dark:bg-slate-700 rounded" />
+                  <div className="h-3 w-48 bg-slate-100 dark:bg-slate-700/50 rounded" />
+                </div>
+                <div className="h-5 w-16 bg-slate-100 dark:bg-slate-700/60 rounded-full" />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-2">
+                <div className="p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-900/50 space-y-1">
+                  <div className="h-2.5 w-16 bg-slate-100 dark:bg-slate-700/50 rounded" />
+                  <div className="h-4 w-20 bg-slate-200 dark:bg-slate-700 rounded" />
+                </div>
+                <div className="p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-900/50 space-y-1">
+                  <div className="h-2.5 w-16 bg-slate-100 dark:bg-slate-700/50 rounded" />
+                  <div className="h-4 w-20 bg-slate-200 dark:bg-slate-700 rounded" />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="h-3 w-full bg-slate-100 dark:bg-slate-700/50 rounded" />
+                <div className="h-3 w-3/4 bg-slate-100 dark:bg-slate-700/40 rounded" />
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-700 flex justify-between items-center mt-auto">
+              <div className="h-3 w-24 bg-slate-100 dark:bg-slate-700/50 rounded" />
+              <div className="flex gap-2">
+                <div className="h-7 w-7 bg-slate-100 dark:bg-slate-700/60 rounded-xl" />
+                <div className="h-7 w-7 bg-slate-100 dark:bg-slate-700/60 rounded-xl" />
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }
 
-export function OccupationalHealthView({ employees }: OccupationalHealthViewProps) {
+export const SaudeOcupacionalSkeleton = OccupationalHealthSkeleton;
+
+interface OccupationalHealthViewProps {
+  employees: Employee[];
+  loading?: boolean;
+}
+
+export function OccupationalHealthView({ employees, loading: externalLoading }: OccupationalHealthViewProps) {
   const { role, user } = usePermission();
+
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
 
   // Subtabs within Occupational Health
   const [activeSubTab, setActiveSubTab] = useState<
@@ -220,6 +307,27 @@ export function OccupationalHealthView({ employees }: OccupationalHealthViewProp
   // Permissions
   const canReadRecords = role === "admin" || role === "rh" || role === "gerente" || role === "tecnico";
   const canWriteRecords = role === "admin" || role === "rh" || role === "gerente";
+
+  // Monitor arrival of real Firestore data or employees to transition smoothly from skeleton
+  useEffect(() => {
+    const hasData =
+      (records && records.length > 0) ||
+      (asos && asos.length > 0) ||
+      (epis && epis.length > 0) ||
+      (employees && employees.length > 0);
+
+    if (hasData) {
+      setIsInitialLoading(false);
+      return;
+    }
+
+    // Fallback: dismiss skeleton after 1000ms if Firestore collection is legitimately empty
+    const timer = setTimeout(() => {
+      setIsInitialLoading(false);
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, [records, asos, epis, employees]);
 
   // Fetch Data on Load
   useEffect(() => {
@@ -734,6 +842,12 @@ export function OccupationalHealthView({ employees }: OccupationalHealthViewProp
         return <span className="bg-rose-50 text-rose-700 dark:bg-rose-950/30 dark:text-rose-400 px-2.5 py-1 rounded-xl text-[10px] font-black uppercase animate-pulse">Crítico</span>;
     }
   };
+
+  const isLoading = externalLoading !== undefined ? externalLoading : isInitialLoading;
+
+  if (isLoading) {
+    return <OccupationalHealthSkeleton />;
+  }
 
   return (
     <div className="space-y-6">

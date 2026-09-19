@@ -194,27 +194,29 @@ export function sanitizeAndParseServiceAccount(rawInput: string): {
 }
 
 /**
- * Diagnóstico seguro das credenciais configuradas no ambiente (sem expor segredos)
+ * Realiza um diagnóstico aprofundado às credenciais configuradas para detetar
+ * anomalias de formatação, traduções acidentais ou falta de vírgulas.
  */
 export function diagnoseServiceAccountCredentials(): ServiceAccountDiagnosticResult {
   const envKey = process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON
     ? "GOOGLE_APPLICATION_CREDENTIALS_JSON"
     : process.env.FIREBASE_SERVICE_ACCOUNT_KEY
-    ? "FIREBASE_SERVICE_ACCOUNT_KEY"
-    : process.env.GOOGLE_APPLICATION_CREDENTIALS
-    ? "GOOGLE_APPLICATION_CREDENTIALS"
-    : "";
+      ? "FIREBASE_SERVICE_ACCOUNT_KEY"
+      : process.env.GOOGLE_APPLICATION_CREDENTIALS
+        ? "GOOGLE_APPLICATION_CREDENTIALS"
+        : null;
 
   const rawValue = (
     process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON ||
     process.env.FIREBASE_SERVICE_ACCOUNT_KEY ||
+    process.env.GOOGLE_APPLICATION_CREDENTIALS ||
     ""
   ).trim();
 
   if (!rawValue) {
     return {
       configured: false,
-      sourceVar: envKey || "Nenhuma variável configurada",
+      sourceVar: "Nenhuma variável configurada",
       totalLength: 0,
       containsLiteralEscapedNewline: false,
       containsRealNewline: false,
@@ -225,14 +227,13 @@ export function diagnoseServiceAccountCredentials(): ServiceAccountDiagnosticRes
     };
   }
 
+  const result = sanitizeAndParseServiceAccount(rawValue);
   const containsLiteralEscapedNewline = rawValue.includes("\\n");
   const containsRealNewline = /[\r\n]/.test(rawValue);
 
-  const result = sanitizeAndParseServiceAccount(rawValue);
-
   return {
     configured: true,
-    sourceVar: envKey,
+    sourceVar: envKey || "Desconhecida",
     totalLength: rawValue.length,
     containsLiteralEscapedNewline,
     containsRealNewline,
@@ -274,6 +275,9 @@ export function getFirebaseAdminApp(): admin.app.App {
     process.env.FIREBASE_SERVICE_ACCOUNT_KEY ||
     ""
   ).trim();
+  const envKey = process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON
+    ? "GOOGLE_APPLICATION_CREDENTIALS_JSON"
+    : "FIREBASE_SERVICE_ACCOUNT_KEY";
 
   if (rawJson) {
     const parseResult = sanitizeAndParseServiceAccount(rawJson);
@@ -283,7 +287,7 @@ export function getFirebaseAdminApp(): admin.app.App {
         const sa = parseResult.serviceAccount;
         if (!parseResult.directParseOk) {
           console.info(
-            "[FirebaseAdmin] JSON da Service Account recuperado com sucesso após sanitização:",
+            `[FirebaseAdmin] JSON da Service Account (${envKey}) recuperado com sucesso após sanitização:`,
             parseResult.fixesApplied.join(", ")
           );
         }
@@ -294,13 +298,13 @@ export function getFirebaseAdminApp(): admin.app.App {
         return adminApp;
       } catch (e: any) {
         console.warn(
-          "[FirebaseAdmin] Aviso ao inicializar com credenciais sanitizadas, tentando ADC:",
+          `[FirebaseAdmin] Aviso ao inicializar com credenciais (${envKey}), tentando ADC:`,
           e?.message || e
         );
       }
     } else {
       console.warn(
-        `[FirebaseAdmin] AVISO: Não foi possível processar a chave da Service Account (Posição ${parseResult.errorPosition ?? "?"}: ${parseResult.errorReason ?? "Erro de sintaxe"}). ` +
+        `[FirebaseAdmin] AVISO: Não foi possível processar a chave da Service Account (${envKey}, Posição ${parseResult.errorPosition ?? "?"}: ${parseResult.errorReason ?? "Erro de sintaxe"}). ` +
         `O agendador autónomo permanecerá em pausa até que uma chave JSON válida seja gerada e colada nas definições.`
       );
     }

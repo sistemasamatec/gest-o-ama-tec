@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Boxes,
   Package,
@@ -53,6 +53,99 @@ import {
 import { generateQRCode } from '../lib/pdfUtils';
 import { safeOpen } from '../lib/utils';
 
+export function InternalInventorySkeleton() {
+  return (
+    <div className="space-y-6 pb-12 animate-pulse">
+      {/* Top Banner & Title Skeleton */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+        <div className="flex items-center gap-3">
+          <div className="w-12 h-12 rounded-xl bg-slate-200 dark:bg-slate-800 shrink-0" />
+          <div className="space-y-2">
+            <div className="h-7 w-72 sm:w-96 bg-slate-200 dark:bg-slate-700 rounded-xl" />
+            <div className="h-4 w-60 sm:w-80 bg-slate-100 dark:bg-slate-800 rounded-md" />
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="h-9 w-24 bg-slate-100 dark:bg-slate-800 rounded-xl" />
+          <div className="h-9 w-32 bg-slate-100 dark:bg-slate-800 rounded-xl" />
+          <div className="h-9 w-36 bg-slate-200 dark:bg-slate-700 rounded-xl" />
+        </div>
+      </div>
+
+      {/* KPI Cards Grid Skeleton (4 cards) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {[1, 2, 3, 4].map((i) => (
+          <div
+            key={i}
+            className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <div className="h-4 w-28 bg-slate-100 dark:bg-slate-800 rounded" />
+              <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800" />
+            </div>
+            <div className="h-8 w-24 bg-slate-200 dark:bg-slate-700 rounded-lg" />
+            <div className="h-3 w-36 bg-slate-100 dark:bg-slate-800 rounded" />
+          </div>
+        ))}
+      </div>
+
+      {/* Navigation SubTabs Skeleton */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-2 border-b border-slate-200 dark:border-slate-800">
+        {[1, 2, 3, 4, 5, 6].map((i) => (
+          <div
+            key={i}
+            className="h-10 w-36 bg-slate-100 dark:bg-slate-800 rounded-xl shrink-0"
+          />
+        ))}
+      </div>
+
+      {/* Filter and Search Bar Skeleton */}
+      <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+          <div className="h-10 bg-slate-100 dark:bg-slate-800 rounded-xl md:col-span-2" />
+          <div className="h-10 bg-slate-100 dark:bg-slate-800 rounded-xl" />
+          <div className="h-10 bg-slate-100 dark:bg-slate-800 rounded-xl" />
+        </div>
+      </div>
+
+      {/* Content Table / Grid Skeleton */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden p-6 space-y-4">
+        <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+          <div className="h-5 w-40 bg-slate-200 dark:bg-slate-700 rounded" />
+          <div className="h-4 w-24 bg-slate-100 dark:bg-slate-800 rounded" />
+        </div>
+        <div className="divide-y divide-slate-100 dark:divide-slate-800">
+          {[1, 2, 3, 4, 5, 6].map((i) => (
+            <div key={i} className="py-4 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3 flex-1 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 shrink-0" />
+                <div className="space-y-1.5 flex-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <div className="h-4 w-20 bg-slate-200 dark:bg-slate-700 rounded" />
+                    <div className="h-4 w-48 bg-slate-200 dark:bg-slate-700 rounded" />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="h-3 w-24 bg-slate-100 dark:bg-slate-800 rounded" />
+                    <div className="h-3 w-32 bg-slate-100 dark:bg-slate-800 rounded" />
+                  </div>
+                </div>
+              </div>
+              <div className="hidden sm:flex items-center gap-3 shrink-0">
+                <div className="h-6 w-20 bg-slate-100 dark:bg-slate-800 rounded-full" />
+                <div className="h-6 w-24 bg-slate-100 dark:bg-slate-800 rounded-full" />
+                <div className="h-8 w-20 bg-slate-100 dark:bg-slate-800 rounded-xl" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export const InventorySkeleton = InternalInventorySkeleton;
+export const PatrimonioSkeleton = InternalInventorySkeleton;
+
 interface InternalInventoryViewProps {
   inventoryItems: InventoryItem[];
   toolAssignments: ToolAssignment[];
@@ -63,6 +156,7 @@ interface InternalInventoryViewProps {
   users: AppUser[];
   companyInfo: CompanyInfo;
   currentUser: AppUser | null;
+  loading?: boolean;
   onSaveItem: (item: Partial<InventoryItem>) => Promise<void>;
   onUpdateItem: (id: string, updates: Partial<InventoryItem>) => Promise<void>;
   onDeleteItem: (id: string) => Promise<void>;
@@ -85,6 +179,7 @@ export const InternalInventoryView: React.FC<InternalInventoryViewProps> = ({
   users = [],
   companyInfo,
   currentUser,
+  loading,
   onSaveItem,
   onUpdateItem,
   onDeleteItem,
@@ -97,6 +192,28 @@ export const InternalInventoryView: React.FC<InternalInventoryViewProps> = ({
   showToast,
 }) => {
   const isTecnico = currentUser?.role === 'tecnico';
+
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
+
+  // Monitor arrival of real Firestore data to transition smoothly from skeleton
+  useEffect(() => {
+    const hasData =
+      (inventoryItems && inventoryItems.length > 0) ||
+      (toolAssignments && toolAssignments.length > 0) ||
+      (inventoryMovements && inventoryMovements.length > 0);
+
+    if (hasData) {
+      setIsInitialLoading(false);
+      return;
+    }
+
+    // Fallback: dismiss skeleton after 1000ms if Firestore collection is legitimately empty
+    const timer = setTimeout(() => {
+      setIsInitialLoading(false);
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, [inventoryItems, toolAssignments, inventoryMovements]);
 
   // Navigation Tabs
   const [activeSubTab, setActiveSubTab] = useState<
@@ -788,6 +905,12 @@ export const InternalInventoryView: React.FC<InternalInventoryViewProps> = ({
         return <span className="px-2 py-0.5 text-xs font-semibold rounded bg-gray-100 text-gray-800">Item</span>;
     }
   };
+
+  const isLoading = loading !== undefined ? loading : isInitialLoading;
+
+  if (isLoading) {
+    return <InternalInventorySkeleton />;
+  }
 
   return (
     <div className="space-y-6 pb-12">

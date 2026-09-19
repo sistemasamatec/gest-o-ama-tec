@@ -67,9 +67,80 @@ function getDistanceInMeters(lat1: number, lon1: number, lat2: number, lon2: num
 interface GeoTimeTrackingViewProps {
   currentUserData: any;
   darkMode: boolean;
+  loading?: boolean;
 }
 
-export function GeoTimeTrackingView({ currentUserData, darkMode }: GeoTimeTrackingViewProps) {
+export function GeoTimeTrackingSkeleton() {
+  return (
+    <div className="space-y-6 animate-pulse">
+      {/* Top Header & Tab Navigation Skeleton */}
+      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center mb-6 gap-4">
+        <div className="space-y-2">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-xl bg-slate-200 dark:bg-slate-700 shrink-0" />
+            <div className="h-7 w-64 sm:w-80 bg-slate-200 dark:bg-slate-700 rounded-xl" />
+          </div>
+          <div className="h-4 w-72 sm:w-96 bg-slate-100 dark:bg-slate-800 rounded-md" />
+        </div>
+
+        <div className="flex flex-wrap bg-slate-200/50 dark:bg-slate-800 p-1 rounded-lg gap-1">
+          {[1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="h-8 w-24 bg-slate-100 dark:bg-slate-700/60 rounded-md" />
+          ))}
+        </div>
+      </div>
+
+      {/* Main Grid: Left Clock/Profile Card + Right Action Panel */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Left Side: Profile & Real-time Clock Card */}
+        <div className="col-span-1 p-6 rounded-2xl border bg-white dark:bg-slate-800 border-slate-150 dark:border-slate-700/60 shadow-sm flex flex-col items-center text-center space-y-5">
+          <div className="w-20 h-20 rounded-full bg-slate-200 dark:bg-slate-700" />
+          <div className="space-y-2 w-full flex flex-col items-center">
+            <div className="h-5 w-36 bg-slate-200 dark:bg-slate-700 rounded-md" />
+            <div className="h-3.5 w-24 bg-slate-100 dark:bg-slate-700/50 rounded" />
+          </div>
+          <div className="w-full h-px bg-slate-100 dark:bg-slate-700" />
+          <div className="space-y-2 w-full flex flex-col items-center">
+            <div className="h-3 w-40 bg-slate-100 dark:bg-slate-700/50 rounded" />
+            <div className="h-10 w-48 bg-slate-200 dark:bg-slate-700 rounded-xl" />
+          </div>
+          <div className="w-full h-14 bg-slate-100 dark:bg-slate-700/50 rounded-xl" />
+        </div>
+
+        {/* Right Side: Action Panel + GPS Status + Buttons + Map */}
+        <div className="col-span-1 lg:col-span-2 p-6 rounded-2xl border bg-white dark:bg-slate-800 border-slate-150 dark:border-slate-700/60 shadow-sm flex flex-col space-y-6">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="space-y-1.5">
+              <div className="h-5 w-44 bg-slate-200 dark:bg-slate-700 rounded-md" />
+              <div className="h-3.5 w-64 bg-slate-100 dark:bg-slate-700/50 rounded" />
+            </div>
+            <div className="h-6 w-32 bg-slate-100 dark:bg-slate-700/60 rounded-full" />
+          </div>
+
+          {/* Photo / Camera bar */}
+          <div className="h-14 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-xl" />
+
+          {/* 4 Big Action Buttons (Entrada, Pausa, Retorno, Saída) */}
+          <div className="grid grid-cols-2 gap-4">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="h-24 rounded-2xl bg-slate-100 dark:bg-slate-700/60 flex flex-col items-center justify-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-slate-200 dark:bg-slate-600" />
+                <div className="h-3.5 w-16 bg-slate-200 dark:bg-slate-600 rounded" />
+              </div>
+            ))}
+          </div>
+
+          {/* Interactive Map Skeleton */}
+          <div className="w-full h-56 rounded-xl bg-slate-100 dark:bg-slate-700/50 border border-slate-200 dark:border-slate-700" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export const PontoGeoSkeleton = GeoTimeTrackingSkeleton;
+
+export function GeoTimeTrackingView({ currentUserData, darkMode, loading: externalLoading }: GeoTimeTrackingViewProps) {
   const [activeTab, setActiveTab] = useState<'registo' | 'historico' | 'ao_vivo' | 'dashboard' | 'config'>('registo');
   const [geoConfig, setGeoConfig] = useState<GeoConfigState>(DEFAULT_CONFIG);
   const [loadingConfig, setLoadingConfig] = useState(true);
@@ -108,6 +179,12 @@ export function GeoTimeTrackingView({ currentUserData, darkMode }: GeoTimeTracki
   const userRole = (currentUserData?.role || (currentUserData as any)?.perfil || (currentUserData as any)?.funcao || "").toLowerCase();
   const canViewDashboard = ['admin', 'rh', 'gerente'].includes(userRole);
   const canViewLiveMap = ['admin', 'gerente'].includes(userRole);
+
+  const isLoading = externalLoading !== undefined ? externalLoading : loadingConfig;
+
+  if (isLoading) {
+    return <GeoTimeTrackingSkeleton />;
+  }
 
   return (
     <div className={`space-y-6 ${darkMode ? 'text-white' : 'text-slate-900'}`}>

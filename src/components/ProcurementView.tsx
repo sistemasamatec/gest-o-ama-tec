@@ -1,5 +1,5 @@
-import React, { useState, useMemo } from "react";
-import { Supplier, PurchaseOrder, StockItem } from "../types";
+import React, { useState, useMemo, useEffect } from "react";
+import { Supplier, PurchaseOrder, StockItem, OnlinePurchase } from "../types";
 import {
   Search,
   Plus,
@@ -15,28 +15,86 @@ import {
   Building2,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-
-import { OnlinePurchase } from "../types";
 import { OnlinePurchasesView } from "./OnlinePurchasesView";
 
-export function ProcurementView({
-  suppliers,
-  purchaseOrders,
-  stock,
-  onlinePurchases,
-  onAddSupplier,
-  onEditSupplier,
-  onDeleteSupplier,
-  onAddOrder,
-  onUpdateOrderStatus,
-  onAddOnlinePurchase,
-  onEditOnlinePurchase,
-  onDeleteOnlinePurchase,
-}: {
+export function ProcurementSkeleton() {
+  return (
+    <div className="space-y-6 animate-pulse">
+      {/* Header Skeleton */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-2">
+          <div className="h-7 w-64 bg-slate-200 dark:bg-slate-700 rounded-xl" />
+          <div className="h-3.5 w-48 bg-slate-100 dark:bg-slate-700/60 rounded-md" />
+        </div>
+        <div className="h-10 w-44 bg-slate-200 dark:bg-slate-700 rounded-2xl shrink-0" />
+      </div>
+
+      {/* Navigation Tabs Skeleton */}
+      <div className="flex gap-2 p-1 bg-slate-100 dark:bg-slate-900 rounded-2xl w-fit">
+        <div className="h-9 w-36 bg-white dark:bg-slate-800 rounded-xl shadow-sm" />
+        <div className="h-9 w-28 bg-transparent rounded-xl" />
+        <div className="h-9 w-36 bg-transparent rounded-xl" />
+      </div>
+
+      {/* Search Bar Skeleton */}
+      <div className="w-full h-12 bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-2xl" />
+
+      {/* Purchase Orders Grid Skeleton (8 cards) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 items-stretch">
+        {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+          <div
+            key={i}
+            className="bg-white dark:bg-slate-800 p-5 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm flex flex-col justify-between h-full min-h-[180px]"
+          >
+            <div className="space-y-4 flex-1">
+              {/* Header inside card: Icon + Order ID + Status + Supplier */}
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div className="w-10 h-10 rounded-xl bg-slate-200 dark:bg-slate-700 shrink-0" />
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <div className="h-4 w-20 bg-slate-200 dark:bg-slate-700 rounded" />
+                      <div className="h-4 w-16 bg-slate-100 dark:bg-slate-700/60 rounded-lg" />
+                    </div>
+                    <div className="h-3 w-28 bg-slate-100 dark:bg-slate-700/50 rounded" />
+                  </div>
+                </div>
+              </div>
+
+              {/* Total amount and action buttons */}
+              <div className="flex items-center justify-between gap-2 pt-2">
+                <div className="space-y-1">
+                  <div className="h-2.5 w-10 bg-slate-100 dark:bg-slate-700/50 rounded" />
+                  <div className="h-5 w-24 bg-slate-200 dark:bg-slate-700 rounded" />
+                </div>
+                <div className="flex gap-1.5 items-center">
+                  <div className="h-7 w-16 bg-slate-100 dark:bg-slate-700/60 rounded-xl" />
+                  <div className="h-7 w-7 bg-slate-100 dark:bg-slate-700/60 rounded-xl" />
+                </div>
+              </div>
+            </div>
+
+            {/* Bottom info: Date + Item count */}
+            <div className="mt-4 pt-4 border-t border-slate-50 dark:border-slate-700 grid grid-cols-2 gap-2 mt-auto">
+              <div className="h-3 w-16 bg-slate-100 dark:bg-slate-700/50 rounded" />
+              <div className="h-3 w-12 bg-slate-100 dark:bg-slate-700/50 rounded ml-auto" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export const PurchaseOrdersSkeleton = ProcurementSkeleton;
+export const ComprasSkeleton = ProcurementSkeleton;
+
+export interface ProcurementViewProps {
   suppliers: Supplier[];
   purchaseOrders: PurchaseOrder[];
   stock: StockItem[];
   onlinePurchases?: OnlinePurchase[];
+  loading?: boolean;
   onAddSupplier: () => void;
   onEditSupplier: (id: string) => void;
   onDeleteSupplier: (id: string) => void;
@@ -45,9 +103,45 @@ export function ProcurementView({
   onAddOnlinePurchase?: () => void;
   onEditOnlinePurchase?: (id: string) => void;
   onDeleteOnlinePurchase?: (id: string) => void;
-}) {
+}
+
+export function ProcurementView({
+  suppliers,
+  purchaseOrders,
+  stock,
+  onlinePurchases,
+  loading,
+  onAddSupplier,
+  onEditSupplier,
+  onDeleteSupplier,
+  onAddOrder,
+  onUpdateOrderStatus,
+  onAddOnlinePurchase,
+  onEditOnlinePurchase,
+  onDeleteOnlinePurchase,
+}: ProcurementViewProps) {
   const [activeTab, setActiveTab] = useState<"suppliers" | "orders" | "online">("orders");
   const [search, setSearch] = useState("");
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
+
+  // Monitor arrival of real Firestore data to transition smoothly from skeleton
+  useEffect(() => {
+    const hasData =
+      (purchaseOrders && purchaseOrders.length > 0) ||
+      (suppliers && suppliers.length > 0);
+
+    if (hasData) {
+      setIsInitialLoading(false);
+      return;
+    }
+
+    // Fallback: dismiss skeleton after 1000ms if Firestore collection is legitimately empty
+    const timer = setTimeout(() => {
+      setIsInitialLoading(false);
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, [purchaseOrders, suppliers]);
 
   const filteredSuppliers = useMemo(() => {
     return suppliers.filter(
@@ -80,6 +174,12 @@ export function ProcurementView({
         return "bg-slate-100 text-slate-700";
     }
   };
+
+  const isLoading = loading !== undefined ? loading : isInitialLoading;
+
+  if (isLoading) {
+    return <ProcurementSkeleton />;
+  }
 
   return (
     <div className="space-y-6">

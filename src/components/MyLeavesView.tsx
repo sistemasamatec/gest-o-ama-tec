@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   Calendar, 
   CalendarDays, 
@@ -23,10 +23,85 @@ import { usePermission } from '../hooks/usePermission';
 import { LeaveRequest, ServiceSchedule, ServiceOrder, LeaveNegotiationHistoryEntry, LeaveNegotiationState } from '../types';
 import { checkLeaveOverlap, LeaveConflict } from '../utils/leaveUtils';
 
+export function MyLeavesSkeleton() {
+  return (
+    <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6 animate-pulse">
+      {/* Header Skeleton */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-200/60 dark:border-slate-700/60 shadow-sm">
+        <div className="flex items-center gap-4">
+          <div className="w-12 h-12 rounded-2xl bg-slate-200 dark:bg-slate-700 shrink-0" />
+          <div className="space-y-2">
+            <div className="h-6 w-56 sm:w-72 bg-slate-200 dark:bg-slate-700 rounded-xl" />
+            <div className="h-3.5 w-64 sm:w-96 bg-slate-100 dark:bg-slate-700/50 rounded-md" />
+          </div>
+        </div>
+        <div className="h-10 w-44 bg-slate-200 dark:bg-slate-700 rounded-xl shrink-0" />
+      </div>
+
+      {/* KPI Cards Skeleton (3 cards) */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {[1, 2, 3].map((i) => (
+          <div
+            key={i}
+            className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200/60 dark:border-slate-700/60 shadow-sm flex items-center justify-between"
+          >
+            <div className="space-y-2">
+              <div className="h-3 w-28 bg-slate-100 dark:bg-slate-700/60 rounded" />
+              <div className="h-7 w-16 bg-slate-200 dark:bg-slate-700 rounded-lg" />
+            </div>
+            <div className="w-11 h-11 bg-slate-100 dark:bg-slate-700/50 rounded-xl shrink-0" />
+          </div>
+        ))}
+      </div>
+
+      {/* Filter Tabs Skeleton */}
+      <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-700 pb-2 overflow-x-auto">
+        {[1, 2, 3, 4].map((i) => (
+          <div
+            key={i}
+            className="h-8 w-32 bg-slate-100 dark:bg-slate-800 rounded-xl shrink-0"
+          />
+        ))}
+      </div>
+
+      {/* Requests List Cards Skeleton (3 items) */}
+      <div className="space-y-4">
+        {[1, 2, 3].map((i) => (
+          <div
+            key={i}
+            className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200/60 dark:border-slate-700/60 shadow-sm p-5 space-y-4"
+          >
+            <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+              <div className="flex items-start gap-4 flex-1">
+                <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-700 shrink-0" />
+                <div className="space-y-2 flex-1">
+                  <div className="flex items-center gap-2">
+                    <div className="h-4 w-32 bg-slate-200 dark:bg-slate-700 rounded" />
+                    <div className="h-5 w-20 bg-slate-100 dark:bg-slate-700/60 rounded-full" />
+                  </div>
+                  <div className="h-3.5 w-60 sm:w-80 bg-slate-100 dark:bg-slate-700/50 rounded" />
+                  <div className="h-3 w-40 bg-slate-100 dark:bg-slate-700/40 rounded" />
+                </div>
+              </div>
+              <div className="flex md:flex-col items-end gap-2 shrink-0">
+                <div className="h-6 w-24 bg-slate-100 dark:bg-slate-700/60 rounded-full" />
+                <div className="h-3 w-20 bg-slate-100 dark:bg-slate-700/40 rounded" />
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export const AusenciasSkeleton = MyLeavesSkeleton;
+
 interface MyLeavesViewProps {
   leaveRequests: LeaveRequest[];
   schedules?: ServiceSchedule[];
   serviceOrders?: ServiceOrder[];
+  loading?: boolean;
   showToast: (message: string, type?: 'success' | 'error' | 'warning' | 'info') => void;
 }
 
@@ -34,11 +109,31 @@ export function MyLeavesView({
   leaveRequests,
   schedules = [],
   serviceOrders = [],
+  loading: externalLoading,
   showToast
 }: MyLeavesViewProps) {
   const { user } = usePermission();
   const currentUserId = user?.uid || user?.id || '';
   const currentUserName = user?.name || user?.email || 'Funcionário';
+
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
+
+  // Monitor arrival of real Firestore data to transition smoothly from skeleton
+  useEffect(() => {
+    const hasData = leaveRequests && leaveRequests.length > 0;
+
+    if (hasData) {
+      setIsInitialLoading(false);
+      return;
+    }
+
+    // Fallback: dismiss skeleton after 1000ms if Firestore collection is legitimately empty
+    const timer = setTimeout(() => {
+      setIsInitialLoading(false);
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, [leaveRequests]);
 
   // Modal & Form state
   const [showAddModal, setShowAddModal] = useState(false);
@@ -278,6 +373,12 @@ export function MyLeavesView({
     const diff = Math.ceil((e - s) / (1000 * 60 * 60 * 24)) + 1;
     return diff;
   };
+
+  const isLoading = externalLoading !== undefined ? externalLoading : isInitialLoading;
+
+  if (isLoading) {
+    return <MyLeavesSkeleton />;
+  }
 
   return (
     <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6">
