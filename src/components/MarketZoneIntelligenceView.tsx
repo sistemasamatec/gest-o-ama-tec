@@ -78,7 +78,118 @@ interface MarketZoneIntelligenceViewProps {
   darkMode: boolean;
   serviceOrders: ServiceOrder[];
   clients: Client[];
+  loading?: boolean;
 }
+
+export function MarketZoneIntelligenceSkeleton({ darkMode = false }: { darkMode?: boolean }) {
+  return (
+    <div className={`min-h-screen p-4 md:p-8 animate-pulse ${darkMode ? "bg-slate-950 text-slate-100" : "bg-slate-50 text-slate-900"}`}>
+      <div className="max-w-7xl mx-auto space-y-6">
+        {/* Top Header Skeleton */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm">
+          <div className="space-y-3">
+            <div className="flex items-center gap-2">
+              <div className="h-5 w-28 bg-slate-200 dark:bg-slate-800 rounded-full" />
+              <div className="h-5 w-44 bg-slate-200 dark:bg-slate-800 rounded-full" />
+            </div>
+            <div className="h-8 w-72 sm:w-96 bg-slate-200 dark:bg-slate-800 rounded-xl" />
+            <div className="h-4 w-full max-w-xl bg-slate-100 dark:bg-slate-800/60 rounded-md" />
+          </div>
+          <div className="h-10 w-36 bg-slate-200 dark:bg-slate-800 rounded-xl shrink-0" />
+        </div>
+
+        {/* Privacy Card Skeleton */}
+        <div className="bg-slate-900 p-4 rounded-xl border border-slate-800 flex items-center gap-3">
+          <div className="w-9 h-9 rounded-lg bg-slate-800 shrink-0" />
+          <div className="space-y-2 flex-1">
+            <div className="h-4 w-64 bg-slate-800 rounded" />
+            <div className="h-3 w-3/4 max-w-lg bg-slate-800/60 rounded" />
+          </div>
+        </div>
+
+        {/* Zones Selector Bar Skeleton */}
+        <div className="flex items-center justify-between gap-4 bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800">
+          <div className="flex items-center gap-2 overflow-hidden">
+            <div className="h-4 w-14 bg-slate-200 dark:bg-slate-800 rounded mr-2" />
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="h-8 w-28 bg-slate-100 dark:bg-slate-800 rounded-xl shrink-0" />
+            ))}
+          </div>
+          <div className="h-8 w-36 bg-slate-100 dark:bg-slate-800 rounded-lg shrink-0" />
+        </div>
+
+        {/* Eligibility Banner Skeleton */}
+        <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-slate-200 dark:bg-slate-800 shrink-0" />
+            <div className="space-y-2">
+              <div className="h-5 w-64 bg-slate-200 dark:bg-slate-800 rounded" />
+              <div className="h-3.5 w-80 bg-slate-100 dark:bg-slate-800/60 rounded" />
+            </div>
+          </div>
+          <div className="h-9 w-44 bg-slate-200 dark:bg-slate-800 rounded-xl shrink-0" />
+        </div>
+
+        {/* Grid: Map + Socioeconomic Profile Skeleton */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Map Card */}
+          <div className="lg:col-span-1 bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="h-4 w-36 bg-slate-200 dark:bg-slate-800 rounded" />
+              <div className="h-5 w-20 bg-slate-100 dark:bg-slate-800 rounded-full" />
+            </div>
+            <div className="h-72 rounded-xl bg-slate-100 dark:bg-slate-800" />
+            <div className="space-y-1.5 pt-1">
+              <div className="h-3 w-48 bg-slate-100 dark:bg-slate-800/60 rounded" />
+              <div className="h-3 w-56 bg-slate-100 dark:bg-slate-800/60 rounded" />
+            </div>
+          </div>
+
+          {/* Ine Socioeconomic Profile Card */}
+          <div className="lg:col-span-2 bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div className="h-4 w-52 bg-slate-200 dark:bg-slate-800 rounded" />
+              <div className="h-6 w-32 bg-slate-100 dark:bg-slate-800 rounded-full" />
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl space-y-2">
+                  <div className="h-3 w-28 bg-slate-200 dark:bg-slate-800 rounded" />
+                  <div className="h-6 w-20 bg-slate-300 dark:bg-slate-700 rounded" />
+                </div>
+              ))}
+              <div className="col-span-2 sm:col-span-3 p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl space-y-2">
+                <div className="h-3 w-36 bg-slate-200 dark:bg-slate-800 rounded" />
+                <div className="h-4 w-48 bg-slate-200 dark:bg-slate-700 rounded" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Aggregated Statistics Skeleton */}
+        <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200/80 dark:border-slate-800 space-y-6">
+          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+            <div className="h-5 w-60 bg-slate-200 dark:bg-slate-800 rounded" />
+            <div className="h-4 w-40 bg-slate-100 dark:bg-slate-800/60 rounded" />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="p-4 bg-slate-50 dark:bg-slate-800/50 rounded-2xl space-y-2">
+                <div className="h-3 w-32 bg-slate-200 dark:bg-slate-800 rounded" />
+                <div className="h-8 w-16 bg-slate-300 dark:bg-slate-700 rounded-lg" />
+                <div className="h-3 w-44 bg-slate-100 dark:bg-slate-800/60 rounded" />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export const InteligenciaMercadoSkeleton = MarketZoneIntelligenceSkeleton;
 
 const CHART_COLORS = [
   "#3b82f6",
@@ -95,11 +206,22 @@ export function MarketZoneIntelligenceView({
   darkMode,
   serviceOrders,
   clients,
+  loading: externalLoading,
 }: MarketZoneIntelligenceViewProps) {
   const [zones, setZones] = useState<Zone[]>([]);
   const [ineCommunes, setIneCommunes] = useState<IneCommuneData[]>(DEFAULT_INE_COMMUNES);
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
+
+  // Fallback to transition smoothly from skeleton
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setIsInitialLoading(false);
+    }, 800);
+
+    return () => clearTimeout(timer);
+  }, []);
 
   // New Zone Form State
   const [isCreatingZone, setIsCreatingZone] = useState(false);
@@ -156,10 +278,12 @@ export function MarketZoneIntelligenceView({
               setSelectedZoneId(zoneList[0].id);
             }
             setLoading(false);
+            setIsInitialLoading(false);
           },
           (error) => {
             console.error("[ZoneIntelligence] Error fetching zones:", error);
             setLoading(false);
+            setIsInitialLoading(false);
           }
         );
         unsubSnapshot = unsubscribe;
@@ -394,6 +518,12 @@ export function MarketZoneIntelligenceView({
         </p>
       </div>
     );
+  }
+
+  const isLoading = externalLoading !== undefined ? externalLoading : (loading || isInitialLoading);
+
+  if (isLoading) {
+    return <MarketZoneIntelligenceSkeleton darkMode={darkMode} />;
   }
 
   // Format chart data helper
