@@ -27,10 +27,89 @@ interface UsersListProps {
   onEdit: (id: string) => void;
   onAdd: () => void;
   onDelete?: (id: string) => void;
+  loading?: boolean;
 }
 
-export function UsersList({ users, onEdit, onAdd, onDelete }: UsersListProps) {
+export function UsersListSkeleton() {
+  return (
+    <div className="space-y-6 animate-pulse">
+      {/* Header Skeleton */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="h-8 w-52 bg-slate-200 dark:bg-slate-700 rounded-xl" />
+        </div>
+        <div className="flex items-center gap-3 w-full sm:w-auto">
+          <div className="h-10 w-44 bg-slate-100 dark:bg-slate-800 rounded-xl" />
+          <div className="h-10 w-44 bg-slate-200 dark:bg-slate-700 rounded-xl" />
+        </div>
+      </div>
+
+      {/* Search Input Skeleton */}
+      <div className="h-14 w-full bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-3xl" />
+
+      {/* Team Members Section Skeleton */}
+      <div className="space-y-4">
+        <div className="h-6 w-48 bg-slate-200 dark:bg-slate-700 rounded-lg" />
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 items-stretch">
+          {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+            <div
+              key={i}
+              className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex items-center justify-between min-h-[90px] h-full"
+            >
+              <div className="flex items-center gap-4 min-w-0 flex-1 mr-2">
+                <div className="w-12 h-12 bg-slate-100 dark:bg-slate-700 rounded-xl shrink-0" />
+                <div className="space-y-2 flex-1 min-w-0">
+                  <div className="h-4 w-28 bg-slate-200 dark:bg-slate-700 rounded" />
+                  <div className="h-3 w-36 bg-slate-100 dark:bg-slate-700/60 rounded" />
+                </div>
+              </div>
+              <div className="flex flex-col items-end gap-2 shrink-0">
+                <div className="flex items-center gap-2">
+                  <div className="h-5 w-16 bg-slate-100 dark:bg-slate-700/60 rounded-lg" />
+                  <div className="h-5 w-14 bg-slate-100 dark:bg-slate-700/60 rounded-lg" />
+                </div>
+                <div className="flex items-center gap-1 mt-1">
+                  <div className="w-6 h-6 bg-slate-100 dark:bg-slate-700/50 rounded-lg" />
+                  <div className="w-6 h-6 bg-slate-100 dark:bg-slate-700/50 rounded-lg" />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export const UsersSkeleton = UsersListSkeleton;
+export const UtilizadoresSkeleton = UsersListSkeleton;
+
+export function UsersList({
+  users,
+  onEdit,
+  onAdd,
+  onDelete,
+  loading: externalLoading,
+}: UsersListProps) {
   const { currentUserData } = useAuth();
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
+
+  // Monitor arrival of real Firestore data to transition smoothly from skeleton
+  useEffect(() => {
+    const hasData = users && users.length > 0;
+
+    if (hasData) {
+      setIsInitialLoading(false);
+      return;
+    }
+
+    // Fallback: dismiss skeleton after 1000ms if Firestore collection is legitimately empty
+    const timer = setTimeout(() => {
+      setIsInitialLoading(false);
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, [users]);
   const [search, setSearch] = useState("");
   const [invites, setInvites] = useState<Invite[]>([]);
   const [showInviteModal, setShowInviteModal] = useState(false);
@@ -186,6 +265,12 @@ export function UsersList({ users, onEdit, onAdd, onDelete }: UsersListProps) {
     setToastMessage({ message, type });
     setTimeout(() => setToastMessage(null), 3000);
   };
+
+  const isLoading = externalLoading !== undefined ? externalLoading : isInitialLoading;
+
+  if (isLoading) {
+    return <UsersListSkeleton />;
+  }
 
   return (
     <div className="space-y-6">

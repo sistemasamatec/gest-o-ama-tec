@@ -45,8 +45,99 @@ const DOCUMENT_TYPES = [
   "Documento de Cancelamento de Serviço",
 ];
 
-export function OfficialDocumentsView() {
+export interface OfficialDocumentsViewProps {
+  loading?: boolean;
+}
+
+export function OfficialDocumentsSkeleton() {
+  return (
+    <div className="space-y-6 max-w-7xl mx-auto w-full animate-pulse">
+      {/* Header Skeleton */}
+      <div className="flex items-center justify-between">
+        <div className="space-y-2">
+          <div className="h-8 w-56 bg-slate-200 dark:bg-slate-700 rounded-xl" />
+          <div className="h-4 w-72 bg-slate-100 dark:bg-slate-700/60 rounded-md" />
+        </div>
+      </div>
+
+      {/* Main Grid Skeleton */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Left Form Column Skeleton */}
+        <div className="lg:col-span-1 bg-white dark:bg-slate-800 rounded-xl p-6 border border-slate-100 dark:border-slate-700 shadow-sm space-y-4">
+          <div className="space-y-2">
+            <div className="h-3.5 w-32 bg-slate-200 dark:bg-slate-700 rounded" />
+            <div className="h-11 w-full bg-slate-100 dark:bg-slate-700/60 rounded-lg" />
+          </div>
+          <div className="space-y-2">
+            <div className="h-3.5 w-36 bg-slate-200 dark:bg-slate-700 rounded" />
+            <div className="h-11 w-full bg-slate-100 dark:bg-slate-700/60 rounded-lg" />
+          </div>
+          <div className="h-10 w-full bg-slate-100 dark:bg-slate-700/60 rounded-lg pt-2" />
+        </div>
+
+        {/* Right Preview Column Skeleton */}
+        <div className="lg:col-span-2 bg-white dark:bg-slate-800 rounded-xl p-6 border border-slate-100 dark:border-slate-700 shadow-sm space-y-4">
+          {/* Action Bar Buttons Skeleton */}
+          <div className="flex flex-wrap gap-2 justify-end border-b border-slate-100 dark:border-slate-700 pb-4">
+            <div className="h-8 w-32 bg-slate-100 dark:bg-slate-700 rounded-lg" />
+            <div className="h-8 w-20 bg-slate-200 dark:bg-slate-700 rounded-lg" />
+            <div className="h-8 w-28 bg-slate-100 dark:bg-slate-700 rounded-lg" />
+            <div className="h-8 w-24 bg-slate-100 dark:bg-slate-700 rounded-lg" />
+          </div>
+
+          {/* Document Content Skeleton */}
+          <div className="bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-6 space-y-3 min-h-[260px]">
+            <div className="h-4 w-48 bg-slate-200 dark:bg-slate-700 rounded" />
+            <div className="h-4 w-36 bg-slate-100 dark:bg-slate-700/60 rounded" />
+            <div className="h-4 w-40 bg-slate-100 dark:bg-slate-700/60 rounded" />
+            <div className="h-4 w-full bg-slate-100 dark:bg-slate-700/40 rounded mt-4" />
+            <div className="h-4 w-5/6 bg-slate-100 dark:bg-slate-700/40 rounded" />
+            <div className="h-4 w-4/6 bg-slate-100 dark:bg-slate-700/40 rounded" />
+            <div className="h-4 w-3/6 bg-slate-100 dark:bg-slate-700/40 rounded" />
+          </div>
+        </div>
+      </div>
+
+      {/* History Table Skeleton */}
+      <div className="bg-white dark:bg-slate-800 rounded-xl p-6 border border-slate-100 dark:border-slate-700 shadow-sm mt-6">
+        <div className="h-6 w-52 bg-slate-200 dark:bg-slate-700 rounded-lg mb-6" />
+        <div className="space-y-4">
+          <div className="h-8 w-full bg-slate-100 dark:bg-slate-700/50 rounded-lg" />
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="flex items-center justify-between py-2 border-b border-slate-50 dark:border-slate-800/50">
+              <div className="h-4 w-20 bg-slate-100 dark:bg-slate-700/60 rounded" />
+              <div className="h-4 w-48 bg-slate-200 dark:bg-slate-700/70 rounded" />
+              <div className="h-4 w-24 bg-slate-100 dark:bg-slate-700/60 rounded" />
+              <div className="h-4 w-20 bg-slate-100 dark:bg-slate-700/60 rounded" />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export const DocumentosOficiaisSkeleton = OfficialDocumentsSkeleton;
+
+export function OfficialDocumentsView({ loading: externalLoading }: OfficialDocumentsViewProps = {}) {
   const { clients, equipment, orders, activeBranchId, officialDocuments } = useAppStore();
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
+
+  // Smooth transition from skeleton when store data arrives or after safety fallback
+  useEffect(() => {
+    const hasData = (orders && orders.length > 0) || (officialDocuments && officialDocuments.length > 0);
+    if (hasData) {
+      setIsInitialLoading(false);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setIsInitialLoading(false);
+    }, 800);
+
+    return () => clearTimeout(timer);
+  }, [orders, officialDocuments]);
+
   const [selectedOSId, setSelectedOSId] = useState<string>("");
   const [selectedDocType, setSelecteddocType] = useState<string>("");
   const [docContent, setDocContent] = useState<string>("");
@@ -152,6 +243,12 @@ Assinatura: ___________________________
     }
     setGenerating(false);
   };
+
+  const isLoading = externalLoading !== undefined ? externalLoading : isInitialLoading;
+
+  if (isLoading) {
+    return <OfficialDocumentsSkeleton />;
+  }
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto w-full">

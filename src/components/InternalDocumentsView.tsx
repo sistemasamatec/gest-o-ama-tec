@@ -166,13 +166,90 @@ interface InternalDocumentsViewProps {
   currentUserData?: AppUser | null;
   users?: AppUser[];
   employees?: Employee[];
+  loading?: boolean;
 }
+
+export function InternalDocumentsSkeleton() {
+  return (
+    <div className="space-y-6 max-w-7xl mx-auto w-full px-4 sm:px-6 py-6 animate-pulse">
+      {/* Header Banner Skeleton */}
+      <div className="bg-slate-900 text-white rounded-2xl p-6 sm:p-8 border border-slate-800 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+        <div className="space-y-3 flex-1">
+          <div className="flex items-center gap-2">
+            <div className="h-6 w-52 bg-slate-800 rounded-full" />
+            <div className="h-6 w-28 bg-slate-800 rounded-full" />
+          </div>
+          <div className="h-8 w-72 sm:w-96 bg-slate-800 rounded-xl" />
+          <div className="h-4 w-full max-w-2xl bg-slate-800/80 rounded-md" />
+          <div className="h-4 w-3/4 max-w-xl bg-slate-800/60 rounded-md" />
+        </div>
+        <div className="h-11 w-64 bg-slate-800 rounded-xl shrink-0" />
+      </div>
+
+      {/* Search and Filters Bar Skeleton */}
+      <div className="flex flex-col sm:flex-row gap-4 justify-between items-center bg-white dark:bg-slate-900 p-4 rounded-xl shadow-sm border border-slate-200 dark:border-slate-800">
+        <div className="h-10 w-full sm:w-80 bg-slate-100 dark:bg-slate-800 rounded-lg" />
+        <div className="h-10 w-full sm:w-52 bg-slate-100 dark:bg-slate-800 rounded-lg" />
+      </div>
+
+      {/* Documents Grid Skeleton (4 cards) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {[1, 2, 3, 4].map((i) => (
+          <div
+            key={i}
+            className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-6 flex flex-col justify-between space-y-5"
+          >
+            {/* Top Badges */}
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="h-6 w-24 bg-slate-200 dark:bg-slate-800 rounded-md" />
+                <div className="h-6 w-14 bg-slate-100 dark:bg-slate-800 rounded-md" />
+                <div className="h-6 w-36 bg-slate-100 dark:bg-slate-800 rounded-md" />
+              </div>
+              <div className="h-6 w-20 bg-slate-100 dark:bg-slate-800 rounded-full" />
+            </div>
+
+            {/* Title & Description */}
+            <div className="space-y-2">
+              <div className="h-5 w-3/4 bg-slate-200 dark:bg-slate-800 rounded-lg" />
+              <div className="h-4 w-full bg-slate-100 dark:bg-slate-800 rounded-md" />
+              <div className="h-4 w-5/6 bg-slate-100 dark:bg-slate-800 rounded-md" />
+            </div>
+
+            {/* Meta Row */}
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
+              <div className="h-3.5 w-32 bg-slate-100 dark:bg-slate-800 rounded" />
+              <div className="flex items-center gap-2">
+                <div className="h-9 w-24 bg-slate-100 dark:bg-slate-800 rounded-xl" />
+                <div className="h-9 w-28 bg-slate-200 dark:bg-slate-800 rounded-xl" />
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export const NormasInternasSkeleton = InternalDocumentsSkeleton;
 
 export function InternalDocumentsView({
   currentUserData,
   users = [],
-  employees = []
+  employees = [],
+  loading: externalLoading
 }: InternalDocumentsViewProps) {
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
+
+  // Fallback to transition smoothly from skeleton
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setIsInitialLoading(false);
+    }, 800);
+
+    return () => clearTimeout(timer);
+  }, []);
+
   const [documents, setDocuments] = useState<InternalDocument[]>(() => {
     try {
       const saved = localStorage.getItem(LOCAL_STORAGE_DOCS_KEY);
@@ -274,6 +351,7 @@ export function InternalDocumentsView({
           }
         }
         setLoading(false);
+        setIsInitialLoading(false);
       },
       (error: any) => {
         const isQuota =
@@ -286,6 +364,7 @@ export function InternalDocumentsView({
           console.warn('[InternalDocuments] Aviso ao carregar documentos:', error?.message || error);
         }
         setLoading(false);
+        setIsInitialLoading(false);
       }
     );
 
@@ -666,6 +745,12 @@ export function InternalDocumentsView({
       return '---';
     }
   };
+
+  const isLoading = externalLoading !== undefined ? externalLoading : isInitialLoading;
+
+  if (isLoading) {
+    return <InternalDocumentsSkeleton />;
+  }
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto w-full px-4 sm:px-6 py-6">

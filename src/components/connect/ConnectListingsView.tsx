@@ -68,7 +68,107 @@ import {
 
 interface ConnectListingsViewProps {
   currentUserData?: AppUser | null;
+  loading?: boolean;
 }
+
+export function ConnectListingsSkeleton() {
+  return (
+    <div className="space-y-6 animate-pulse">
+      {/* Header Banner Skeleton */}
+      <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+        <div className="flex items-center gap-4">
+          <div className="w-14 h-14 bg-slate-800 rounded-2xl shrink-0" />
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <div className="h-6 w-64 bg-slate-800 rounded-xl" />
+              <div className="h-5 w-28 bg-slate-800/80 rounded-full" />
+            </div>
+            <div className="h-3.5 w-80 sm:w-96 bg-slate-800/60 rounded-md" />
+          </div>
+        </div>
+        <div className="h-11 w-40 bg-slate-800 rounded-2xl shrink-0" />
+      </div>
+
+      {/* Stats Cards Skeleton (6 cards) */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        {[1, 2, 3, 4, 5, 6].map((i) => (
+          <div
+            key={i}
+            className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between"
+          >
+            <div className="space-y-2">
+              <div className="h-2.5 w-16 bg-slate-200 dark:bg-slate-800 rounded" />
+              <div className="h-6 w-12 bg-slate-200 dark:bg-slate-800 rounded-lg" />
+            </div>
+            <div className="w-10 h-10 bg-slate-100 dark:bg-slate-800 rounded-xl shrink-0" />
+          </div>
+        ))}
+      </div>
+
+      {/* Search and Filters Bar Skeleton */}
+      <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
+        <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+          <div className="h-10 flex-1 bg-slate-100 dark:bg-slate-800 rounded-xl" />
+          <div className="flex items-center gap-2">
+            <div className="h-10 w-44 bg-slate-100 dark:bg-slate-800 rounded-xl" />
+            <div className="h-10 w-44 bg-slate-100 dark:bg-slate-800 rounded-xl" />
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="h-7 w-24 bg-slate-100 dark:bg-slate-800 rounded-lg" />
+          ))}
+        </div>
+      </div>
+
+      {/* Listings Grid Skeleton (6 cards) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {[1, 2, 3, 4, 5, 6].map((i) => (
+          <div
+            key={i}
+            className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm flex flex-col justify-between"
+          >
+            {/* Photo Thumbnail Skeleton */}
+            <div className="h-48 bg-slate-100 dark:bg-slate-800 relative">
+              <div className="absolute top-3 left-3 h-5 w-16 bg-slate-200 dark:bg-slate-700 rounded-full" />
+              <div className="absolute top-3 right-3 h-5 w-24 bg-slate-200 dark:bg-slate-700 rounded-xl" />
+            </div>
+
+            {/* Content Body Skeleton */}
+            <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <div className="h-3 w-20 bg-slate-200 dark:bg-slate-800 rounded" />
+                  <div className="h-3 w-16 bg-slate-100 dark:bg-slate-800 rounded" />
+                </div>
+                <div className="h-5 w-3/4 bg-slate-200 dark:bg-slate-800 rounded" />
+                <div className="h-3 w-full bg-slate-100 dark:bg-slate-800 rounded" />
+                <div className="h-3 w-2/3 bg-slate-100 dark:bg-slate-800 rounded" />
+              </div>
+
+              {/* Price and Actions Row Skeleton */}
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                <div className="space-y-1">
+                  <div className="h-2.5 w-10 bg-slate-100 dark:bg-slate-800 rounded" />
+                  <div className="h-5 w-28 bg-slate-200 dark:bg-slate-800 rounded-lg" />
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <div className="w-8 h-8 bg-slate-100 dark:bg-slate-800 rounded-xl" />
+                  <div className="w-8 h-8 bg-slate-100 dark:bg-slate-800 rounded-xl" />
+                  <div className="w-8 h-8 bg-slate-100 dark:bg-slate-800 rounded-xl" />
+                </div>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export const AmaTec365Skeleton = ConnectListingsSkeleton;
+export const MarketplaceSkeleton = ConnectListingsSkeleton;
+export const CatalogoSkeleton = ConnectListingsSkeleton;
 
 const STATUS_CONFIG: Record<
   ConnectListingStatus,
@@ -187,7 +287,7 @@ async function compressListingImage(
   });
 }
 
-export function ConnectListingsView({ currentUserData }: ConnectListingsViewProps) {
+export function ConnectListingsView({ currentUserData, loading: externalLoading }: ConnectListingsViewProps) {
   const currentUid = auth.currentUser?.uid || currentUserData?.uid || "";
   const role = (
     currentUserData?.role ||
@@ -941,6 +1041,12 @@ export function ConnectListingsView({ currentUserData }: ConnectListingsViewProp
       partnerValue,
     };
   }, [listings]);
+
+  const isLoading = externalLoading !== undefined ? externalLoading : loading;
+
+  if (isLoading) {
+    return <ConnectListingsSkeleton />;
+  }
 
   return (
     <div className="space-y-6">

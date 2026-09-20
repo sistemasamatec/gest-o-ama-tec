@@ -53,7 +53,69 @@ interface SettingsViewProps {
   auditLogs?: any[]; // Array of AuditLog
   initialTab?: "geral" | "notifications" | "sync" | "audit" | "negotiation" | "backup" | "web";
   onRestoreLog?: (log: any) => void;
+  loading?: boolean;
 }
+
+export function SettingsSkeleton() {
+  return (
+    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-8 animate-pulse">
+      {/* Header Skeleton */}
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+        <div className="space-y-2">
+          <div className="h-7 w-48 bg-slate-200 dark:bg-slate-700 rounded-xl" />
+          <div className="h-4 w-80 bg-slate-100 dark:bg-slate-700/60 rounded-md" />
+        </div>
+        <div className="h-11 w-44 bg-slate-200 dark:bg-slate-700 rounded-2xl shrink-0" />
+      </div>
+
+      {/* Tabs Bar Skeleton */}
+      <div className="flex gap-2 p-1 bg-slate-100 dark:bg-slate-900 rounded-2xl w-fit overflow-x-auto max-w-full">
+        {[1, 2, 3, 4, 5, 6, 7].map((i) => (
+          <div key={i} className="h-9 w-28 bg-slate-200 dark:bg-slate-800 rounded-xl shrink-0" />
+        ))}
+      </div>
+
+      {/* Main Settings 2-Column Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+        {/* Left Card Skeleton */}
+        <div className="p-6 rounded-3xl border border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-6 shadow-sm">
+          <div className="flex items-center gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
+            <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800" />
+            <div className="h-4 w-40 bg-slate-200 dark:bg-slate-700 rounded" />
+          </div>
+
+          <div className="space-y-4">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="space-y-2">
+                <div className="h-3 w-28 bg-slate-100 dark:bg-slate-700/60 rounded" />
+                <div className="h-11 w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl" />
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Right Card Skeleton */}
+        <div className="p-6 rounded-3xl border border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-6 shadow-sm">
+          <div className="flex items-center gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
+            <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800" />
+            <div className="h-4 w-44 bg-slate-200 dark:bg-slate-700 rounded" />
+          </div>
+
+          <div className="space-y-4">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="space-y-2">
+                <div className="h-3 w-28 bg-slate-100 dark:bg-slate-700/60 rounded" />
+                <div className="h-11 w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl" />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export const DefinicoesSkeleton = SettingsSkeleton;
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   darkMode,
@@ -65,10 +127,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   auditLogs = [],
   initialTab = "geral",
   onRestoreLog,
+  loading: externalLoading,
 }) => {
   const { currentUserData, companyInfo: contextCompanyInfo } = useAuth();
   const [activeTab, setActiveTab] = useState<"geral" | "notifications" | "sync" | "audit" | "negotiation" | "backup" | "web" | "saft">(initialTab as any);
   const [loading, setLoading] = useState(true);
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [hasLoadedContext, setHasLoadedContext] = useState(false);
   const [companyInfo, setCompanyInfo] = useState<CompanyInfo>({
@@ -83,8 +147,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     logoUrl: "https://i.postimg.cc/gkV5f5Fh/Logo-principal-preto-png.png",
   });
   const [error, setError] = useState<any>(null);
+  const [confirmWipe, setConfirmWipe] = useState<{
+    collections: string[];
+    successMsg: string;
+  } | null>(null);
 
-  if (error) throw error;
+  // Fallback to transition smoothly from skeleton
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setIsInitialLoading(false);
+    }, 800);
+
+    return () => clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     const fetchSettings = async () => {
@@ -110,6 +185,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         }
       } finally {
         setLoading(false);
+        setIsInitialLoading(false);
       }
     };
     fetchSettings();
@@ -140,11 +216,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setSaving(false);
     }
   };
-
-  const [confirmWipe, setConfirmWipe] = useState<{
-    collections: string[];
-    successMsg: string;
-  } | null>(null);
 
   const performWipe = async () => {
     if (!confirmWipe) return;
@@ -234,12 +305,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       successMsg: "Todos os dados do sistema foram apagados com sucesso!",
     });
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <div className="w-8 h-8 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin" />
-      </div>
-    );
+  if (error) throw error;
+
+  const isLoading = externalLoading !== undefined ? externalLoading : (loading || isInitialLoading);
+
+  if (isLoading) {
+    return <SettingsSkeleton />;
   }
 
   return (
