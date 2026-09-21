@@ -1,0 +1,209 @@
+import { describe, it, expect } from 'vitest';
+import { calculateAccountBalances } from '../financialAccounts';
+import { FinancialAccount, Transaction } from '../../types';
+
+describe('calculateAccountBalances', () => {
+  it('1. Soma correta de transações INCOME menos EXPENSE', () => {
+    const accounts: FinancialAccount[] = [
+      {
+        id: 'acc_teste_1',
+        name: 'Conta Teste 1',
+        type: 'empresarial',
+        currency: 'AOA',
+        status: 'active',
+        openingBalance: 0,
+        currentBalance: 0,
+        isInternal: false,
+      },
+    ];
+
+    const transactions: Transaction[] = [
+      {
+        id: 'tx_inc_1',
+        type: 'income',
+        amount: 50000,
+        date: '2026-03-01',
+        category: 'Vendas',
+        description: 'Venda de peças',
+        status: 'completed',
+        accountId: 'acc_teste_1',
+      },
+      {
+        id: 'tx_exp_1',
+        type: 'expense',
+        amount: 20000,
+        date: '2026-03-02',
+        category: 'Fornecedores',
+        description: 'Compra de peças',
+        status: 'completed',
+        accountId: 'acc_teste_1',
+      },
+    ];
+
+    const balances = calculateAccountBalances(accounts, transactions);
+
+    expect(balances['acc_teste_1'].totalIncome).toBe(50000);
+    expect(balances['acc_teste_1'].totalExpense).toBe(20000);
+    expect(balances['acc_teste_1'].balance).toBe(30000);
+  });
+
+  it('2. initialBalance (openingBalance) da conta é incluído no saldo final', () => {
+    const accounts: FinancialAccount[] = [
+      {
+        id: 'acc_com_saldo',
+        name: 'Conta com Saldo Inicial',
+        type: 'banco',
+        currency: 'AOA',
+        status: 'active',
+        openingBalance: 100000,
+        currentBalance: 100000,
+        isInternal: false,
+      },
+    ];
+
+    const transactions: Transaction[] = [
+      {
+        id: 'tx_inc_2',
+        type: 'income',
+        amount: 40000,
+        date: '2026-03-01',
+        category: 'Serviços',
+        description: 'Honorários técnicos',
+        status: 'completed',
+        accountId: 'acc_com_saldo',
+      },
+      {
+        id: 'tx_exp_2',
+        type: 'expense',
+        amount: 15000,
+        date: '2026-03-02',
+        category: 'Utilidades',
+        description: 'Pagamento eletricidade',
+        status: 'completed',
+        accountId: 'acc_com_saldo',
+      },
+    ];
+
+    const balances = calculateAccountBalances(accounts, transactions);
+
+    // Saldo esperado: 100.000 (inicial) + 40.000 (income) - 15.000 (expense) = 125.000
+    expect(balances['acc_com_saldo'].balance).toBe(125000);
+    expect(balances['acc_com_saldo'].totalIncome).toBe(40000);
+    expect(balances['acc_com_saldo'].totalExpense).toBe(15000);
+  });
+
+  it('3. Transações com status PENDING ou CANCELLED NÃO contam no cálculo (só COMPLETED conta)', () => {
+    const accounts: FinancialAccount[] = [
+      {
+        id: 'acc_status',
+        name: 'Conta Teste de Status',
+        type: 'empresarial',
+        currency: 'AOA',
+        status: 'active',
+        openingBalance: 0,
+        currentBalance: 0,
+        isInternal: false,
+      },
+    ];
+
+    const transactions: Transaction[] = [
+      {
+        id: 'tx_valid_completed',
+        type: 'income',
+        amount: 35000,
+        date: '2026-03-01',
+        category: 'Serviços',
+        description: 'Venda confirmada',
+        status: 'completed',
+        accountId: 'acc_status',
+      },
+      {
+        id: 'tx_pending',
+        type: 'income',
+        amount: 80000,
+        date: '2026-03-02',
+        category: 'Serviços',
+        description: 'Venda aguardando compensação',
+        status: 'pending',
+        accountId: 'acc_status',
+      },
+      {
+        id: 'tx_cancelled',
+        type: 'expense',
+        amount: 25000,
+        date: '2026-03-03',
+        category: 'Material',
+        description: 'Despesa rejeitada/cancelada',
+        status: 'cancelled',
+        accountId: 'acc_status',
+      },
+    ];
+
+    const balances = calculateAccountBalances(accounts, transactions);
+
+    // Apenas a transação completed (35.000) entra no cálculo
+    expect(balances['acc_status'].totalIncome).toBe(35000);
+    expect(balances['acc_status'].totalExpense).toBe(0);
+    expect(balances['acc_status'].balance).toBe(35000);
+  });
+
+  it('4. Múltiplas contas são calculadas de forma independente — transações de uma conta não afetam o saldo de outra', () => {
+    const accounts: FinancialAccount[] = [
+      {
+        id: 'acc_banco_bai',
+        name: 'Conta Banco BAI',
+        type: 'banco',
+        currency: 'AOA',
+        status: 'active',
+        openingBalance: 50000,
+        currentBalance: 50000,
+        isInternal: false,
+      },
+      {
+        id: 'acc_caixa_operacional',
+        name: 'Caixa de Gestão Operacional',
+        type: 'gestao_operacional',
+        currency: 'AOA',
+        status: 'active',
+        openingBalance: 10000,
+        currentBalance: 10000,
+        isInternal: true,
+      },
+    ];
+
+    const transactions: Transaction[] = [
+      {
+        id: 'tx_bai_1',
+        type: 'income',
+        amount: 30000,
+        date: '2026-03-01',
+        category: 'Faturação',
+        description: 'Transferência de cliente recebida no BAI',
+        status: 'completed',
+        accountId: 'acc_banco_bai',
+      },
+      {
+        id: 'tx_caixa_1',
+        type: 'expense',
+        amount: 4000,
+        date: '2026-03-02',
+        category: 'Transporte',
+        description: 'Despesa de transporte paga em dinheiro',
+        status: 'completed',
+        accountId: 'acc_caixa_operacional',
+      },
+    ];
+
+    const balances = calculateAccountBalances(accounts, transactions);
+
+    // Conta BAI: saldo inicial (50.000) + income (30.000) = 80.000 (não afetada pelo caixa)
+    expect(balances['acc_banco_bai'].balance).toBe(80000);
+    expect(balances['acc_banco_bai'].totalIncome).toBe(30000);
+    expect(balances['acc_banco_bai'].totalExpense).toBe(0);
+
+    // Caixa Operacional: saldo inicial (10.000) - expense (4.000) = 6.000 (não afetado pelo BAI)
+    expect(balances['acc_caixa_operacional'].balance).toBe(6000);
+    expect(balances['acc_caixa_operacional'].totalIncome).toBe(0);
+    expect(balances['acc_caixa_operacional'].totalExpense).toBe(4000);
+  });
+});
