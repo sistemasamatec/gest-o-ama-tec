@@ -206,6 +206,7 @@ import {
   Booking,
   PaymentMethod,
 } from "./types";
+import { OFFICIAL_COMPANY_INFO, mergeWithOfficialCompanyInfo } from "./config/company";
 import { auth, db, firebaseConfig } from "./firebase";
 import {
   handleFirestoreError,
@@ -769,21 +770,14 @@ function App() {
   const { can, role } = usePermission();
 
   const [companyInfo, setCompanyInfo] = useState<CompanyInfo>(
-    contextCompanyInfo || {
-      name: "AMA TEC PRESTAÇÃO DE SERVIÇOS & COMÉRCIO GERAL (SU)",
-      nif: "5001399837",
-      address:
-        "KILAMBA-KIAXI AV.PEDRO DE CASTRO VANDUN-LOY GOLF II, LUANDA-ANGOLA",
-      phone: "930 372 59 | 951 158 866",
-      email: "GERAL@AMATEC.AO",
-      iban: "0040 0000 41151227101 38",
-      bankName: "BAI",
-    },
+    contextCompanyInfo
+      ? mergeWithOfficialCompanyInfo(contextCompanyInfo)
+      : OFFICIAL_COMPANY_INFO
   );
 
   useEffect(() => {
     if (contextCompanyInfo) {
-      setCompanyInfo(contextCompanyInfo);
+      setCompanyInfo(mergeWithOfficialCompanyInfo(contextCompanyInfo));
     }
   }, [contextCompanyInfo]);
 

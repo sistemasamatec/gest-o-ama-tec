@@ -2,8 +2,11 @@ import { safeOpen } from './utils';
 import { jsPDF } from 'jspdf';
 import { generateQRCode } from './pdfUtils';
 import { ServiceOrder, Client, CompanyInfo } from '../types';
+import { mergeWithOfficialCompanyInfo, getCompanyPhoneDisplay } from '../config/company';
 
 export const generateThermalTicket = async (order: ServiceOrder, client: Client | undefined, company: CompanyInfo | undefined) => {
+  const comp = mergeWithOfficialCompanyInfo(company);
+
   // Thermal typical width: 80mm paper (~72mm printable area)
   // Let's create a very long narrow PDF.
   const doc = new jsPDF({
@@ -16,21 +19,25 @@ export const generateThermalTicket = async (order: ServiceOrder, client: Client 
   let y = 10;
 
   // Header
-  doc.setFontSize(14);
+  doc.setFontSize(10.5);
   doc.setFont("helvetica", "bold");
-  doc.text(company?.name || "Ama Tec", pageWidth / 2, y, { align: "center" });
-  y += 5;
+  const nameLines = doc.splitTextToSize(comp.name, 70);
+  doc.text(nameLines, pageWidth / 2, y, { align: "center" });
+  y += nameLines.length * 4.2;
   
-  doc.setFontSize(8);
+  doc.setFontSize(7.5);
   doc.setFont("helvetica", "normal");
-  if(company?.nif) {
-    doc.text(`NIF: ${company.nif}`, pageWidth / 2, y, { align: "center" });
-    y += 4;
-  }
-  doc.text(company?.address || "Angola", pageWidth / 2, y, { align: "center" });
-  y += 6;
+  doc.text(`NIF: ${comp.nif}`, pageWidth / 2, y, { align: "center" });
+  y += 3.8;
+  doc.text(`Tel: ${getCompanyPhoneDisplay(comp)}`, pageWidth / 2, y, { align: "center" });
+  y += 3.8;
+  doc.text(`Email: ${comp.email} | ${comp.website || 'amatec.ao'}`, pageWidth / 2, y, { align: "center" });
+  y += 3.8;
+  const addrLines = doc.splitTextToSize(comp.address, 70);
+  doc.text(addrLines, pageWidth / 2, y, { align: "center" });
+  y += addrLines.length * 3.6 + 2;
   doc.text("------------------------------------------------", pageWidth / 2, y, { align: "center" });
-  y += 6;
+  y += 5;
   
   // OS Ticket Info
   doc.setFontSize(12);

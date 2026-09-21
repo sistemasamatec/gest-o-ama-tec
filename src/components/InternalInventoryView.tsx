@@ -52,6 +52,7 @@ import {
 } from '../types';
 import { generateQRCode } from '../lib/pdfUtils';
 import { safeOpen } from '../lib/utils';
+import { mergeWithOfficialCompanyInfo } from '../config/company';
 
 export function InternalInventorySkeleton() {
   return (
@@ -613,9 +614,11 @@ export const InternalInventoryView: React.FC<InternalInventoryViewProps> = ({
 
   const handleShowQrModal = async (item: InventoryItem) => {
     setSelectedItemForQr(item);
+    const comp = mergeWithOfficialCompanyInfo(companyInfo);
     const qrData = JSON.stringify({
-      empresa: companyInfo.name,
-      nif: companyInfo.nif,
+      empresa: comp.name,
+      marca: comp.brandName || 'Ama Tec',
+      nif: comp.nif,
       codigo: item.code,
       nome: item.name,
       tipo: item.inventoryType,
@@ -631,6 +634,7 @@ export const InternalInventoryView: React.FC<InternalInventoryViewProps> = ({
 
   const handlePrintQrTag = () => {
     if (!selectedItemForQr || !generatedQrCodeUrl) return;
+    const comp = mergeWithOfficialCompanyInfo(companyInfo);
     const printWindow = window.open('', '_blank', 'width=600,height=600');
     if (!printWindow) return;
 
@@ -641,7 +645,8 @@ export const InternalInventoryView: React.FC<InternalInventoryViewProps> = ({
           <style>
             body { font-family: sans-serif; text-align: center; padding: 20px; }
             .tag-card { border: 2px solid #1e3a8a; border-radius: 8px; padding: 15px; width: 280px; margin: auto; background: #fff; }
-            .company-title { font-weight: bold; font-size: 14px; color: #1e3a8a; margin-bottom: 5px; }
+            .company-title { font-weight: bold; font-size: 13px; color: #1e3a8a; margin-bottom: 2px; }
+            .company-nif { font-size: 10px; color: #64748b; margin-bottom: 5px; }
             .item-code { font-size: 18px; font-weight: bold; color: #0f172a; margin: 8px 0; letter-spacing: 1px; }
             .item-name { font-size: 13px; color: #334155; font-weight: 600; margin-bottom: 8px; }
             .qr-img { width: 130px; height: 130px; margin: 8px 0; }
@@ -650,8 +655,9 @@ export const InternalInventoryView: React.FC<InternalInventoryViewProps> = ({
         </head>
         <body>
           <div class="tag-card">
-            <div class="company-title">${companyInfo.name}</div>
-            <div style="font-size:10px; color:#64748b;">ETIQUETA DE PATRIMÓNIO / INVENTÁRIO</div>
+            <div class="company-title">${comp.name}</div>
+            <div class="company-nif">NIF: ${comp.nif} | ${comp.brandName || 'Ama Tec'}</div>
+            <div style="font-size:10px; color:#64748b; font-weight:600;">ETIQUETA DE PATRIMÓNIO / INVENTÁRIO</div>
             <img src="${generatedQrCodeUrl}" class="qr-img" />
             <div class="item-code">${selectedItemForQr.code}</div>
             <div class="item-name">${selectedItemForQr.name}</div>
@@ -2175,7 +2181,7 @@ export const InternalInventoryView: React.FC<InternalInventoryViewProps> = ({
 
               <div className="p-4 bg-slate-50 dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700">
                 <div className="text-xs font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider mb-1">
-                  {companyInfo.name}
+                  {mergeWithOfficialCompanyInfo(companyInfo).name}
                 </div>
                 {generatedQrCodeUrl ? (
                   <img src={generatedQrCodeUrl} alt="QR Code" className="w-36 h-36 mx-auto my-2 rounded-lg shadow-sm" />

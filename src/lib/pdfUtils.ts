@@ -3,6 +3,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import QRCode from 'qrcode';
 import { Invoice, Client, InvoiceItem, TechnicalReport, Payroll, StockItem, CompanyInfo, Transaction, ServiceOrder } from '../types';
+import { mergeWithOfficialCompanyInfo, getCompanyPhoneDisplay } from '../config/company';
 
 export const generateQRCode = async (text: string): Promise<string | null> => {
   try {
@@ -25,88 +26,94 @@ const loadImageAsync = (url: string): Promise<HTMLImageElement> => {
 };
 
 export const drawAmaTecLogo = async (doc: any, x: number, y: number, companyInfo?: CompanyInfo, maxTextWidth: number = 85) => {
-  const logoUrl = companyInfo?.logoUrl || "https://i.postimg.cc/gkV5f5Fh/Logo-principal-preto-png.png";
-  const companyName = companyInfo?.name || "AmaTec";
+  const comp = mergeWithOfficialCompanyInfo(companyInfo);
+  const companyName = comp.name;
+  const brandName = comp.brandName || "Ama Tec";
   const primaryColor = [30, 58, 138]; // Deep Blue
   const accentColor = [59, 130, 246]; // Bright Blue
   
-  try {
-    if (logoUrl) {
-      try {
-        const img = await loadImageAsync(logoUrl);
-        const ratio = img.width / img.height;
-        let width = 20;
-        let height = 20;
-        
-        if (ratio > 1) { // Landscape
-           height = width / ratio;
-        } else { // Portrait or square
-           width = height * ratio;
-        }
-        
-        // Vertically center it inside the 20x20 boundary
-        const yOffset = (20 - height) / 2;
-        
-        let format = 'PNG';
-        if (logoUrl.toLowerCase().includes('image/jpeg') || logoUrl.toLowerCase().includes('image/jpg') || logoUrl.toLowerCase().endsWith('.jpg') || logoUrl.toLowerCase().endsWith('.jpeg')) {
-          format = 'JPEG';
-        } else if (logoUrl.toLowerCase().includes('image/webp') || logoUrl.toLowerCase().endsWith('.webp')) {
-          format = 'WEBP';
-        }
-        
-        doc.addImage(img, format, x, y + yOffset, width, height);
-      } catch (err) {
-        throw err;
+  let imageDrawn = false;
+  const candidateUrls = [comp.logoUrl, "/amatec_logo.jpg", "/amatec-logo.png", "/logo.svg", "/amatec-logo.svg"].filter(Boolean) as string[];
+
+  for (const url of candidateUrls) {
+    try {
+      const img = await loadImageAsync(url);
+      const ratio = (img.width && img.height) ? img.width / img.height : 1;
+      let width = 20;
+      let height = 20;
+      
+      if (ratio > 1) {
+         height = width / ratio;
+      } else {
+         width = height * ratio;
       }
-    } else {
-      throw new Error("No logo URL");
+      
+      const yOffset = (20 - height) / 2;
+      
+      let format = 'PNG';
+      if (url.toLowerCase().includes('image/jpeg') || url.toLowerCase().includes('image/jpg') || url.toLowerCase().endsWith('.jpg') || url.toLowerCase().endsWith('.jpeg')) {
+        format = 'JPEG';
+      } else if (url.toLowerCase().includes('image/webp') || url.toLowerCase().endsWith('.webp')) {
+        format = 'WEBP';
+      }
+      
+      doc.addImage(img, format, x, y + yOffset, width, height);
+      imageDrawn = true;
+      break;
+    } catch {
+      // Continue to next candidate
     }
-  } catch (e) {
-    // Fallback if image fails or no URL
-    console.warn("Failed to load image, using fallback", e);
+  }
+
+  if (!imageDrawn) {
+    // Vector fallback for environments without DOM image loading
     doc.setFillColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-    doc.roundedRect(x, y, 15, 15, 3, 3, 'F');
+    doc.roundedRect(x, y, 16, 16, 3, 3, 'F');
     doc.setDrawColor(255, 255, 255);
     doc.setLineWidth(0.8);
-    doc.line(x + 3, y + 12, x + 7.5, y + 3);
-    doc.line(x + 7.5, y + 3, x + 12, y + 12);
-    doc.line(x + 5, y + 9, x + 10, y + 9);
+    doc.line(x + 3, y + 13, x + 8, y + 3);
+    doc.line(x + 8, y + 3, x + 13, y + 13);
+    doc.line(x + 5.5, y + 9.5, x + 10.5, y + 9.5);
   }
   
   // Company Name
   doc.setFont("helvetica", "bold");
   doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
   
-  // If company name is long, reduce font size to prevent overlapping adjacent headers
-  if (companyName.length > 40) {
-    doc.setFontSize(10);
-  } else if (companyName.length > 25) {
+  if (companyName.length > 35) {
+    doc.setFontSize(9.5);
+  } else if (companyName.length > 20) {
     doc.setFontSize(11);
-  } else if (companyName.length > 15) {
-    doc.setFontSize(14);
   } else {
-    doc.setFontSize(18);
+    doc.setFontSize(14);
   }
   
   const nameLines = doc.splitTextToSize(companyName, maxTextWidth);
   const textX = x + 22;
-  const startY = y + (nameLines.length > 1 ? 6 : 10);
+  const startY = y + 4.5;
   doc.text(nameLines, textX, startY);
   
   const fontSize = doc.internal.getFontSize();
   const nameHeight = nameLines.length * (fontSize * 0.38);
+
+  // Subtitle / Brand
+  doc.setFontSize(7.5);
+  doc.setFont("helvetica", "bold");
+  doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
+  const brandY = startY + nameHeight + 1;
+  doc.text(`${brandName} — Serviços Tecnológicos & Soluções Digitais`, textX, brandY);
   
   // Slogan
-  doc.setFontSize(8);
+  doc.setFontSize(7);
   doc.setFont("helvetica", "normal");
   doc.setTextColor(100, 116, 139);
-  doc.text("Amamos a Electrônica e Tecnologia", textX, startY + nameHeight + 0.5);
+  doc.text("Amamos a Electrônica e Tecnologia", textX, brandY + 3.2);
   
   // Decorative tech line
   doc.setDrawColor(accentColor[0], accentColor[1], accentColor[2]);
-  doc.setLineWidth(0.5);
-  const lineY = Math.max(y + 23, startY + nameHeight + 3.5);
-  doc.line(x, lineY, x + Math.min(maxTextWidth + 15, 95), lineY);
+  doc.setLineWidth(0.4);
+  const lineY = Math.max(y + 22, brandY + 5.5);
+  doc.line(x, lineY, x + Math.min(maxTextWidth + 18, 95), lineY);
 };
 
 export const numberToWords = (num: number): string => {
@@ -193,23 +200,24 @@ export const handleDownloadInvoicePDF = async (
     const clientNif = invoice.clientNif || client?.nif || "999999999";
     const clientAddress = invoice.clientAddress || client?.address || "Endereço não disponível";
     
-    // Fallback to invoice snapshot data if available (otherwise current companyInfo)
-    const renderCompanyInfo = {
-       name: invoice.companyName || companyInfo.name,
-       nif: invoice.companyNif || companyInfo.nif,
-       phone: invoice.companyPhone || companyInfo.phone,
-       email: invoice.companyEmail || companyInfo.email,
-       address: invoice.companyAddress || companyInfo.address,
-       iban: invoice.companyIban || companyInfo.iban,
-       bankName: invoice.companyBankName || companyInfo.bankName,
-       logoUrl: companyInfo.logoUrl, // maintain logo from the current state ideally
-    };
+    // Fallback to invoice snapshot data merged with official companyInfo
+    const renderCompanyInfo = mergeWithOfficialCompanyInfo({
+       ...companyInfo,
+       name: invoice.companyName || companyInfo?.name,
+       nif: invoice.companyNif || companyInfo?.nif,
+       phone: invoice.companyPhone || companyInfo?.phone,
+       email: invoice.companyEmail || companyInfo?.email,
+       address: invoice.companyAddress || companyInfo?.address,
+       iban: invoice.companyIban || companyInfo?.iban,
+       bankName: invoice.companyBankName || companyInfo?.bankName,
+       logoUrl: companyInfo?.logoUrl,
+    });
     
     // Format Invoice ID
     const invoiceId = (invoice as any).invoiceNumber || invoice.invoiceNo || formatInvoiceId(invoice);
 
   // Logo
-  await drawAmaTecLogo(doc, 20, 10, companyInfo);
+  await drawAmaTecLogo(doc, 20, 10, renderCompanyInfo);
 
   // Generate QR Code
   const netTotal = invoice.netTotal || invoice.totalAmount || invoice.subtotal || 0;
@@ -224,9 +232,9 @@ export const handleDownloadInvoicePDF = async (
   doc.setFontSize(8);
   doc.setTextColor(71, 85, 105); // Slate 600
   doc.text(`NIF: ${renderCompanyInfo.nif}`, 20, 45);
-  doc.text(`Tel: ${renderCompanyInfo.phone}`, 20, 49);
-  doc.text(`Email: ${renderCompanyInfo.email}`, 20, 53);
-  doc.text(`Endereço: ${renderCompanyInfo.address}`, 20, 57, { maxWidth: 100 });
+  doc.text(`Tel: ${getCompanyPhoneDisplay(renderCompanyInfo)}`, 20, 49);
+  doc.text(`Email: ${renderCompanyInfo.email} | Web: ${renderCompanyInfo.website || 'amatec.ao'}`, 20, 53);
+  doc.text(`Endereço: ${renderCompanyInfo.address}`, 20, 57, { maxWidth: 105 });
 
   // Client Info (Right aligned)
   doc.setFont("helvetica", "bold");
@@ -480,11 +488,12 @@ export const handleDownloadServiceOrderPDF = async (
     if (action === 'print') {
       doc.autoPrint();
     }
+    const comp = mergeWithOfficialCompanyInfo(companyInfo);
     const primaryColor = [30, 58, 138];
     const secondaryColor = [71, 85, 105];
 
     // Logo (limit max text width to 80mm to avoid overlapping title)
-    await drawAmaTecLogo(doc, 20, 10, companyInfo, 80);
+    await drawAmaTecLogo(doc, 20, 10, comp, 80);
 
     // Generate QR Code
     const statusUrl = `https://portal.amatec.ao/status?os=${order.osNumber || order.id}`;
@@ -514,12 +523,13 @@ export const handleDownloadServiceOrderPDF = async (
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     doc.setTextColor(secondaryColor[0], secondaryColor[1], secondaryColor[2]);
-    doc.text(`NIF: ${companyInfo.nif} | Tel: ${companyInfo.phone}`, 20, 42);
-    doc.text(`Email: ${companyInfo.email} | Endereço: ${companyInfo.address}`, 20, 46);
+    doc.text(`NIF: ${comp.nif} | Tel: ${getCompanyPhoneDisplay(comp)}`, 20, 42);
+    doc.text(`Email: ${comp.email} | Web: ${comp.website || 'amatec.ao'}`, 20, 46);
+    doc.text(`Endereço: ${comp.address}`, 20, 50, { maxWidth: 120 });
 
     // Client Info
     doc.setDrawColor(226, 232, 240);
-    doc.line(20, 50, 190, 50);
+    doc.line(20, 54, 190, 54);
     
     doc.setFontSize(11);
     doc.setFont("helvetica", "bold");
@@ -758,25 +768,26 @@ export const handleDownloadTechnicalReportPDF = async (
     if (action === 'print') {
       doc.autoPrint();
     }
+    const comp = mergeWithOfficialCompanyInfo(companyInfo);
     const reportId = `REL-${report.id.slice(-6).toUpperCase()}`;
-  const primaryColor: [number, number, number] = [30, 58, 138];
-  const secondaryColor: [number, number, number] = [71, 85, 105];
+    const primaryColor: [number, number, number] = [30, 58, 138];
+    const secondaryColor: [number, number, number] = [71, 85, 105];
 
-  // Logo
-  await drawAmaTecLogo(doc, 20, 10, companyInfo);
+    // Logo
+    await drawAmaTecLogo(doc, 20, 10, comp);
 
-  // Generate QR Code
-  const qrData = `Empresa: ${companyInfo.name}\nRelatório: ${reportId}\nOS: ${report.orderId || 'N/A'}\nData: ${new Date(report.date).toLocaleDateString('pt-PT')}`;
-  const qrCodeDataUrl = await generateQRCode(qrData);
-  if (qrCodeDataUrl) {
-    doc.addImage(qrCodeDataUrl, 'PNG', 165, 10, 25, 25);
-  }
+    // Generate QR Code
+    const qrData = `Empresa: ${comp.name}\nRelatório: ${reportId}\nOS: ${report.orderId || 'N/A'}\nData: ${new Date(report.date).toLocaleDateString('pt-PT')}`;
+    const qrCodeDataUrl = await generateQRCode(qrData);
+    if (qrCodeDataUrl) {
+      doc.addImage(qrCodeDataUrl, 'PNG', 165, 10, 25, 25);
+    }
 
-  // Header (Company Details)
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(8);
-  doc.text(`NIF: ${companyInfo.nif} | Tel: ${companyInfo.phone}`, 20, 40);
-  doc.text(`Email: ${companyInfo.email} | Endereço: ${companyInfo.address}`, 20, 44);
+    // Header (Company Details)
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.text(`NIF: ${comp.nif} | Tel: ${getCompanyPhoneDisplay(comp)}`, 20, 40);
+    doc.text(`Email: ${comp.email} | Web: ${comp.website || 'amatec.ao'} | Endereço: ${comp.address}`, 20, 44, { maxWidth: 140 });
 
   // Header Title
   doc.setFont("helvetica", "bold");
@@ -850,17 +861,19 @@ export const handleDownloadPayrollPDF = async (payroll: Payroll, companyInfo: Co
       doc.autoPrint();
     }
 
+    const comp = mergeWithOfficialCompanyInfo(companyInfo);
+
     // Logo
-    await drawAmaTecLogo(doc, 20, 10, companyInfo);
+    await drawAmaTecLogo(doc, 20, 10, comp);
 
     // Header styling
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     doc.setTextColor(71, 85, 105); // Slate 600
-    doc.text(`NIF: ${companyInfo.nif}`, 20, 45);
-    doc.text(`Tel: ${companyInfo.phone}`, 20, 49);
-    doc.text(`Email: ${companyInfo.email}`, 20, 53);
-    doc.text(`Endereço: ${companyInfo.address}`, 20, 57, { maxWidth: 100 });
+    doc.text(`NIF: ${comp.nif}`, 20, 45);
+    doc.text(`Tel: ${getCompanyPhoneDisplay(comp)}`, 20, 49);
+    doc.text(`Email: ${comp.email} | Web: ${comp.website || 'amatec.ao'}`, 20, 53);
+    doc.text(`Endereço: ${comp.address}`, 20, 57, { maxWidth: 100 });
 
     // Receipt Title
     doc.setFont("helvetica", "bold");
@@ -1005,21 +1018,24 @@ export const handleDownloadPayrollPDF = async (payroll: Payroll, companyInfo: Co
 
 export const handleDownloadDREPDF = async (dre: any, cashFlow: any[], technicianProductivity: any[], companyInfo?: CompanyInfo) => {
   const doc = new jsPDF();
+  const comp = mergeWithOfficialCompanyInfo(companyInfo);
   
   // Header
-  await drawAmaTecLogo(doc, 20, 10, companyInfo);
+  await drawAmaTecLogo(doc, 20, 10, comp);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(16);
   doc.setTextColor(30, 58, 138);
   doc.text("DEMONSTRAÇÃO DE RESULTADOS (DRE)", 20, 45);
   
-  doc.setFontSize(10);
+  doc.setFontSize(8.5);
+  doc.setFont("helvetica", "normal");
   doc.setTextColor(71, 85, 105);
-  doc.text(`Data de Emissão: ${new Date().toLocaleDateString()}`, 20, 52);
+  doc.text(`NIF: ${comp.nif} | Tel: ${getCompanyPhoneDisplay(comp)} | Email: ${comp.email}`, 20, 51);
+  doc.text(`Data de Emissão: ${new Date().toLocaleDateString()}`, 20, 56);
   
   // Summary Table
   autoTable(doc, {
-    startY: 60,
+    startY: 62,
     head: [['Descrição', 'Valor (Kz)']],
     body: [
       ['Receita Total', (dre.income || 0).toLocaleString()],
@@ -1066,22 +1082,25 @@ export const handleDownloadDREPDF = async (dre: any, cashFlow: any[], technician
 
 export const handleDownloadInventoryPDF = async (stock: StockItem[], companyInfo?: CompanyInfo) => {
   const doc = new jsPDF();
+  const comp = mergeWithOfficialCompanyInfo(companyInfo);
   
-  await drawAmaTecLogo(doc, 20, 10, companyInfo);
+  await drawAmaTecLogo(doc, 20, 10, comp);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(16);
   doc.setTextColor(30, 58, 138);
   doc.text("RELATÓRIO DE INVENTÁRIO / STOCK", 20, 45);
   
-  doc.setFontSize(10);
+  doc.setFontSize(8.5);
+  doc.setFont("helvetica", "normal");
   doc.setTextColor(71, 85, 105);
-  doc.text(`Data de Emissão: ${new Date().toLocaleDateString()}`, 20, 52);
+  doc.text(`NIF: ${comp.nif} | Tel: ${getCompanyPhoneDisplay(comp)} | Email: ${comp.email}`, 20, 51);
+  doc.text(`Data de Emissão: ${new Date().toLocaleDateString()}`, 20, 56);
 
   const totalValue = (stock || []).reduce((sum, item) => sum + ((item.quantity || 0) * (item.sellingPrice || 0)), 0);
-  doc.text(`Valor Total em Stock: Kz ${totalValue.toLocaleString()}`, 20, 58);
+  doc.text(`Valor Total em Stock: Kz ${totalValue.toLocaleString()}`, 20, 61);
 
   autoTable(doc, {
-    startY: 65,
+    startY: 67,
     head: [['Item', 'Tipo', 'Qtd', 'Preço Unit.', 'Subtotal']],
     body: (stock || []).map(item => [
       item.name || "---",
@@ -1099,14 +1118,15 @@ export const handleDownloadInventoryPDF = async (stock: StockItem[], companyInfo
 
 export const handleDownloadExpenseReportPDF = async (expenses: Transaction[], companyInfo: CompanyInfo, month: string, year: string) => {
   const doc = new jsPDF();
+  const comp = mergeWithOfficialCompanyInfo(companyInfo);
   
-  await drawAmaTecLogo(doc, 20, 10, companyInfo);
+  await drawAmaTecLogo(doc, 20, 10, comp);
   
   // Header (Company Details)
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
-  doc.text(`NIF: ${companyInfo.nif} | Tel: ${companyInfo.phone}`, 20, 40);
-  doc.text(`Email: ${companyInfo.email} | Endereço: ${companyInfo.address}`, 20, 44);
+  doc.text(`NIF: ${comp.nif} | Tel: ${getCompanyPhoneDisplay(comp)}`, 20, 40);
+  doc.text(`Email: ${comp.email} | Web: ${comp.website || 'amatec.ao'} | Endereço: ${comp.address}`, 20, 44, { maxWidth: 160 });
 
   // Title
   doc.setFont("helvetica", "bold");
@@ -1172,32 +1192,25 @@ export const generateOfficialDocumentPDF = async (
   }
 ) => {
   const doc = new jsPDF();
+  const comp = mergeWithOfficialCompanyInfo(companyInfo);
   
   // Header with Logo
-  if (companyInfo?.logoUrl) {
-    try {
-      doc.addImage(companyInfo.logoUrl, 'PNG', 20, 15, 40, 20);
-    } catch(e) {
-      console.error("Error adding logo", e);
-    }
-  } else {
-    await drawAmaTecLogo(doc, 20, 15, companyInfo);
-  }
+  await drawAmaTecLogo(doc, 20, 12, comp);
 
   // Header Company details aligned to right
-  doc.setFontSize(10);
+  doc.setFontSize(8.5);
   doc.setFont("helvetica", "normal");
   doc.setTextColor(100, 100, 100);
   
-  const compName = companyInfo?.name || 'Ama Tec';
-  const compAddress = companyInfo?.address || 'Angola';
-  const compNif = companyInfo?.nif || '000000000';
+  const compName = comp.name;
+  const compAddress = comp.address;
+  const compNif = comp.nif;
 
-  doc.text(compName, 190, 20, { align: "right" });
-  if (compNif) doc.text(`NIF: ${compNif}`, 190, 25, { align: "right" });
-  doc.text(compAddress, 190, 30, { align: "right" });
-  if (companyInfo?.phone) doc.text(companyInfo.phone, 190, 35, { align: "right" });
-  if (companyInfo?.email) doc.text(companyInfo.email, 190, 40, { align: "right" });
+  doc.text(compName, 190, 18, { align: "right", maxWidth: 75 });
+  if (compNif) doc.text(`NIF: ${compNif}`, 190, 26, { align: "right" });
+  doc.text(compAddress, 190, 31, { align: "right", maxWidth: 75 });
+  doc.text(`Tel: ${getCompanyPhoneDisplay(comp)}`, 190, 36, { align: "right" });
+  doc.text(`Email: ${comp.email} | Web: ${comp.website || 'amatec.ao'}`, 190, 41, { align: "right" });
 
   // Divider
   doc.setDrawColor(220, 220, 220);
@@ -1295,24 +1308,25 @@ export const handleDownloadTrialBalancePDF = async (
   companyInfo: CompanyInfo
 ) => {
   const doc = new jsPDF('landscape', 'mm', 'a4');
+  const comp = mergeWithOfficialCompanyInfo(companyInfo);
   
   // Header with Logo
-  await drawAmaTecLogo(doc, 20, 10, companyInfo);
+  await drawAmaTecLogo(doc, 20, 10, comp);
   
   // Header Company details aligned to right
-  doc.setFontSize(10);
+  doc.setFontSize(8.5);
   doc.setFont("helvetica", "normal");
   doc.setTextColor(100, 100, 100);
   
-  const compName = companyInfo?.name || 'AmaTec';
-  const compAddress = companyInfo?.address || 'Angola';
-  const compNif = companyInfo?.nif || '000000000';
+  const compName = comp.name;
+  const compAddress = comp.address;
+  const compNif = comp.nif;
 
   doc.text(compName, 277, 15, { align: "right" });
   if (compNif) doc.text(`NIF: ${compNif}`, 277, 20, { align: "right" });
   doc.text(compAddress, 277, 25, { align: "right" });
-  if (companyInfo?.phone) doc.text(companyInfo.phone, 277, 30, { align: "right" });
-  if (companyInfo?.email) doc.text(companyInfo.email, 277, 35, { align: "right" });
+  doc.text(`Tel: ${getCompanyPhoneDisplay(comp)}`, 277, 30, { align: "right" });
+  doc.text(`Email: ${comp.email} | Web: ${comp.website || 'amatec.ao'}`, 277, 35, { align: "right" });
 
   // Divider
   doc.setDrawColor(220, 220, 220);

@@ -18,6 +18,7 @@ import {
 import { doc, onSnapshot, serverTimestamp, disableNetwork, enableNetwork, collection, query, where, getDocs } from "firebase/firestore";
 import { syncSetDoc as setDoc } from "../lib/syncOperations";
 import { AppUser, CompanyInfo } from "../types";
+import { OFFICIAL_COMPANY_INFO, mergeWithOfficialCompanyInfo } from "../config/company";
 
 import { handleFirestoreError, OperationType } from "../firebaseUtils";
 
@@ -261,20 +262,23 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                     targetExpensePercentage: empresaData.targetExpensePercentage || 0,
                     ...empresaData,
                   };
-                  localStorage.setItem("cached_company_info", JSON.stringify(compObj));
-                  setCompanyInfo(compObj);
+                  const mergedComp = mergeWithOfficialCompanyInfo(compObj);
+                  localStorage.setItem("cached_company_info", JSON.stringify(mergedComp));
+                  setCompanyInfo(mergedComp);
                 } else {
                   // Automatically make default AMA TEC doc if not exists
                   const defaultAmaTecCompany = {
                     companyId: "amatec",
-                    name: "Ama Tec Prestação de Serviço e Comércio Geral (SU)",
-                    nif: "5001399837",
-                    address: "Kilamba Kiaxe, Golf 2, Luanda, Angola",
-                    logo: "/icon-512.png",
-                    logoUrl: "/icon-512.png",
-                    phone: "930372597",
-                    phoneSecondary: "951158866",
-                    email: "amatec.electronica@gmail.com",
+                    name: OFFICIAL_COMPANY_INFO.name,
+                    brandName: OFFICIAL_COMPANY_INFO.brandName,
+                    nif: OFFICIAL_COMPANY_INFO.nif,
+                    address: OFFICIAL_COMPANY_INFO.address,
+                    logo: "/amatec_logo.jpg",
+                    logoUrl: "/amatec_logo.jpg",
+                    phone: OFFICIAL_COMPANY_INFO.phone,
+                    phoneSecondary: OFFICIAL_COMPANY_INFO.phoneSecondary,
+                    email: OFFICIAL_COMPANY_INFO.email,
+                    website: OFFICIAL_COMPANY_INFO.website,
                     bank: "BAI",
                     bankName: "BAI",
                     accountNumber: "0040 0000 41151227101 38",
@@ -318,12 +322,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                 const cachedComp = localStorage.getItem("cached_company_info");
                 if (cachedComp) {
                   try {
-                    setCompanyInfo(JSON.parse(cachedComp));
+                    setCompanyInfo(mergeWithOfficialCompanyInfo(JSON.parse(cachedComp)));
                   } catch (e) {
-                    setCompanyInfo({ name: "AMA TEC", nif: "", logoUrl: "", address: "", phone: "", email: "", iban: "", bankName: "", taxRegime: "exclusao", taxProvisionPercentage: 0, expenseApprovalThreshold: 0, targetExpensePercentage: 0 });
+                    setCompanyInfo(OFFICIAL_COMPANY_INFO);
                   }
                 } else {
-                  setCompanyInfo({ name: "AMA TEC", nif: "", logoUrl: "", address: "", phone: "", email: "", iban: "", bankName: "", taxRegime: "exclusao", taxProvisionPercentage: 0, expenseApprovalThreshold: 0, targetExpensePercentage: 0 });
+                  setCompanyInfo(OFFICIAL_COMPANY_INFO);
                 }
                 setAuthLoading(false);
               },

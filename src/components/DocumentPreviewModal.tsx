@@ -3,6 +3,7 @@ import { motion } from "motion/react";
 import { X, Download, Printer, FileText, Building, User, Calendar, Settings, Wrench, Shield, CheckCircle, HelpCircle } from "lucide-react";
 import { Invoice, ServiceOrder, Client, CompanyInfo } from "../types";
 import { useAuth } from "../contexts/AuthContext";
+import { mergeWithOfficialCompanyInfo, getCompanyPhoneDisplay } from "../config/company";
 
 interface DocumentPreviewModalProps {
   invoice?: Invoice;
@@ -27,6 +28,7 @@ export function DocumentPreviewModal({
 }: DocumentPreviewModalProps) {
   const { currentUserData } = useAuth();
   const isTecnico = currentUserData?.role === "tecnico";
+  const comp = mergeWithOfficialCompanyInfo(companyInfo);
   
   // Format currency
   const formatCurrency = (val: number) => {
@@ -122,16 +124,28 @@ export function DocumentPreviewModal({
               <div className="space-y-8">
                 {/* Invoice Header */}
                 <div className="flex flex-col sm:flex-row justify-between gap-6 border-b border-dashed pb-6 border-slate-200 dark:border-slate-800">
-                  <div>
-                    <h3 className="text-xl font-black text-brand-primary dark:text-brand-accent uppercase tracking-tight">
-                      {invoice.companyName || companyInfo.name || "AmaTec"}
-                    </h3>
-                    <p className="text-[11px] text-slate-400 mt-1">Serviços Tecnológicos & Soluções Digitais</p>
-                    <div className="text-[11px] text-slate-500 space-y-0.5 mt-3">
-                      <p>NIF: {invoice.companyNif || companyInfo.nif}</p>
-                      <p>Tel: {invoice.companyPhone || companyInfo.phone}</p>
-                      <p>Email: {invoice.companyEmail || companyInfo.email}</p>
-                      <p className="max-w-xs leading-relaxed">Endereço: {invoice.companyAddress || companyInfo.address}</p>
+                  <div className="flex items-start gap-4">
+                    <img
+                      src={comp.logoUrl || "/amatec_logo.jpg"}
+                      alt="Ama Tec"
+                      className="w-16 h-16 object-contain rounded-xl border border-slate-100 dark:border-slate-800 shadow-sm shrink-0 bg-white"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).src = "/logo.svg";
+                      }}
+                    />
+                    <div>
+                      <h3 className="text-xl font-black text-brand-primary dark:text-brand-accent uppercase tracking-tight">
+                        {invoice.companyName || comp.name}
+                      </h3>
+                      <p className="text-[11px] font-bold text-slate-400 mt-0.5">
+                        {comp.brandName || "Ama Tec"} — Serviços Tecnológicos & Soluções Digitais
+                      </p>
+                      <div className="text-[11px] text-slate-500 space-y-0.5 mt-2">
+                        <p><span className="font-semibold">NIF:</span> {invoice.companyNif || comp.nif}</p>
+                        <p><span className="font-semibold">Tel/WhatsApp:</span> {getCompanyPhoneDisplay(comp)}</p>
+                        <p><span className="font-semibold">Email:</span> {invoice.companyEmail || comp.email} | <span className="font-semibold">Web:</span> {comp.website || "amatec.ao"}</p>
+                        <p className="max-w-xs leading-relaxed"><span className="font-semibold">Endereço:</span> {invoice.companyAddress || comp.address}</p>
+                      </div>
                     </div>
                   </div>
                   <div className="text-right sm:self-start">
@@ -304,16 +318,28 @@ export function DocumentPreviewModal({
               <div className="space-y-8">
                 {/* OS Header */}
                 <div className="flex flex-col sm:flex-row justify-between gap-6 border-b border-dashed pb-6 border-slate-200 dark:border-slate-800">
-                  <div>
-                    <h3 className="text-xl font-black text-brand-primary dark:text-brand-accent uppercase tracking-tight">
-                      {companyInfo.name || "AmaTec"}
-                    </h3>
-                    <p className="text-[11px] text-slate-400 mt-1">Assistência Técnica de Equipamentos Electrónicos</p>
-                    <div className="text-[11px] text-slate-500 space-y-0.5 mt-3">
-                      <p>NIF: {companyInfo.nif}</p>
-                      <p>Tel: {companyInfo.phone}</p>
-                      <p>Email: {companyInfo.email}</p>
-                      <p className="max-w-xs leading-relaxed">Endereço: {companyInfo.address}</p>
+                  <div className="flex items-start gap-4">
+                    <img
+                      src={comp.logoUrl || "/amatec_logo.jpg"}
+                      alt="Ama Tec"
+                      className="w-16 h-16 object-contain rounded-xl border border-slate-100 dark:border-slate-800 shadow-sm shrink-0 bg-white"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).src = "/logo.svg";
+                      }}
+                    />
+                    <div>
+                      <h3 className="text-xl font-black text-brand-primary dark:text-brand-accent uppercase tracking-tight">
+                        {comp.name}
+                      </h3>
+                      <p className="text-[11px] font-bold text-slate-400 mt-0.5">
+                        {comp.brandName || "Ama Tec"} — Assistência Técnica de Equipamentos Electrónicos
+                      </p>
+                      <div className="text-[11px] text-slate-500 space-y-0.5 mt-2">
+                        <p><span className="font-semibold">NIF:</span> {comp.nif}</p>
+                        <p><span className="font-semibold">Tel/WhatsApp:</span> {getCompanyPhoneDisplay(comp)}</p>
+                        <p><span className="font-semibold">Email:</span> {comp.email} | <span className="font-semibold">Web:</span> {comp.website || "amatec.ao"}</p>
+                        <p className="max-w-xs leading-relaxed"><span className="font-semibold">Endereço:</span> {comp.address}</p>
+                      </div>
                     </div>
                   </div>
                   <div className="text-right sm:self-start">

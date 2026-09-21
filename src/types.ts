@@ -809,11 +809,13 @@ export interface PurchaseOrder {
 export interface CompanyInfo {
   companyId?: string;
   name: string;
+  brandName?: string;
   nif: string;
   address: string;
   phone: string;
   phoneSecondary?: string;
   email: string;
+  website?: string;
   iban: string;
   bankName: string;
   bank?: string;

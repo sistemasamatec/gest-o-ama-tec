@@ -3,6 +3,7 @@ import { safeFmt } from "../lib/utils";
 import { motion } from "motion/react";
 import { FileText, X, Trash2 } from "lucide-react";
 import { Payroll } from "../types";
+import { OFFICIAL_COMPANY_INFO, getCompanyPhoneDisplay } from "../config/company";
 
 export function PayrollPreviewModal({
   payroll,
@@ -60,12 +61,29 @@ export function PayrollPreviewModal({
           className={`p-8 rounded-2xl border-2 border-dashed ${darkMode ? "bg-slate-900/50 border-slate-700" : "bg-slate-50 border-slate-200"} space-y-6`}
         >
           <div className="flex justify-between items-start border-b pb-6">
-            <div>
-              <h3 className="text-sm font-black text-brand-primary dark:text-brand-accent uppercase">
-                AmaTec
-              </h3>
-              <p className="text-[10px] text-slate-500">NIF: 5001399837</p>
-              <p className="text-[10px] text-slate-500">Luanda, Angola</p>
+            <div className="flex items-start gap-3">
+              <img
+                src={OFFICIAL_COMPANY_INFO.logoUrl || "/amatec_logo.jpg"}
+                alt="Ama Tec"
+                className="w-14 h-14 object-contain rounded-xl border border-slate-100 dark:border-slate-800 shadow-sm shrink-0 bg-white"
+                onError={(e) => {
+                  (e.currentTarget as HTMLImageElement).src = "/logo.svg";
+                }}
+              />
+              <div>
+                <h3 className="text-sm font-black text-brand-primary dark:text-brand-accent uppercase">
+                  {OFFICIAL_COMPANY_INFO.name}
+                </h3>
+                <p className="text-[10px] font-bold text-slate-400">
+                  {OFFICIAL_COMPANY_INFO.brandName} — Serviços & Comércio Geral
+                </p>
+                <div className="text-[10px] text-slate-500 space-y-0.5 mt-1">
+                  <p><span className="font-semibold">NIF:</span> {OFFICIAL_COMPANY_INFO.nif}</p>
+                  <p><span className="font-semibold">Tel:</span> {getCompanyPhoneDisplay(OFFICIAL_COMPANY_INFO)}</p>
+                  <p><span className="font-semibold">Email:</span> {OFFICIAL_COMPANY_INFO.email} | <span className="font-semibold">Web:</span> {OFFICIAL_COMPANY_INFO.website}</p>
+                  <p className="max-w-xs leading-relaxed"><span className="font-semibold">Endereço:</span> {OFFICIAL_COMPANY_INFO.address}</p>
+                </div>
+              </div>
             </div>
             <div className="text-right">
               <p className="text-[10px] font-bold text-slate-400 uppercase">

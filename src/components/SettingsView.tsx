@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import { CompanyInfo } from "../types";
+import { OFFICIAL_COMPANY_INFO, mergeWithOfficialCompanyInfo } from "../config/company";
 import { db } from "../firebase";
 import {
   doc,
@@ -135,17 +136,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [hasLoadedContext, setHasLoadedContext] = useState(false);
-  const [companyInfo, setCompanyInfo] = useState<CompanyInfo>({
-    name: "AMA TEC PRESTAÇÃO DE SERVIÇOS & COMÉRCIO GERAL (SU)",
-    nif: "5001399837",
-    address:
-      "KILAMBA-KIAXI AV.PEDRO DE CASTRO VANDUN-LOY GOLF II, LUANDA-ANGOLA",
-    phone: "930 372 59 | 951 158 866",
-    email: "GERAL@AMATEC.AO",
-    iban: "0040 0000 41151227101 38",
-    bankName: "BAI",
-    logoUrl: "https://i.postimg.cc/gkV5f5Fh/Logo-principal-preto-png.png",
-  });
+  const [companyInfo, setCompanyInfo] = useState<CompanyInfo>(OFFICIAL_COMPANY_INFO);
   const [error, setError] = useState<any>(null);
   const [confirmWipe, setConfirmWipe] = useState<{
     collections: string[];
@@ -166,14 +157,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       try {
         if (contextCompanyInfo) {
           if (!hasLoadedContext) {
-            setCompanyInfo(contextCompanyInfo);
+            setCompanyInfo(mergeWithOfficialCompanyInfo(contextCompanyInfo));
             setHasLoadedContext(true);
           }
         } else {
           const docRef = doc(db, "companies", "amatec");
           const docSnap = await getDoc(docRef);
           if (docSnap.exists()) {
-            setCompanyInfo(docSnap.data() as CompanyInfo);
+            setCompanyInfo(mergeWithOfficialCompanyInfo(docSnap.data() as CompanyInfo));
             setHasLoadedContext(true);
           }
         }
