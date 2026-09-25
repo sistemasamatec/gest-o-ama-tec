@@ -4,6 +4,7 @@ import App from "./App.tsx";
 import "./index.css";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { AuthProvider } from "./contexts/AuthContext";
+import { SpeedInsights } from "@vercel/speed-insights/react";
 
 window.addEventListener("unhandledrejection", (event) => {
   // Ignore benign Firebase offline/polling unhandled rejections that happen internally
@@ -54,6 +55,7 @@ createRoot(document.getElementById("root")!).render(
     <ErrorBoundary>
       <AuthProvider>
         <App />
+        <SpeedInsights />
       </AuthProvider>
     </ErrorBoundary>
   </StrictMode>,
