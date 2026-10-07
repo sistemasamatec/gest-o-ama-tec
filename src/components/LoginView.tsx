@@ -96,8 +96,8 @@ export function LoginView({ onBackToClientHub }: LoginViewProps) {
         setInfoMessage("Janela de autenticação Google fechada.");
       } else if (
         code === "auth/popup-blocked" ||
-        code === "auth/internal-error" ||
-        isMobile
+        code === "auth/internal-error" 
+        
       ) {
         // Automatically switch to redirect mode if popup is blocked or on mobile
         setInfoMessage(
