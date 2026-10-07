@@ -1,0 +1,23 @@
+name: Gerar chave fixa
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  chave:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Gerar keystore
+        run: |
+          if [ ! -f android/debug.keystore ]; then
+            keytool -genkey -v -keystore android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+      - name: Mostrar SHA
+        run: keytool -list -v -keystore android/debug.keystore -storepass android | grep -E "SHA1|SHA256"
+      - name: Guardar no repo
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add -f android/debug.keystore
+          git commit -m "chore: chave fixa de debug" || echo "sem alteracoes"
+          git push
