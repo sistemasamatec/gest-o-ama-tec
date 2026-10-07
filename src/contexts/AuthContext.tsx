@@ -78,7 +78,7 @@ export const googleSignIn = async (useRedirect = false): Promise<{ user: Firebas
 
       // Fallback to redirect if popup is explicitly blocked or fails internally (not on normal mobile)
       if (
-        !inIframe && (
+        false && (
           code === "auth/popup-blocked" ||
           code === "auth/internal-error"
         )
