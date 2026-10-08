@@ -45,7 +45,10 @@ jobs:
 
     - name: Corrigir Gradle Wrapper (Bypass do erro de Jar corrompido)
       run: curl -sL https://raw.githubusercontent.com/gradle/gradle/v8.14.3/gradle/wrapper/gradle-wrapper.jar -o android/gradle/wrapper/gradle-wrapper.jar
-
+    - name: Usar chave fixa
+      run: |
+        mkdir -p ~/.android
+        cp android/debug.keystore ~/.android/debug.keystore
     - name: Construir o Aplicativo (APK)
       working-directory: ./android
       run: ./gradlew assembleDebug --stacktrace --info
