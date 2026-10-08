@@ -121,7 +121,7 @@ export function LoginView({ onBackToClientHub }: LoginViewProps) {
         );
       } else {
         setError(
-          `Erro ao autenticar com o Google (${code || "auth/error"}). Tente novamente ou utilize o login por E-mail.`,
+          `Erro Google (${code || "sem-codigo"}): ${msg}`,
         );
       }
     } finally {
