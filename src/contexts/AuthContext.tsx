@@ -6,11 +6,14 @@ import React, {
   ReactNode,
 } from "react";
 import { auth, db } from "../firebase";
+import { Capacitor } from "@capacitor/core";
+import { FirebaseAuthentication } from "@capacitor-firebase/authentication";
 import {
   onAuthStateChanged,
   User as FirebaseUser,
   signOut,
   signInWithPopup,
+    signInWithCredential,
   signInWithRedirect,
   getRedirectResult,
   GoogleAuthProvider,
@@ -38,7 +41,24 @@ export const googleSignIn = async (useRedirect = false): Promise<{ user: Firebas
       prompt: 'consent select_account',
       access_type: 'offline'
     });
-
+    if (
+      Capacitor.isNativePlatform() &&
+      Capacitor.isPluginAvailable("FirebaseAuthentication")
+    ) {
+      const native = await FirebaseAuthentication.signInWithGoogle();
+      const idToken = native.credential?.idToken;
+      const accessToken = native.credential?.accessToken || "";
+      if (!idToken) throw new Error("Sem idToken do Google");
+      const res = await signInWithCredential(
+        auth,
+        GoogleAuthProvider.credential(idToken, accessToken),
+      );
+      if (accessToken) {
+        cachedAccessToken = accessToken;
+        localStorage.setItem("google_access_token", accessToken);
+      }
+      return { user: res.user, accessToken: cachedAccessToken || "" };
+    }
     const inIframe = typeof window !== 'undefined' && window.self !== window.top;
     const isMobileString = typeof navigator !== 'undefined' ? navigator.userAgent : '';
     const isMobile = /iPhone|iPad|iPod|Android/i.test(isMobileString);
