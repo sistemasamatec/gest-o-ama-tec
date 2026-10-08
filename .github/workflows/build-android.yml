@@ -58,3 +58,5 @@ jobs:
       with:
         name: Amatec-Gestao-App
         path: android/app/build/outputs/apk/debug/app-debug.apk
+            - name: Confirmar assinatura do APK
+      run: keytool -printcert -jarfile android/app/build/outputs/apk/debug/app-debug.apk | grep -E "SHA1|SHA256"
