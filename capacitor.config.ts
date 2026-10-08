@@ -7,6 +7,12 @@ const config: CapacitorConfig = {
   server: {
     url: 'https://gest-o-ama-tec.vercel.app/',
     cleartext: true
+  },
+  plugins: {
+    FirebaseAuthentication: {
+      skipNativeAuth: true,
+      providers: ['google.com']
+    }
   }
 };
 
