@@ -49,7 +49,6 @@ export const googleSignIn = async (useRedirect = false): Promise<{ user: Firebas
         scopes: ["https://www.googleapis.com/auth/calendar.events"],
       });
       const idToken = native.credential?.idToken;
-      const idToken = native.credential?.idToken;
       const accessToken = native.credential?.accessToken || "";
       if (!idToken) throw new Error("Sem idToken do Google");
       const res = await signInWithCredential(
