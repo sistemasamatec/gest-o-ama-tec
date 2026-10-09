@@ -45,7 +45,8 @@ export const googleSignIn = async (useRedirect = false): Promise<{ user: Firebas
       Capacitor.isNativePlatform() &&
       Capacitor.isPluginAvailable("FirebaseAuthentication")
     ) {
-      const native = await FirebaseAuthentication.signInWithGoogle();
+      const native = await scopes: ["https://www.googleapis.com/auth/calendar.events"],
+});
       const idToken = native.credential?.idToken;
       const accessToken = native.credential?.accessToken || "";
       if (!idToken) throw new Error("Sem idToken do Google");
@@ -273,8 +274,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                     email: empresaData.email || "amatec.electronica@gmail.com",
                     bank: empresaData.bank || empresaData.bankName || "BAI",
                     bankName: empresaData.bankName || empresaData.bank || "BAI",
-                    accountNumber: empresaData.accountNumber || "0040 0000 41151227101 38",
-                    iban: empresaData.iban || "AO0040000041151227101 38",
+                    accountNumber: empresaData.accountNumber || "24115122710001",
+                    iban: empresaData.iban || "0040 0000 41151227101 38",
                     allowNegotiation: empresaData.allowNegotiation !== undefined ? empresaData.allowNegotiation : true,
                     taxRegime: empresaData.taxRegime || "exclusao",
                     taxProvisionPercentage: empresaData.taxProvisionPercentage || 0,
