@@ -104,7 +104,7 @@ export function LoginView({ onBackToClientHub }: LoginViewProps) {
           "A iniciar autenticação Google por redirecionamento direto...",
         );
         try {
-          await googleSignIn(true);
+          await googleSignIn(false);
         } catch (redirectErr: any) {
           console.error("Google redirect sign-in error:", redirectErr);
           setError(
