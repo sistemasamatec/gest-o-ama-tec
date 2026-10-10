@@ -25,11 +25,34 @@ const resend = new Resend(process.env.RESEND_API_KEY);
 
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
 
   app.use(express.json({ limit: '50mb' }));
   app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
+    // --- PROTEÇÃO: todas as rotas /api exigem login, exceto as públicas ---
+  const PUBLIC_API = [
+    "/api/portal/client-lookup",
+    "/api/portal/generate-token",
+    "/api/webhooks/orders",
+    "/api/agt/webhook/transmit",
+  ];
+  app.use("/api", async (req, res, next) => {
+    if (PUBLIC_API.includes("/api" + req.path)) return next();
+    const secret = req.headers["x-cron-secret"];
+    if (process.env.CRON_SECRET && secret === process.env.CRON_SECRET) return next();
+    const h = req.headers.authorization || "";
+    if (!h.startsWith("Bearer ")) {
+      return res.status(401).json({ error: "Login necessário." });
+    }
+    try {
+      await getAdminAuth().verifyIdToken(h.substring(7));
+      return next();
+    } catch {
+      return res.status(401).json({ error: "Sessão inválida ou expirada." });
+    }
+  });
+  
   // --- CLIENT PORTAL 2.0: CUSTOM TOKEN AUTHENTICATION ENDPOINT ---
   app.post("/api/portal/generate-token", async (req, res) => {
     const { osCode, pinDigits } = req.body;
