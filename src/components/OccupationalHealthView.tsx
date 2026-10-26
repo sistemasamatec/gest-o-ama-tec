@@ -356,7 +356,9 @@ export function OccupationalHealthView({ employees, loading: externalLoading }: 
         // Fetch Readings & Devices
         const qR = query(collection(db, "healthReadings"), limit(50));
         const snapR = await getDocs(qR);
-        const listR = snapR.docs.map(doc => ({ id: doc.id, ...doc.data() } as HealthReading));
+        const listR = snapR.docs
+          .map(doc => ({ id: doc.id, ...doc.data() } as HealthReading))
+          .filter(r => !r.isSimulated && !r.isTestData);
         setReadings(listR);
 
         const qD = query(collection(db, "healthDevices"));
@@ -366,7 +368,9 @@ export function OccupationalHealthView({ employees, loading: externalLoading }: 
       } else if (activeSubTab === "alerts") {
         const qA = query(collection(db, "healthAlerts"));
         const snapA = await getDocs(qA);
-        const listA = snapA.docs.map(doc => ({ id: doc.id, ...doc.data() } as HealthAlert));
+        const listA = snapA.docs
+          .map(doc => ({ id: doc.id, ...doc.data() } as HealthAlert))
+          .filter(a => !a.isSimulated && !a.isTestData);
         setAlerts(listA);
 
         const qF = query(collection(db, "healthFollowUps"));

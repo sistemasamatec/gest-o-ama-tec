@@ -505,6 +505,7 @@ export interface Booking {
   source?: 'web' | 'portal' | 'manual' | 'whatsapp' | 'woocommerce' | 'facebook' | 'instagram' | 'google' | 'qr_code' | 'reception' | 'phone' | 'direct';
   channel?: string;
   relatedScheduleId?: string;
+  convertedScheduleId?: string;
   createdAt: string;
   updatedAt?: string;
   branchId?: string | null;
@@ -812,6 +813,7 @@ export interface CompanyInfo {
   brandName?: string;
   nif: string;
   address: string;
+  operationalAddress?: string;
   phone: string;
   phoneSecondary?: string;
   email: string;
@@ -916,6 +918,11 @@ export interface ServiceSchedule {
   priority?: string;
   serviceType?: string;
   location?: string;
+  originBookingId?: string;
+  technicianAssignmentStatus?: 'provisional' | 'confirmed';
+  companyId?: string;
+  branchId?: string | null;
+  updatedAt?: string;
 }
 export type ViewState = 
   | { type: 'list' } 

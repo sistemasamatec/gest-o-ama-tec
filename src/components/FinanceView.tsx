@@ -79,6 +79,10 @@ import { useAudit } from "../hooks/useAudit";
 import { Card } from "../ui/Card";
 import { Badge } from "../ui/Badge";
 import { DenseTable } from "../ui/DenseTable";
+import { KpiCard } from "../ui/KpiCard";
+import { PageHeader } from "../ui/PageHeader";
+import { StatusBadge } from "../ui/StatusBadge";
+import { ChartCard } from "../ui/ChartCard";
 import { MapContainer, TileLayer, Marker, Popup, Polyline } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
@@ -2029,7 +2033,7 @@ export function FinanceView({
             Kz {safeFmt(taxStats.totalIva)}
           </p>
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mt-1">
-            IVA Liquidado (14%)
+            IVA Liquidado ({companyInfo?.taxRegime === "geral" ? "14% - Geral" : companyInfo?.taxRegime === "simplificado" ? "7% - Simplificado" : companyInfo?.taxRegime === "exclusao" ? "0% - Exclusão" : "Regime não definido"})
           </p>
         </div>
         <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex flex-col justify-center min-h-[110px]">
@@ -2045,10 +2049,10 @@ export function FinanceView({
             Kz {safeFmt(taxStats.totalNet)}
           </p>
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mt-1">
-            Total Faturado (Líquido)
+            Total Faturado (Líquido) — Histórico
           </p>
           <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5">
-            com base em faturas pagas
+            com base em faturas pagas (acumulado histórico)
           </p>
         </div>
         <div className="flex sm:flex-col gap-2 min-h-[110px]">
@@ -2084,52 +2088,54 @@ export function FinanceView({
 
       <section className="space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-          <div className="bg-brand-primary p-6 rounded-2xl text-white shadow-sm relative overflow-hidden group flex flex-col justify-center min-h-[110px]">
-            <h3 className="text-3xl font-display font-bold tracking-tight">
-              Kz {safeFmt(bankBalance)}
-            </h3>
-            <div className="flex items-center justify-between mt-1">
-              <p className="text-xs font-medium text-white/80">
-                Saldo Bancário Real
-              </p>
-              <div className="flex items-center gap-1 text-white/90">
-                <Wallet size={12} />
-                <span className="text-[10px] font-bold">Tempo real</span>
-              </div>
-            </div>
-          </div>
-          <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm transition-colors flex flex-col justify-center min-h-[110px]">
-            <h3 className="text-3xl font-display font-bold text-brand-success dark:text-emerald-400 tracking-tight">
-              Kz {safeFmt(stats?.monthlyRevenue)}
-            </h3>
-            <div className="flex items-center justify-between mt-1">
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                Receita Mensal
-              </p>
-              <div className="flex items-center gap-1 text-brand-success dark:text-emerald-400">
-                <TrendingUp size={12} />
-                <span className="text-[10px] font-bold">
-                  +12% vs mês anterior
-                </span>
-              </div>
-            </div>
-          </div>
-          <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm transition-colors flex flex-col justify-center min-h-[110px]">
-            <h3 className="text-3xl font-display font-bold text-brand-danger dark:text-red-400 tracking-tight">
-              Kz {safeFmt(stats?.monthlyExpenses)}
-            </h3>
-            <div className="flex items-center justify-between mt-1">
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                Despesas Mensais
-              </p>
-              <div className="flex items-center gap-1 text-brand-danger dark:text-red-400">
-                <TrendingDown size={12} />
-                <span className="text-[10px] font-bold">
-                  -5% vs mês anterior
-                </span>
-              </div>
-            </div>
-          </div>
+          <KpiCard
+            id="kpi-saldo-bancario-real"
+            title="Saldo Bancário Real"
+            subtitle="Disponibilidades de tesouraria"
+            value={`Kz ${safeFmt(bankBalance)}`}
+            icon={<Wallet size={18} className="text-white" />}
+            badge={
+              <span className="text-[10px] font-black uppercase tracking-widest bg-white/20 text-white px-2 py-0.5 rounded-lg">
+                Tempo real
+              </span>
+            }
+            className="bg-brand-primary text-white [&_h3]:text-white/80 [&_p]:text-white/60 [&_div]:text-white border-brand-primary/30"
+          />
+
+          <KpiCard
+            id="kpi-receita-mensal"
+            title="Receita Mensal"
+            subtitle="Faturação do mês corrente"
+            value={`Kz ${safeFmt(stats?.monthlyRevenue)}`}
+            icon={<TrendingUp size={18} className="text-emerald-500" />}
+            variation={
+              stats?.lastMonthRevenue > 0
+                ? {
+                    value: ((stats.monthlyRevenue - stats.lastMonthRevenue) / stats.lastMonthRevenue) * 100,
+                    periodLabel: "vs mês anterior",
+                    precision: 0,
+                  }
+                : { rawText: "sem dados" }
+            }
+          />
+
+          <KpiCard
+            id="kpi-despesas-mensais"
+            title="Despesas Mensais"
+            subtitle="Saídas operacionais do mês"
+            value={`Kz ${safeFmt(stats?.monthlyExpenses)}`}
+            icon={<TrendingDown size={18} className="text-red-500" />}
+            variation={
+              stats?.lastMonthExpenses > 0
+                ? {
+                    value: ((stats.monthlyExpenses - stats.lastMonthExpenses) / stats.lastMonthExpenses) * 100,
+                    periodLabel: "vs mês anterior",
+                    isPositiveGood: false,
+                    precision: 0,
+                  }
+                : { rawText: "sem dados" }
+            }
+          />
         </div>
 
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
@@ -2528,110 +2534,118 @@ export function FinanceView({
       ) : activeSubTab === "fluxo-caixa" ? (
         <div className="space-y-6 max-w-[1600px] mx-auto">
           {/* Header section with Period Selector */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-4">
-            <div>
-              <h2 className="text-xl font-black text-slate-900 dark:text-white uppercase tracking-tight flex items-center gap-2">
-                <Wallet className="text-teal-500" size={20} />
-                Fluxo de Caixa Operacional
-              </h2>
-              <p className="text-xs text-slate-500 font-bold uppercase tracking-wider">
-                Monitorização em tempo real de entradas e saídas diárias de tesouraria
-              </p>
-            </div>
-            
-            <div className="flex items-center gap-3 flex-wrap">
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-black uppercase text-slate-400">Selecionar Período:</span>
-                <select
-                  value={selectedFluxoPeriod}
-                  onChange={(e) => setSelectedFluxoPeriod(e.target.value)}
-                  className="px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-black outline-none transition-colors text-slate-700 dark:text-slate-300 focus:border-teal-500"
-                >
-                  {balanceteMonths.filter(m => m !== "todos").map((m) => {
-                    const [year, monthNum] = m.split("-");
-                    const ptMonths = [
-                      "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
-                      "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
-                    ];
-                    const monthLabel = ptMonths[parseInt(monthNum, 10) - 1];
-                    return (
-                      <option key={m} value={m}>
-                        {monthLabel} / {year}
+          <PageHeader
+            icon={<Wallet className="text-teal-500" size={20} />}
+            title="Fluxo de Caixa Operacional"
+            subtitle="Monitorização em tempo real de entradas e saídas diárias de tesouraria"
+            actions={
+              <div className="flex items-center gap-3 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-black uppercase text-slate-400">Selecionar Período:</span>
+                  <select
+                    value={selectedFluxoPeriod}
+                    onChange={(e) => setSelectedFluxoPeriod(e.target.value)}
+                    className="px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-black outline-none transition-colors text-slate-700 dark:text-slate-300 focus:border-teal-500"
+                  >
+                    {balanceteMonths.filter(m => m !== "todos").map((m) => {
+                      const [year, monthNum] = m.split("-");
+                      const ptMonths = [
+                        "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+                        "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
+                      ];
+                      const monthLabel = ptMonths[parseInt(monthNum, 10) - 1];
+                      return (
+                        <option key={m} value={m}>
+                          {monthLabel} / {year}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-black uppercase text-slate-400">Filtrar Técnico:</span>
+                  <select
+                    value={fluxoTechnicianFilter}
+                    onChange={(e) => setFluxoTechnicianFilter(e.target.value)}
+                    className="px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-black outline-none transition-colors text-slate-700 dark:text-slate-300 focus:border-teal-500"
+                  >
+                    <option value="todos">Todos os Técnicos</option>
+                    {availableTechnicians.map((tech) => (
+                      <option key={tech} value={tech}>
+                        {tech}
                       </option>
-                    );
-                  })}
-                </select>
-              </div>
+                    ))}
+                  </select>
+                </div>
 
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-black uppercase text-slate-400">Filtrar Técnico:</span>
-                <select
-                  value={fluxoTechnicianFilter}
-                  onChange={(e) => setFluxoTechnicianFilter(e.target.value)}
-                  className="px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-black outline-none transition-colors text-slate-700 dark:text-slate-300 focus:border-teal-500"
-                >
-                  <option value="todos">Todos os Técnicos</option>
-                  {availableTechnicians.map((tech) => (
-                    <option key={tech} value={tech}>
-                      {tech}
-                    </option>
-                  ))}
-                </select>
+                {/* Action Buttons for Fluxo Export */}
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={handleExportFluxoCSV}
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer"
+                    title="Exportar como CSV Semanal"
+                  >
+                    <Download size={14} /> CSV Semanal
+                  </button>
+                  <button
+                    onClick={handleExportFluxoExcel}
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shadow-md shadow-teal-500/10 cursor-pointer"
+                    title="Exportar como Excel (Timeline + Comparativo)"
+                  >
+                    <FileSpreadsheet size={14} /> EXCEL
+                  </button>
+                </div>
               </div>
-
-              {/* Action Buttons for Fluxo Export */}
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={handleExportFluxoCSV}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer"
-                  title="Exportar como CSV Semanal"
-                >
-                  <Download size={14} /> CSV Semanal
-                </button>
-                <button
-                  onClick={handleExportFluxoExcel}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shadow-md shadow-teal-500/10 cursor-pointer"
-                  title="Exportar como Excel (Timeline + Comparativo)"
-                >
-                  <FileSpreadsheet size={14} /> EXCEL
-                </button>
-              </div>
-            </div>
-          </div>
+            }
+          />
 
           {/* KPI Row */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <Card title="Total Entradas" subtitle="Soma de todos os faturamentos e recebimentos no período">
-              <span className="text-2xl font-black text-[#34C759] mt-1 block">
-                + Kz {safeFmt(fluxoData.reduce((sum, d) => sum + (d.entradas || 0), 0))}
-              </span>
-            </Card>
+          {(() => {
+            const totalIn = fluxoData.reduce((sum, d) => sum + (d.entradas || 0), 0);
+            const totalOut = fluxoData.reduce((sum, d) => sum + (d.saidas || 0), 0);
+            const diff = totalIn - totalOut;
+            const margin = totalIn !== 0 ? (diff / totalIn) * 100 : 0;
+            return (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <KpiCard
+                  id="kpi-fluxo-entradas"
+                  title="Total Entradas"
+                  subtitle="Soma de todos os recebimentos no período"
+                  value={`+ Kz ${safeFmt(totalIn)}`}
+                  icon={<TrendingUp size={18} className="text-emerald-500" />}
+                />
 
-            <Card title="Total Saídas" subtitle="Soma de todos os pagamentos e despesas no período">
-              <span className="text-2xl font-black text-[#FF3B30] mt-1 block">
-                - Kz {safeFmt(fluxoData.reduce((sum, d) => sum + (d.saidas || 0), 0))}
-              </span>
-            </Card>
+                <KpiCard
+                  id="kpi-fluxo-saidas"
+                  title="Total Saídas"
+                  subtitle="Soma de todos os pagamentos e despesas"
+                  value={`- Kz ${safeFmt(totalOut)}`}
+                  icon={<TrendingDown size={18} className="text-red-500" />}
+                />
 
-            <Card title="Saldo de Tesouraria" subtitle="Fluxo de caixa líquido consolidado do período">
-              {(() => {
-                const totalIn = fluxoData.reduce((sum, d) => sum + (d.entradas || 0), 0);
-                const totalOut = fluxoData.reduce((sum, d) => sum + (d.saidas || 0), 0);
-                const diff = totalIn - totalOut;
-                const margin = totalIn !== 0 ? (diff / totalIn) * 100 : 0;
-                return (
-                  <div className="flex flex-col mt-1">
-                    <span className={`text-2xl font-black ${diff >= 0 ? "text-[#34C759]" : "text-[#FF3B30]"}`}>
-                      Kz {safeFmt(diff)}
+                <KpiCard
+                  id="kpi-fluxo-saldo"
+                  title="Saldo de Tesouraria"
+                  subtitle="Fluxo de caixa líquido consolidado"
+                  value={`Kz ${safeFmt(diff)}`}
+                  badge={
+                    <span
+                      className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
+                        diff >= 0
+                          ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
+                          : "bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20"
+                      }`}
+                    >
+                      {margin >= 0 ? "+" : ""}
+                      {margin.toFixed(1)}% Margem
                     </span>
-                    <span className={`text-[10px] font-black mt-1 ${margin >= 0 ? "text-[#34C759]" : "text-[#FF3B30]"}`}>
-                      Margem Tesouraria: {margin.toFixed(1)}%
-                    </span>
-                  </div>
-                );
-              })()}
-            </Card>
-          </div>
+                  }
+                  icon={<Wallet size={18} className={diff >= 0 ? "text-emerald-500" : "text-red-500"} />}
+                />
+              </div>
+            );
+          })()}
 
           {/* Daily Trend Chart */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -2802,7 +2816,7 @@ export function FinanceView({
                 },
                 {
                   header: "Estado",
-                  accessor: () => <Badge variant="success">Conciliado</Badge>,
+                  accessor: () => <StatusBadge status="aprovado" customLabel="Conciliado" />,
                   sortKey: "dayLabel"
                 }
               ]}
@@ -3253,11 +3267,7 @@ export function FinanceView({
                         </span>
                       </td>
                       <td className="px-4 py-3 text-center">
-                        <span
-                          className={`text-[10px] font-bold uppercase px-2.5 py-1 rounded-md tracking-wider border ${inv.status === "pago" ? "bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-900/30 dark:border-emerald-800/50 dark:text-emerald-400" : inv.status === "cancelado" ? "bg-slate-50 border-slate-200 text-slate-600 dark:bg-slate-900/30 dark:border-slate-700/50 dark:text-slate-400" : "bg-amber-50 border-amber-200 text-amber-700 dark:bg-amber-900/30 dark:border-amber-800/50 dark:text-amber-400"}`}
-                        >
-                          {inv.status}
-                        </span>
+                        <StatusBadge status={inv.status} />
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-1 transition-opacity">
@@ -3386,11 +3396,7 @@ export function FinanceView({
                         </span>
                       </div>
                     </div>
-                    <span
-                      className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-md tracking-wider border ${inv.status === "pago" ? "bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-900/30 dark:border-emerald-800/50 dark:text-emerald-400" : inv.status === "cancelado" ? "bg-slate-50 border-slate-200 text-slate-600 dark:bg-slate-900/30 dark:border-slate-700/50 dark:text-slate-400" : "bg-amber-50 border-amber-200 text-amber-700 dark:bg-amber-900/30 dark:border-amber-800/50 dark:text-amber-400"}`}
-                    >
-                      {inv.status}
-                    </span>
+                    <StatusBadge status={inv.status} />
                   </div>
 
                   <div className="text-xs font-bold text-slate-800 dark:text-slate-200">
@@ -3677,24 +3683,18 @@ export function FinanceView({
         </section>
       ) : activeSubTab === "reports" ? (
         <section className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-            <div>
-              <h2 className="text-2xl font-black text-slate-900 dark:text-white transition-colors tracking-tight">
-                Relatórios Financeiros
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                Análises gráficas e exportação de dados estruturados
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
+          <PageHeader
+            title="Relatórios Financeiros"
+            subtitle="Análises gráficas e exportação de dados estruturados"
+            actions={
               <button
                 onClick={handleExportSalesReport}
-                className="flex items-center gap-2 px-4 py-2 bg-indigo-500 text-white rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-indigo-600 transition-all shadow-lg shadow-indigo-500/20"
+                className="flex items-center gap-2 px-4 py-2 bg-indigo-500 text-white rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-indigo-600 transition-all shadow-lg shadow-indigo-500/20 cursor-pointer"
               >
                 <Download size={14} /> Exportar Relatório
               </button>
-            </div>
-          </div>
+            }
+          />
 
           <div className="bg-white dark:bg-slate-800 p-8 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm transition-colors">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">

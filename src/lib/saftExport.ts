@@ -1,4 +1,5 @@
 import { format } from "date-fns";
+import { EFFECTIVE_SOFTWARE_CERT_NO } from "./agtConfig";
 
 export function generateSAFT(invoices: any[], customers: any[], companySettings: any, startDate?: string, endDate?: string) {
   // 1. SEPARAÇÃO ESTRITA DE DOCUMENTOS (Exclusão do CI)
@@ -257,7 +258,7 @@ export function generateSAFT(invoices: any[], customers: any[], companySettings:
     <DateCreated>${format(now, 'yyyy-MM-dd')}</DateCreated>
     <TaxEntity>Global</TaxEntity>
     <ProductCompanyTaxID>${taxRegistrationNumber}</ProductCompanyTaxID>
-    <SoftwareCertificateNumber>0000/AGT/2026</SoftwareCertificateNumber>
+    <SoftwareCertificateNumber>${EFFECTIVE_SOFTWARE_CERT_NO}</SoftwareCertificateNumber>
     <ProductID>FUTURA_ERP_AO</ProductID>
     <ProductVersion>1.0.0</ProductVersion>
   </Header>

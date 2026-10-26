@@ -35,7 +35,7 @@ import {
   PhysicalInventorySession
 } from './types';
 
-interface AppState {
+export interface AppState {
   activeBranchId: string | null;
   setActiveBranchId: (id: string | null) => void;
   

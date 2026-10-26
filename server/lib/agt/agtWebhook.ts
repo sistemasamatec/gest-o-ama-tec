@@ -1,5 +1,11 @@
 import { doc, updateDoc, addDoc, collection } from "firebase/firestore";
 import { db } from "../../../src/firebase.ts";
+import { 
+  assertMocksAllowed, 
+  getRequiredAgtCredential, 
+  EFFECTIVE_SOFTWARE_CERT_NO, 
+  IS_SOFTWARE_CERTIFIED 
+} from "../../../src/lib/agtConfig.ts";
 
 export interface AgtSubmissionResult {
   success: boolean;
@@ -25,11 +31,25 @@ const MOCK_AGT_API_URL = "https://api-homologacao.minfin.gov.ao/v1/saft/submeter
  * Estas credenciais devem ser carregadas de forma segura do Secret Manager.
  */
 const GET_AGT_REAL_CREDENTIALS = async () => {
+  if (process.env.AGT_MODE === "mock") {
+    assertMocksAllowed();
+    return {
+      clientCertificate: "MOCK_CERTIFICATE_CONTENT",
+      privateKey: "MOCK_PRIVATE_KEY_CONTENT",
+      apiToken: "MOCK_API_TOKEN_XYZ",
+      softwareCertNumber: EFFECTIVE_SOFTWARE_CERT_NO
+    };
+  }
+
+  if (!IS_SOFTWARE_CERTIFIED) {
+    throw new Error("Segurança AGT: Software não possui número de certificação emitido pela AGT. Submissão real bloqueada.");
+  }
+
   return {
-    clientCertificate: process.env.AGT_CLIENT_CERT_BASE64 || "MOCK_CERTIFICATE_CONTENT",
-    privateKey: process.env.AGT_PRIVATE_KEY || "MOCK_PRIVATE_KEY_CONTENT",
-    apiToken: process.env.AGT_API_TOKEN || "MOCK_API_TOKEN_XYZ",
-    softwareCertNumber: process.env.AGT_SOFTWARE_CERTIFICATE_NO || "294/AGT/2026"
+    clientCertificate: getRequiredAgtCredential("AGT_CLIENT_CERT_BASE64", process.env.AGT_CLIENT_CERT_BASE64),
+    privateKey: getRequiredAgtCredential("AGT_PRIVATE_KEY", process.env.AGT_PRIVATE_KEY),
+    apiToken: getRequiredAgtCredential("AGT_API_TOKEN", process.env.AGT_API_TOKEN),
+    softwareCertNumber: EFFECTIVE_SOFTWARE_CERT_NO
   };
 };
 
@@ -45,6 +65,10 @@ export async function postToAgtApi(payload: {
   softwareCertNumber: string;
   timestamp: string;
 }): Promise<{ status: number; data: any }> {
+  if (process.env.AGT_MODE !== "mock") {
+    throw new Error("Submissão real à AGT bloqueada: cliente oficial não implementado (Fase 5).");
+  }
+  assertMocksAllowed();
   console.log(`[MOCK AGT API] Iniciando conexão segura (mTLS) com ${MOCK_AGT_API_URL}...`);
   console.log(`[MOCK AGT API] Enviando payload SAF-T de período ${payload.period} com hash ${payload.hash.substring(0, 16)}...`);
   

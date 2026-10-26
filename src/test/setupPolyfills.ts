@@ -1,3 +1,9 @@
+// Variáveis de ambiente para execução de testes unitários locais
+if (typeof process !== "undefined" && process.env) {
+  process.env.AGT_MODE = "mock";
+  process.env.AGT_WEBHOOK_SECRET = "test-webhook-secret-fase1";
+}
+
 // Polyfill globals for Node execution of client code containing window or browser references
 if (typeof global !== "undefined") {
   Object.defineProperty(global, "window", {

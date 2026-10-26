@@ -14,16 +14,17 @@ import { CompanyInfo } from "../types";
  */
 export const OFFICIAL_COMPANY_INFO: CompanyInfo = {
   companyId: "amatec",
-  name: "AMA TEC PRESTAÇÃO DE SERVIÇOS & COMÉRCIO GERAL (SU)",
+  name: "AMA TEC - PRESTAÇÃO DE SERVIÇOS E COMÉRCIO GERAL (SU), LDA.",
   brandName: "Ama Tec",
   nif: "5001399837",
   phone: "930 372 597",
   phoneSecondary: "951 158 866",
   email: "geral@amatec.ao",
   website: "amatec.ao",
-  address: "Golf 2, Rua dos Príncipes, Luanda, Angola",
-  logo: "/amatec_logo.jpg",
-  logoUrl: "/amatec_logo.jpg",
+  address: "Distrito Urbano de Golf, Bairro Golf 2, Rua dos Príncipes, Casa nº 58, Kilamba Kiaxi, Luanda, Angola",
+  operationalAddress: "Golf 2, Av. Pedro de Castro Van-Dúnem 'Loy', Luanda, Angola",
+  logo: "/amatec-logo.png",
+  logoUrl: "/amatec-logo.png",
   iban: "AO0040000041151227101 38",
   bankName: "BAI",
   bank: "BAI",
@@ -53,6 +54,10 @@ export function getCompanyPhoneDisplay(info?: Partial<CompanyInfo>): string {
  */
 export function mergeWithOfficialCompanyInfo(current?: Partial<CompanyInfo> | null): CompanyInfo {
   if (!current) return { ...OFFICIAL_COMPANY_INFO };
+  const rawLogoUrl = current.logoUrl || current.logo;
+  const officialLogo = "/amatec-logo.png";
+  const resolvedLogo = (rawLogoUrl && !rawLogoUrl.includes("amatec_logo.jpg")) ? rawLogoUrl : officialLogo;
+
   return {
     ...OFFICIAL_COMPANY_INFO,
     ...current,
@@ -64,7 +69,8 @@ export function mergeWithOfficialCompanyInfo(current?: Partial<CompanyInfo> | nu
     email: current.email || OFFICIAL_COMPANY_INFO.email,
     website: current.website || OFFICIAL_COMPANY_INFO.website,
     address: current.address || OFFICIAL_COMPANY_INFO.address,
-    logoUrl: current.logoUrl || OFFICIAL_COMPANY_INFO.logoUrl,
-    logo: current.logo || OFFICIAL_COMPANY_INFO.logo,
+    operationalAddress: current.operationalAddress || OFFICIAL_COMPANY_INFO.operationalAddress,
+    logoUrl: resolvedLogo,
+    logo: resolvedLogo,
   };
 }

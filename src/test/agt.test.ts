@@ -1,10 +1,20 @@
 import assert from "assert";
+import crypto from "crypto";
 import { 
   calculateAgtSignature, 
   validateVatExemption, 
-  validateSaftXml,
-  VALID_EXEMPTION_CODES
-} from "../lib/agtBackend.ts";
+  validateSaftXml, 
+  VALID_EXEMPTION_CODES 
+} from "../../server/lib/agt/agtBackend.ts";
+
+if (!process.env.AGT_SOFTWARE_SIGNING_KEY_PRIVATE) {
+  const { privateKey } = (crypto as any).generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: "spki", format: "pem" },
+    privateKeyEncoding: { type: "pkcs8", format: "pem" }
+  });
+  process.env.AGT_SOFTWARE_SIGNING_KEY_PRIVATE = privateKey;
+}
 
 console.log("==================================================");
 console.log("   TESTES AUTOMATIZADOS: MOTOR DE CONFORMIDADE AGT");
@@ -35,20 +45,22 @@ runTest("Teste 1: Encadeamento e Integridade de Assinaturas (Hash Chaining)", ()
   const invoiceNo = "FR AMAT2026/0001";
   const grossTotal = 150000.75;
   
+  const key = process.env.AGT_SOFTWARE_SIGNING_KEY_PRIVATE!;
+
   // Primeiro documento da série (sem hash anterior)
-  const result1 = calculateAgtSignature(dateStr, systemEntryDate, invoiceNo, grossTotal, "");
+  const result1 = calculateAgtSignature(dateStr, systemEntryDate, invoiceNo, grossTotal, "", key);
   assert.ok(result1.hash, "Deve gerar um hash de assinatura");
   assert.strictEqual(result1.hashControl.length, 4, "HashControl deve conter exatamente 4 caracteres");
 
   // Segundo documento da série (encadeado no hash do primeiro)
   const invoiceNo2 = "FR AMAT2026/0002";
-  const result2 = calculateAgtSignature(dateStr, systemEntryDate, invoiceNo2, grossTotal, result1.hash);
+  const result2 = calculateAgtSignature(dateStr, systemEntryDate, invoiceNo2, grossTotal, result1.hash, key);
   
   assert.ok(result2.hash, "Deve gerar um hash para o segundo documento");
   assert.notStrictEqual(result1.hash, result2.hash, "Hashes de faturas diferentes não devem ser iguais");
   
   // Modificar qualquer caractere do hash anterior deve alterar completamente a assinatura atual
-  const tamperedResult = calculateAgtSignature(dateStr, systemEntryDate, invoiceNo2, grossTotal, result1.hash + "X");
+  const tamperedResult = calculateAgtSignature(dateStr, systemEntryDate, invoiceNo2, grossTotal, result1.hash + "X", key);
   assert.notStrictEqual(result2.hash, tamperedResult.hash, "A quebra da cadeia de hash deve resultar em assinaturas diferentes");
 });
 
@@ -192,12 +204,15 @@ runTest("Teste 5: Fluxo Integrado de Emissão de Fatura e Certificação", () =>
   const invoiceNo = "FR AMAT2026/1042";
   const prevHash = "PREV_SIGNATURE_HASH_XYZ";
   
+  const key = process.env.AGT_SOFTWARE_SIGNING_KEY_PRIVATE!;
+
   const { hash, hashControl } = calculateAgtSignature(
     mockInvoiceData.date,
     systemEntryDate,
     invoiceNo,
     mockInvoiceData.totalAmount,
-    prevHash
+    prevHash,
+    key
   );
 
   assert.ok(hash, "Assinatura deve ser calculada no motor");

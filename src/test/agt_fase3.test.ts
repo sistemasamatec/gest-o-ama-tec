@@ -1,7 +1,17 @@
 import assert from "assert";
 import crypto from "crypto";
-import { calculateAgtSignature } from "../lib/agtBackend";
+import { calculateAgtSignature } from "../../server/lib/agt/agtBackend";
 import { validateInvoiceCompliance, validateSaftXmlSchema, timestampUtils } from "../lib/utils";
+
+// Garantir chave de teste RSA em ambiente de teste se ainda não estiver injetada
+if (!process.env.AGT_SOFTWARE_SIGNING_KEY_PRIVATE) {
+  const { privateKey } = (crypto as any).generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: "spki", format: "pem" },
+    privateKeyEncoding: { type: "pkcs8", format: "pem" }
+  });
+  process.env.AGT_SOFTWARE_SIGNING_KEY_PRIVATE = privateKey;
+}
 
 console.log("==========================================================");
 console.log("    FUTURA ERP - AGT FISCAL COMPLIANCE SUITE (FASE 3)     ");
@@ -53,7 +63,14 @@ function testHashChaining() {
     const invoiceNo = `FR AMAT2026/000${i}`;
     const grossTotal = 125000.00 * i;
 
-    const { hash } = calculateAgtSignature(dateStr, systemEntryDate, invoiceNo, grossTotal, currentPrevHash);
+    const { hash } = calculateAgtSignature(
+      dateStr,
+      systemEntryDate,
+      invoiceNo,
+      grossTotal,
+      currentPrevHash,
+      process.env.AGT_SOFTWARE_SIGNING_KEY_PRIVATE!
+    );
     
     invoices.push({
       invoiceNo,
@@ -94,7 +111,14 @@ function testMockRsaSignature() {
   const grossTotal = 350000.50;
   const prevHash = "PREV_CHAIN_HASH_SAMPLE";
 
-  const { hash, hashControl } = calculateAgtSignature(dateStr, systemEntryDate, invoiceNo, grossTotal, prevHash);
+  const { hash, hashControl } = calculateAgtSignature(
+    dateStr,
+    systemEntryDate,
+    invoiceNo,
+    grossTotal,
+    prevHash,
+    process.env.AGT_SOFTWARE_SIGNING_KEY_PRIVATE!
+  );
   
   // Format hash control to X-X-X-X format
   const formattedControl = hashControl.split("").join("-");

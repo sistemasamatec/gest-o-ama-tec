@@ -59,7 +59,8 @@ export async function getNextSequenceNumber(
 }
 
 export async function syncContingencyInvoices(
-  contingencyInvoiceIds: string[]
+  contingencyInvoiceIds: string[],
+  privateKeyPem?: string
 ): Promise<{
   synced: number;
   failed: number;

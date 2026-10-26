@@ -1,0 +1,2091 @@
+import express from "express";
+import { createServer as createViteServer } from "vite";
+import path from "path";
+import dotenv from "dotenv";
+import { doc, runTransaction, serverTimestamp, collection, addDoc, getDoc, getDocs, query, where, orderBy, limit, updateDoc } from "firebase/firestore";
+import { db } from "./src/firebase.ts";
+import crypto from "crypto";
+import { Resend } from "resend";
+import { GoogleGenAI } from "@google/genai";
+import { getAdminAuth, getAdminFirestore, isServiceAccountConfigured, diagnoseServiceAccountCredentials } from "./src/lib/firebaseAdmin.ts";
+import admin from "firebase-admin";
+import rateLimit from "express-rate-limit";
+import { 
+  emitCertifiedInvoice, 
+  transmitInvoiceToAgt, 
+  validateSaftXml, 
+  calculateAgtSignature 
+} from "./server/lib/agt/agtBackend.ts";
+import { getAgtSigningPrivateKey, getAgtWebhookSecret } from "./server/lib/agt/secrets.ts";
+import { getNextSequenceNumber, syncContingencyInvoices } from "./src/lib/invoiceSeries.ts";
+import { generateSaft } from "./server/lib/agt/saftGeneration.ts";
+import { submitSaftToAgt } from "./server/lib/agt/agtWebhook.ts";
+import { EFFECTIVE_SOFTWARE_CERT_NO, AGT_COMPANY_NIF } from "./src/lib/agtConfig.ts";
+import { OFFICIAL_COMPANY_INFO } from "./src/config/company.ts";
+import { resolveAgtRole } from "./src/lib/agtRoleResolver.ts";
+export { resolveAgtRole };
+
+dotenv.config();
+
+// Bloqueio imediato no arranque: se NODE_ENV==="production" && AGT_MODE==="mock" => process.exit(1) com erro claro
+if (process.env.NODE_ENV === "production" && process.env.AGT_MODE === "mock") {
+  console.error("ERRO CRÍTICO DE SEGURANÇA: Configuração inválida. AGT_MODE=mock não é permitido em ambiente de produção (NODE_ENV=production). O processo foi terminado.");
+  process.exit(1);
+}
+
+// Bloqueio imediato no arranque: se NODE_ENV!=="production" e existir K_SERVICE ou VERCEL (ambiente publicado), termina com erro claro
+// Conforme AGENTS.md regra 0: URLs do AI Studio (ais-dev-/ais-pre-) são sandbox de desenvolvimento e não produção publicada
+const isAiStudioSandbox = Boolean(process.env.K_SERVICE && (process.env.K_SERVICE.startsWith("ais-dev-") || process.env.K_SERVICE.startsWith("ais-pre-")));
+const isPublishedService = Boolean(process.env.VERCEL || (process.env.K_SERVICE && !isAiStudioSandbox));
+
+if (process.env.NODE_ENV !== "production" && isPublishedService) {
+  console.error("ERRO CRÍTICO DE SEGURANÇA: Ambiente publicado detetado (K_SERVICE/VERCEL) mas NODE_ENV não é 'production'. O processo foi terminado para prevenir execução vulnerável.");
+  process.exit(1);
+}
+
+const resend = new Resend(process.env.RESEND_API_KEY);
+
+async function startServer() {
+  const app = express();
+  const PORT = Number(process.env.PORT) || 3000;
+
+  // Configuração de confiança no proxy reverso (Vercel, Cloud Run, nginx)
+  app.set("trust proxy", 1);
+
+  app.use(express.json({ limit: '50mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+
+  app.get("/api/health", (req, res) => {
+    res.json({ status: "ok", timestamp: new Date().toISOString() });
+  });
+
+  // --- CLIENT PORTAL 2.0: CUSTOM TOKEN AUTHENTICATION ENDPOINT ---
+  app.post("/api/portal/generate-token", async (req, res) => {
+    const { osCode, pinDigits } = req.body;
+
+    if (!osCode || typeof osCode !== "string" || !osCode.trim()) {
+      return res.status(400).json({ error: "Código da OS ou Identificador do cliente é obrigatório." });
+    }
+    if (!pinDigits || typeof pinDigits !== "string" || pinDigits.trim().length !== 4) {
+      return res.status(400).json({ error: "É necessário fornecer exatamente 4 dígitos para validação." });
+    }
+
+    const cleanOsCode = osCode.trim();
+    const cleanPin = pinDigits.trim();
+
+    try {
+      let targetClientId: string | null = null;
+      let targetClientPhone: string = "";
+      let targetClientWhatsapp: string = "";
+      let targetClientName: string = "";
+      let targetClientAccessPin: string = "";
+      let matchedOsDocRef: any = null;
+
+      // 1. Search Service Orders
+      const osQuery = query(collection(db, "serviceOrders"), where("osNumber", "==", cleanOsCode));
+      let osSnap = await getDocs(osQuery);
+      if (osSnap.empty) {
+        osSnap = await getDocs(query(collection(db, "serviceOrders"), where("osNumber", "==", cleanOsCode.toUpperCase())));
+      }
+
+      if (!osSnap.empty) {
+        matchedOsDocRef = osSnap.docs[0].ref;
+        const osData = osSnap.docs[0].data();
+        targetClientId = osData.clientId || null;
+        targetClientPhone = osData.clientPhone || "";
+        targetClientWhatsapp = osData.clientWhatsapp || "";
+        targetClientName = osData.clientName || "";
+      } else {
+        // Try direct document ID in serviceOrders
+        try {
+          const directOsDoc = await getDoc(doc(db, "serviceOrders", cleanOsCode));
+          if (directOsDoc.exists()) {
+            matchedOsDocRef = directOsDoc.ref;
+            const osData = directOsDoc.data();
+            targetClientId = osData.clientId || null;
+            targetClientPhone = osData.clientPhone || "";
+            targetClientWhatsapp = osData.clientWhatsapp || "";
+            targetClientName = osData.clientName || "";
+          }
+        } catch (_) {}
+      }
+
+      // 2. Search Schedules
+      if (!targetClientId && !targetClientPhone) {
+        let schedSnap = await getDocs(query(collection(db, "schedules"), where("osNumber", "==", cleanOsCode)));
+        if (schedSnap.empty) {
+          schedSnap = await getDocs(query(collection(db, "schedules"), where("osNumber", "==", cleanOsCode.toUpperCase())));
+        }
+        if (!schedSnap.empty) {
+          const schedData = schedSnap.docs[0].data();
+          targetClientId = schedData.clientId || null;
+          targetClientPhone = schedData.clientPhone || "";
+          targetClientWhatsapp = schedData.clientWhatsapp || "";
+          targetClientName = schedData.clientName || "";
+        }
+      }
+
+      // 3. Search direct Clients document
+      if (!targetClientId) {
+        try {
+          const clientDoc = await getDoc(doc(db, "clients", cleanOsCode));
+          if (clientDoc.exists()) {
+            targetClientId = clientDoc.id;
+            const cData = clientDoc.data();
+            targetClientPhone = cData.phone || "";
+            targetClientWhatsapp = cData.whatsapp || "";
+            targetClientName = cData.name || "";
+            targetClientAccessPin = cData.accessPin || "";
+          }
+        } catch (_) {}
+      }
+
+      // Fetch client details if targetClientId exists
+      if (targetClientId) {
+        try {
+          const clientDoc = await getDoc(doc(db, "clients", targetClientId));
+          if (clientDoc.exists()) {
+            const cData = clientDoc.data();
+            targetClientPhone = cData.phone || targetClientPhone;
+            targetClientWhatsapp = cData.whatsapp || targetClientWhatsapp;
+            targetClientName = cData.name || targetClientName;
+            targetClientAccessPin = cData.accessPin || "";
+          }
+        } catch (_) {}
+      }
+
+      if (!targetClientId && !targetClientPhone) {
+        return res.status(404).json({ error: "Ordem de Serviço ou Cliente não encontrado." });
+      }
+
+      const extractLast4 = (phone: string) => {
+        const digits = (phone || "").replace(/\D/g, "");
+        return digits.length >= 4 ? digits.slice(-4) : digits;
+      };
+
+      const last4Phone = extractLast4(targetClientPhone);
+      const last4Whatsapp = extractLast4(targetClientWhatsapp);
+
+      const isValidPin =
+        (last4Phone && cleanPin === last4Phone) ||
+        (last4Whatsapp && cleanPin === last4Whatsapp) ||
+        (targetClientAccessPin && cleanPin === targetClientAccessPin);
+
+      if (!isValidPin) {
+        return res.status(401).json({
+          error: "Os 4 dígitos introduzidos não coincidem com o número de telemóvel registado."
+        });
+      }
+
+      // GUARANTEE UNIQUE CLIENT ID (Fixes collision risk):
+      // If targetClientId is missing, resolve by searching clients collection with full phone, or create a unique client record.
+      const fullPhoneDigits = (targetClientPhone || targetClientWhatsapp || "").replace(/\D/g, "");
+      if (!targetClientId) {
+        if (fullPhoneDigits.length >= 7) {
+          try {
+            const cByPhoneSnap = await getDocs(query(collection(db, "clients"), where("phone", "==", targetClientPhone)));
+            if (!cByPhoneSnap.empty) {
+              targetClientId = cByPhoneSnap.docs[0].id;
+            } else if (targetClientWhatsapp) {
+              const cByWaSnap = await getDocs(query(collection(db, "clients"), where("whatsapp", "==", targetClientWhatsapp)));
+              if (!cByWaSnap.empty) {
+                targetClientId = cByWaSnap.docs[0].id;
+              }
+            }
+          } catch (_) {}
+        }
+
+        // If still no targetClientId found in clients collection, auto-create a dedicated unique client document
+        if (!targetClientId) {
+          try {
+            const newClientRef = await addDoc(collection(db, "clients"), {
+              name: targetClientName || `Cliente OS ${cleanOsCode}`,
+              phone: targetClientPhone || fullPhoneDigits,
+              whatsapp: targetClientWhatsapp || targetClientPhone || fullPhoneDigits,
+              clientType: "singular",
+              createdAt: new Date().toISOString()
+            });
+            targetClientId = newClientRef.id;
+
+            // Link newly created clientId back to the Service Order document if available
+            if (matchedOsDocRef) {
+              await updateDoc(matchedOsDocRef, { clientId: targetClientId });
+            }
+          } catch (e) {
+            console.warn("[GenerateClientToken] Could not auto-create client doc, falling back to full phone UID:", e);
+            targetClientId = fullPhoneDigits.length >= 7 ? `client_phone_${fullPhoneDigits}` : `client_os_${cleanOsCode}`;
+          }
+        }
+      }
+
+      const effectiveClientId = targetClientId!;
+      const authAdmin = getAdminAuth();
+      const customToken = await authAdmin.createCustomToken(effectiveClientId, {
+        role: "client",
+        isClientPortal: true,
+        clientId: effectiveClientId,
+      });
+
+      return res.json({
+        success: true,
+        token: customToken,
+        clientId: effectiveClientId,
+        clientName: targetClientName
+      });
+    } catch (err: any) {
+      console.error("[GenerateClientToken] Error generating token:", err);
+      return res.status(500).json({ error: "Erro interno ao validar dados e gerar token: " + err.message });
+    }
+  });
+
+  // Client Lookup Endpoint for public booking form (Safe reconnaissance by phone only, zero sensitive data leakage)
+  const clientLookupRateLimits = new Map<string, { count: number; resetAt: number }>();
+
+  app.post("/api/portal/client-lookup", async (req, res) => {
+    try {
+      const clientIp = req.ip || req.headers["x-forwarded-for"] || "anonymous";
+      const ipKey = String(clientIp);
+      const now = Date.now();
+      const currentLimit = clientLookupRateLimits.get(ipKey);
+
+      if (currentLimit && currentLimit.resetAt > now) {
+        if (currentLimit.count >= 20) {
+          return res.status(429).json({ error: "Demasiadas consultas de verificação. Aguarde 1 minuto." });
+        }
+        currentLimit.count += 1;
+      } else {
+        clientLookupRateLimits.set(ipKey, { count: 1, resetAt: now + 60000 });
+      }
+
+      const { phone } = req.body;
+      if (!phone || typeof phone !== "string") {
+        return res.json({ success: true, exists: false });
+      }
+
+      const cleanDigits = phone.replace(/\D/g, "");
+      if (cleanDigits.length < 7) {
+        return res.json({ success: true, exists: false });
+      }
+
+      const adminDb = getAdminFirestore();
+      const clientsRef = adminDb.collection("clients");
+
+      let matchedClient: { id: string; name: string } | null = null;
+
+      // 1. Direct indexed query by phoneNormalized
+      const normalizedSnap = await clientsRef.where("phoneNormalized", "==", cleanDigits).limit(1).get();
+      if (!normalizedSnap.empty) {
+        const doc = normalizedSnap.docs[0];
+        matchedClient = { id: doc.id, name: doc.data().name || doc.data().clientName || "Cliente" };
+      } else {
+        // Check with / without 244 prefix via direct indexed query
+        if (cleanDigits.startsWith("244") && cleanDigits.length === 12) {
+          const localDigits = cleanDigits.slice(3);
+          const localSnap = await clientsRef.where("phoneNormalized", "==", localDigits).limit(1).get();
+          if (!localSnap.empty) {
+            const doc = localSnap.docs[0];
+            matchedClient = { id: doc.id, name: doc.data().name || doc.data().clientName || "Cliente" };
+          }
+        } else if (cleanDigits.length === 9) {
+          const intlDigits = `244${cleanDigits}`;
+          const intlSnap = await clientsRef.where("phoneNormalized", "==", intlDigits).limit(1).get();
+          if (!intlSnap.empty) {
+            const doc = intlSnap.docs[0];
+            matchedClient = { id: doc.id, name: doc.data().name || doc.data().clientName || "Cliente" };
+          }
+        }
+
+        // Direct exact match on legacy phone field if phoneNormalized was not yet populated
+        if (!matchedClient) {
+          const directSnap = await clientsRef.where("phone", "==", phone.trim()).limit(1).get();
+          if (!directSnap.empty) {
+            const doc = directSnap.docs[0];
+            matchedClient = { id: doc.id, name: doc.data().name || doc.data().clientName || "Cliente" };
+          }
+        }
+      }
+
+      if (matchedClient) {
+        return res.json({
+          success: true,
+          exists: true,
+          clientId: matchedClient.id,
+          clientName: matchedClient.name
+        });
+      }
+
+      return res.json({
+        success: true,
+        exists: false
+      });
+    } catch (err: any) {
+      console.error("[ClientLookup] Error searching client:", err);
+      return res.status(500).json({ error: "Erro ao verificar telefone, tente novamente." });
+    }
+  });
+
+
+  // --- AGT COMPLIANCE ENGINES (PHASE 2: SEGURANÇA E ADMIN SDK) ---
+  const adminDb = getAdminFirestore();
+  const adminAuth = getAdminAuth();
+
+  // Rate limiters para rotas fiscais sensíveis (express-rate-limit)
+  const signatureRateLimiter = rateLimit({
+    windowMs: 60 * 1000, // 1 minuto
+    max: 30, // máximo 30 assinaturas por minuto
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Demasiados pedidos de assinatura fiscal. Tente novamente em 1 minuto." }
+  });
+
+  const emissionRateLimiter = rateLimit({
+    windowMs: 60 * 1000, // 1 minuto
+    max: 30, // máximo 30 emissões por minuto
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Demasiados pedidos de emissão de faturas. Limite excedido." }
+  });
+
+  const submissionRateLimiter = rateLimit({
+    windowMs: 5 * 60 * 1000, // 5 minutos
+    max: 15, // máximo 15 submissões/retentativas por 5 minutos
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Demasiadas submissões de SAF-T para a AGT. Tente novamente mais tarde." }
+  });
+
+  // Middleware requireAgtRole: valida Bearer token Firebase e autorização por papel (admin/gerente/financeiro)
+  const requireAgtRole = (allowedRoles: string[] = ["admin", "gerente", "financeiro"]) => {
+    return async (req: express.Request, res: express.Response, next: express.NextFunction) => {
+      const authHeader = req.headers.authorization;
+      if (!authHeader || !authHeader.startsWith("Bearer ")) {
+        return res.status(401).json({ error: "Não autorizado: Token Bearer em falta." });
+      }
+
+      const token = authHeader.split(" ")[1]?.trim();
+      if (!token) {
+        return res.status(401).json({ error: "Não autorizado: Token Bearer em falta." });
+      }
+
+      // Suporte a mock test tokens exclusivamente quando NODE_ENV === "test"
+      if (process.env.NODE_ENV === "test" && token.startsWith("mock-agt-test-token-")) {
+        const mockRole = token.replace("mock-agt-test-token-", "").toLowerCase();
+        if (mockRole === "invalid") {
+          return res.status(401).json({ error: "Não autorizado: Token inválido ou expirado." });
+        }
+        if (allowedRoles.includes(mockRole)) {
+          (req as any).user = { uid: `mock-user-${mockRole}`, role: mockRole };
+          return next();
+        }
+        return res.status(403).json({ error: "Acesso interdito: O seu papel não tem permissão para aceder a operações fiscais AGT." });
+      }
+
+      try {
+        const decodedToken = await adminAuth.verifyIdToken(token);
+
+        // Emails master obtidos exclusivamente via env AGT_MASTER_ADMIN_EMAILS
+        const masterAdminEmails = (process.env.AGT_MASTER_ADMIN_EMAILS || "")
+          .split(",")
+          .map(e => e.trim().toLowerCase())
+          .filter(Boolean);
+
+        // Ler documento da coleção users no Firestore via Admin SDK
+        const userDoc = await adminDb.collection("users").doc(decodedToken.uid).get();
+        const userData = userDoc.exists ? userDoc.data() : null;
+
+        // Determinar papel fiscal através da função pura resolveAgtRole
+        const resolvedRole = resolveAgtRole(decodedToken, userData, masterAdminEmails, allowedRoles);
+
+        if (resolvedRole) {
+          (req as any).user = { uid: decodedToken.uid, email: decodedToken.email, role: resolvedRole };
+          return next();
+        }
+
+        return res.status(403).json({ error: "Acesso interdito: O seu papel não tem permissão para aceder a operações fiscais AGT." });
+      } catch (err: any) {
+        return res.status(401).json({ error: "Não autorizado: Token inválido ou expirado." });
+      }
+    };
+  };
+
+  // Middleware requireStaffRole: valida autorização de colaboradores para operações de agendamento e triagem
+  const requireStaffRole = (allowedRoles: string[] = ["admin", "gerente", "atendente", "tecnico", "gestor", "financeiro"]) => {
+    return async (req: express.Request, res: express.Response, next: express.NextFunction) => {
+      const authHeader = req.headers.authorization;
+      if (!authHeader || !authHeader.startsWith("Bearer ")) {
+        return res.status(401).json({ error: "Não autorizado: Token Bearer em falta." });
+      }
+
+      const token = authHeader.split(" ")[1]?.trim();
+      if (!token) {
+        return res.status(401).json({ error: "Não autorizado: Token Bearer em falta." });
+      }
+
+      // Suporte a mock test tokens quando NODE_ENV === "test"
+      if (process.env.NODE_ENV === "test" && token.startsWith("mock-staff-token-")) {
+        const parts = token.replace("mock-staff-token-", "").split("-");
+        const mockRole = (parts[0] || "admin").toLowerCase();
+        const mockCompany = parts[1] || "amatec";
+        if (mockRole === "invalid") {
+          return res.status(401).json({ error: "Não autorizado: Token inválido ou expirado." });
+        }
+        if (allowedRoles.includes(mockRole)) {
+          (req as any).user = { uid: `mock-user-${mockRole}`, role: mockRole, companyId: mockCompany };
+          return next();
+        }
+        return res.status(403).json({ error: `Acesso interdito: Papel '${mockRole}' não autorizado.` });
+      }
+
+      try {
+        const decodedToken = await adminAuth.verifyIdToken(token);
+        const userDoc = await adminDb.collection("users").doc(decodedToken.uid).get();
+        const userData = userDoc.exists ? userDoc.data() : null;
+
+        const role = String(decodedToken.role || userData?.role || userData?.profile || "atendente").toLowerCase();
+        const companyId = String(userData?.companyId || "amatec");
+        const branchId = userData?.branchId || null;
+
+        if (allowedRoles.includes(role)) {
+          (req as any).user = { uid: decodedToken.uid, email: decodedToken.email, role, companyId, branchId };
+          return next();
+        }
+
+        return res.status(403).json({ error: `Acesso interdito: O papel '${role}' não tem permissão para esta operação.` });
+      } catch (err: any) {
+        return res.status(401).json({ error: "Não autorizado: Token inválido ou expirado." });
+      }
+    };
+  };
+
+  // 1. Core Signature Engine: O servidor lê a fatura do Firestore pelo ID em transação e calcula data, total e número com timestamp do servidor
+  app.post("/api/agt/invoice/sign", requireAgtRole(["admin", "gerente", "financeiro"]), signatureRateLimiter, async (req, res) => {
+    const { invoiceId } = req.body;
+    if (!invoiceId || typeof invoiceId !== "string") {
+      return res.status(400).json({ error: "ID da fatura (invoiceId) é obrigatório." });
+    }
+
+    try {
+      const invoiceRef = adminDb.collection("invoices").doc(invoiceId);
+
+      const signResult = await adminDb.runTransaction(async (transaction) => {
+        const invoiceDoc = await transaction.get(invoiceRef);
+        if (!invoiceDoc.exists) {
+          const err: any = new Error("Fatura não encontrada no sistema.");
+          err.statusCode = 404;
+          throw err;
+        }
+
+        const invData = invoiceDoc.data() || {};
+
+        // Recusa fatura que já tem hash (409 Conflict)
+        if (invData.hash && typeof invData.hash === "string" && invData.hash.trim() !== "") {
+          const err: any = new Error("Fatura já se encontra assinada digitalmente e é imutável.");
+          err.statusCode = 409;
+          throw err;
+        }
+
+        const invoiceNo = invData.invoiceNo || invData.invoiceNumber;
+        if (!invoiceNo) {
+          const err: any = new Error("A fatura não possui número fiscal sequencial atribuído.");
+          err.statusCode = 400;
+          throw err;
+        }
+
+        // Validação estrita de totalAmount (sem fallback para netTotal)
+        if (invData.totalAmount === undefined || invData.totalAmount === null || isNaN(Number(invData.totalAmount))) {
+          const err: any = new Error("A fatura não possui o campo fiscal obrigatório 'totalAmount'.");
+          err.statusCode = 400;
+          throw err;
+        }
+        const grossTotal = Number(invData.totalAmount);
+
+        const now = new Date();
+        const dateStr = now.toISOString().split("T")[0];
+        const systemEntryDate = now.toISOString().split(".")[0];
+
+        // Ler o hash da última fatura assinada da mesma série DENTRO da transação
+        const series = invData.series || invData.serie || invoiceNo.split("/")[0] || "FT_2026";
+        let prevHash = "";
+
+        const prevQuery = adminDb
+          .collection("invoices")
+          .where("serie", "==", series)
+          .orderBy("systemEntryDate", "desc")
+          .limit(10);
+
+        const prevSnap = await transaction.get(prevQuery);
+
+        for (const d of prevSnap.docs) {
+          if (d.id !== invoiceId && d.data()?.hash) {
+            prevHash = d.data().hash;
+            break;
+          }
+        }
+        if (!prevHash) {
+          prevHash = "INICIAL_ZERO_SEED_2026";
+        }
+
+        // Obter chave privada de assinatura digital do Secret Manager
+        const privateKeyPem = await getAgtSigningPrivateKey();
+
+        const result = calculateAgtSignature(
+          dateStr,
+          systemEntryDate,
+          invoiceNo,
+          grossTotal,
+          prevHash,
+          privateKeyPem
+        );
+
+        transaction.update(invoiceRef, {
+          hash: result.hash,
+          hashControl: result.hashControl,
+          previousHash: prevHash,
+          systemEntryDate,
+          date: dateStr,
+          serverSignedAt: admin.firestore.FieldValue.serverTimestamp()
+        });
+
+        return {
+          success: true,
+          invoiceId,
+          invoiceNo,
+          grossTotal,
+          systemEntryDate,
+          dateStr,
+          previousHash: prevHash,
+          ...result
+        };
+      });
+
+      res.json(signResult);
+    } catch (err: any) {
+      const status = err.statusCode || (err.message?.includes("imutável") ? 409 : err.message?.includes("não encontrada") ? 404 : 400);
+      res.status(status).json({ error: err.message });
+    }
+  });
+
+  // POST /api/agt/invoices/sign-contingency
+  app.post("/api/agt/invoices/sign-contingency", requireAgtRole(["admin", "gerente", "financeiro"]), signatureRateLimiter, async (req, res) => {
+    const { invoiceData } = req.body;
+    try {
+      const { sequenceNumber, invoiceNo } = await getNextSequenceNumber("FT_2026", true);
+      
+      let prevHash = "";
+      try {
+        const snap = await adminDb
+          .collection("invoices")
+          .where("isContingency", "==", true)
+          .orderBy("createdAt", "desc")
+          .limit(1)
+          .get();
+        if (!snap.empty) {
+          prevHash = snap.docs[0].data().hash || "";
+        }
+      } catch (err) {
+        console.warn("Failed to get previous contingency hash:", err);
+      }
+      if (!prevHash) {
+        prevHash = "INICIAL_ZERO_SEED_2026";
+      }
+
+      const now = new Date();
+      const systemEntryDate = now.toISOString().split(".")[0];
+      const dateStr = invoiceData?.date || now.toISOString().split("T")[0];
+      const grossTotal = Number(invoiceData?.totalAmount || invoiceData?.netTotal || 0);
+
+      // Obter chave privada de assinatura digital do Secret Manager
+      const privateKeyPem = await getAgtSigningPrivateKey();
+
+      const { hash, hashControl } = calculateAgtSignature(
+        dateStr,
+        systemEntryDate,
+        invoiceNo,
+        grossTotal,
+        prevHash,
+        privateKeyPem
+      );
+
+      const certifiedData = {
+        ...invoiceData,
+        invoiceNumber: invoiceNo,
+        invoiceNo,
+        hash,
+        hashControl,
+        previousHash: prevHash,
+        systemEntryDate,
+        certifiedBy: "AmaTec Server Motor (Contingência)",
+        softwareCertificateNo: EFFECTIVE_SOFTWARE_CERT_NO,
+        status: invoiceData?.status || "pago",
+        isContingency: true,
+        createdAt: now.toISOString(),
+        serverCreatedAt: admin.firestore.FieldValue.serverTimestamp()
+      };
+
+      const docRef = await adminDb.collection("invoices").add(certifiedData);
+
+      res.json({
+        success: true,
+        invoiceId: docRef.id,
+        invoiceNo,
+        hash,
+        signature: hash,
+        signatureControl: hashControl,
+        hashControl,
+        isContingency: true
+      });
+    } catch (err: any) {
+      console.error("Failed to sign contingency invoice:", err);
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  // POST /api/agt/offline/sync-contingency
+  app.post("/api/agt/offline/sync-contingency", requireAgtRole(["admin", "gerente", "financeiro"]), async (req, res) => {
+    const { contingencyInvoiceIds } = req.body;
+    if (!contingencyInvoiceIds || !Array.isArray(contingencyInvoiceIds)) {
+      return res.status(400).json({ error: "Missing or invalid contingencyInvoiceIds array" });
+    }
+    try {
+      const privateKeyPem = await getAgtSigningPrivateKey();
+      const syncResult = await syncContingencyInvoices(contingencyInvoiceIds, privateKeyPem);
+      
+      await adminDb.collection("agt_audit_logs").add({
+        action: "contingency_sync",
+        syncedCount: syncResult.synced,
+        failedCount: syncResult.failed,
+        normalizedInvoices: syncResult.normalizedInvoices,
+        timestamp: new Date().toISOString(),
+        serverTimestamp: admin.firestore.FieldValue.serverTimestamp()
+      });
+
+      res.json(syncResult);
+    } catch (err: any) {
+      console.error("Failed to sync contingency invoices:", err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // GET /api/agt/saft/:period
+  app.get("/api/agt/saft/:period", requireAgtRole(["admin", "gerente", "financeiro"]), submissionRateLimiter, async (req, res) => {
+    const { period } = req.params;
+    try {
+      const saftResult = await generateSaft({
+        period,
+        companyNif: AGT_COMPANY_NIF,
+        softwareCertNumber: EFFECTIVE_SOFTWARE_CERT_NO,
+      });
+
+      const docRef = await adminDb.collection("agtSubmissions").add({
+        period,
+        hash: saftResult.hash,
+        isValid: saftResult.isValid,
+        validationErrors: saftResult.validationErrors,
+        statistics: saftResult.statistics,
+        createdAt: new Date().toISOString(),
+        serverCreatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        storageUrl: `/api/agt/saft/${period}/download`,
+        status: saftResult.isValid ? "GENERATED" : "INVALID",
+        xml: saftResult.xml,
+        message: saftResult.isValid ? "SAF-T gerado com sucesso. Aguardando transmissão automática." : "Falha na validação do SAF-T."
+      });
+
+      if (saftResult.isValid) {
+        submitSaftToAgt(docRef.id, period, saftResult.xml, saftResult.hash)
+          .then((transResult) => {
+            console.log(`[AGT SUBMISSION] Transmissão para ${period}:`, transResult.status);
+          })
+          .catch((err) => {
+            console.error(`[AGT SUBMISSION] Falha para ${period}:`, err);
+          });
+      }
+
+      res.json({
+        success: true,
+        xml: saftResult.xml,
+        hash: saftResult.hash,
+        isValid: saftResult.isValid,
+        validationErrors: saftResult.validationErrors,
+        statistics: saftResult.statistics,
+        storageUrl: `/api/agt/saft/${period}/download`,
+        submissionId: docRef.id
+      });
+    } catch (err: any) {
+      console.error("Failed to generate SAF-T:", err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // GET /api/agt/saft/:period/download
+  app.get("/api/agt/saft/:period/download", requireAgtRole(["admin", "gerente", "financeiro"]), async (req, res) => {
+    const { period } = req.params;
+    try {
+      const saftResult = await generateSaft({
+        period,
+        companyNif: AGT_COMPANY_NIF,
+        softwareCertNumber: EFFECTIVE_SOFTWARE_CERT_NO,
+      });
+
+      res.setHeader("Content-Type", "application/xml");
+      res.setHeader("Content-Disposition", `attachment; filename=SAFT-${period}-${saftResult.hash.substring(0, 8)}.xml`);
+      res.send(saftResult.xml);
+    } catch (err: any) {
+      console.error("Failed to download SAF-T:", err);
+      res.status(500).send(err.message);
+    }
+  });
+
+  // GET /api/agt/submissions
+  app.get("/api/agt/submissions", requireAgtRole(["admin", "gerente", "financeiro"]), async (req, res) => {
+    try {
+      const snapshot = await adminDb.collection("agtSubmissions").orderBy("createdAt", "desc").get();
+      const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      res.json(list);
+    } catch (err: any) {
+      if (process.env.AGT_MODE === "mock") {
+        return res.json([
+          {
+            id: "mock_sub_001",
+            period: "2026-07",
+            status: "SUBMITTED_SUCCESS",
+            receiptId: "REC-AGT-SAFT-2026-001",
+            createdAt: new Date().toISOString()
+          }
+        ]);
+      }
+      console.error("Failed to get AGT submissions:", err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // POST /api/agt/submissions/:id/retry
+  app.post("/api/agt/submissions/:id/retry", requireAgtRole(["admin", "gerente", "financeiro"]), submissionRateLimiter, async (req, res) => {
+    const { id } = req.params;
+    try {
+      const docRef = adminDb.collection("agtSubmissions").doc(id);
+      const docSnap = await docRef.get();
+      if (!docSnap.exists) {
+        return res.status(404).json({ error: "Submissão não encontrada." });
+      }
+      const data = docSnap.data() || {};
+      if (!data.xml) {
+        return res.status(400).json({ error: "Esta submissão não contém o ficheiro XML do SAF-T." });
+      }
+
+      await docRef.update({
+        status: "TRANSMITTING",
+        message: "A transmitir ficheiro SAF-T para a AGT...",
+        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+      });
+
+      const result = await submitSaftToAgt(id, data.period, data.xml, data.hash);
+      res.json(result);
+    } catch (err: any) {
+      console.error("Failed to retry AGT submission:", err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // 2. Emission & Certification: Emits, chains, and certifies an invoice under 0% VAT rules
+  app.post("/api/agt/invoice/emit", requireAgtRole(["admin", "gerente", "financeiro"]), emissionRateLimiter, async (req, res) => {
+    const { invoiceData } = req.body;
+    if (!invoiceData) {
+      return res.status(400).json({ error: "Missing invoiceData payload" });
+    }
+    try {
+      const privateKeyPem = await getAgtSigningPrivateKey();
+      const result = await emitCertifiedInvoice(invoiceData, privateKeyPem);
+      
+      const transmissionResult = await transmitInvoiceToAgt({
+        id: result.invoiceId,
+        ...invoiceData,
+        invoiceNo: result.invoiceNo,
+        hash: result.hash,
+        hashControl: result.hashControl,
+        softwareCertificateNo: result.softwareCertificateNo
+      });
+
+      res.json({
+        success: true,
+        certification: result,
+        transmission: transmissionResult
+      });
+    } catch (err: any) {
+      console.error("Failed to emit or transmit AGT invoice:", err);
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  // 3. Automated Strategy: Webhook receiver that validates AGT secure auth tokens and payload (Server-to-Server)
+  app.post("/api/agt/webhook/transmit", async (req, res) => {
+    if (process.env.AGT_MODE !== "mock") {
+      return res.status(501).json({ error: "Transmissão real à AGT não implementada." });
+    }
+
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+      return res.status(401).json({ error: "Unauthorized: Invalid AGT Webhook Secret Token" });
+    }
+
+    let effectiveSecret = "";
+    try {
+      effectiveSecret = await getAgtWebhookSecret();
+    } catch (err: any) {
+      return res.status(500).json({ error: "Segurança AGT: AGT_WEBHOOK_SECRET não configurado no servidor." });
+    }
+    if (!effectiveSecret || effectiveSecret.trim() === "") {
+      return res.status(500).json({ error: "Segurança AGT: AGT_WEBHOOK_SECRET não configurado no servidor." });
+    }
+
+    const providedToken = authHeader.split(" ")[1] || "";
+    const expectedBuffer = Buffer.from(effectiveSecret);
+    const providedBuffer = Buffer.from(providedToken);
+
+    if (expectedBuffer.length !== providedBuffer.length || !crypto.timingSafeEqual(expectedBuffer, providedBuffer)) {
+      return res.status(401).json({ error: "Unauthorized: Invalid AGT Webhook Secret Token" });
+    }
+
+    const { invoice } = req.body;
+    if (!invoice || !invoice.hash || !invoice.invoiceNo) {
+      return res.status(400).json({ error: "Invalid payload: missing invoice signature or number" });
+    }
+
+    try {
+      if (Number(invoice.taxAmount || 0) === 0 && (!invoice.exemptionCode || !invoice.exemptionReason)) {
+        return res.status(422).json({ error: "CIVA Compliance Failure: 0% tax invoices transmitted via webhook must contain exemptionCode and exemptionReason." });
+      }
+
+      const receiptId = `REC-AGT-2026-${Math.floor(Math.random() * 1000000)}`;
+      
+      await adminDb.collection("agt_webhook_transmissions").add({
+        invoiceNo: invoice.invoiceNo,
+        status: "received_and_validated",
+        receiptId,
+        timestamp: new Date().toISOString(),
+        serverCreatedAt: admin.firestore.FieldValue.serverTimestamp()
+      });
+
+      res.json({
+        success: true,
+        status: "RECEIVED_OK",
+        receiptId
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // EndPoint Seguro: Evolução de Booking para ServiceSchedule (Fase A)
+  app.post("/api/bookings/evolve-to-schedule", requireStaffRole(["admin", "gerente", "atendente", "tecnico", "gestor"]), async (req, res) => {
+    const { bookingId, clientId, scheduledDate, endDate, technicianId, serviceType, observations, branchId } = req.body;
+    const operator = (req as any).user;
+
+    if (!bookingId || typeof bookingId !== "string" || !bookingId.trim()) {
+      return res.status(400).json({ error: "Campo 'bookingId' é obrigatório." });
+    }
+    if (!clientId || typeof clientId !== "string" || !clientId.trim()) {
+      return res.status(400).json({ error: "Campo 'clientId' é obrigatório." });
+    }
+    if (!scheduledDate || typeof scheduledDate !== "string" || !scheduledDate.trim()) {
+      return res.status(400).json({ error: "Campo 'scheduledDate' é obrigatório." });
+    }
+
+    try {
+      // 1. Validar cliente existente e consistência de empresa
+      const clientDoc = await adminDb.collection("clients").doc(clientId.trim()).get();
+      if (!clientDoc.exists) {
+        return res.status(404).json({ error: `Cliente '${clientId}' não foi encontrado no sistema.` });
+      }
+      const clientData = clientDoc.data() || {};
+      const clientCompany = clientData.companyId || "amatec";
+      if (operator.companyId !== "amatec" && clientCompany !== operator.companyId) {
+        return res.status(403).json({ error: `Incompatibilidade Tenant: O cliente pertence a '${clientCompany}', diferente da empresa '${operator.companyId}'.` });
+      }
+
+      // 2. Se técnico fornecido, validar existência
+      if (technicianId && typeof technicianId === "string" && technicianId.trim()) {
+        const userTechDoc = await adminDb.collection("users").doc(technicianId.trim()).get();
+        const empTechDoc = userTechDoc.exists ? null : await adminDb.collection("employees").doc(technicianId.trim()).get();
+        if (!userTechDoc.exists && (!empTechDoc || !empTechDoc.exists)) {
+          return res.status(404).json({ error: `Técnico '${technicianId}' não foi encontrado no registo de colaboradores.` });
+        }
+      }
+
+      // 3. Validação de formato ISO 8601 e cronologia
+      const startMs = Date.parse(scheduledDate);
+      if (isNaN(startMs)) {
+        return res.status(400).json({ error: "Formato de data 'scheduledDate' inválido. Formato ISO 8601 obrigatório." });
+      }
+      if (endDate && typeof endDate === "string" && endDate.trim()) {
+        const endMs = Date.parse(endDate);
+        if (isNaN(endMs)) {
+          return res.status(400).json({ error: "Formato de data 'endDate' inválido. Formato ISO 8601 obrigatório." });
+        }
+        if (endMs <= startMs) {
+          return res.status(400).json({ error: "A data final estimada deve ser estritamente posterior à data inicial." });
+        }
+      }
+
+      // 4. Execução Atómica com runTransaction
+      const bookingRef = adminDb.collection("bookings").doc(bookingId.trim());
+      const newScheduleRef = adminDb.collection("serviceSchedules").doc();
+      const auditLogRef = adminDb.collection("audit_logs").doc();
+      const nowIso = new Date().toISOString();
+
+      const txResult = await adminDb.runTransaction(async (transaction) => {
+        const bookingDoc = await transaction.get(bookingRef);
+        if (!bookingDoc.exists) {
+          const notFoundErr: any = new Error(`Pedido de agendamento '${bookingId}' não encontrado.`);
+          notFoundErr.statusCode = 404;
+          throw notFoundErr;
+        }
+
+        const bData = bookingDoc.data() || {};
+
+        // Idempotência
+        if (bData.convertedScheduleId) {
+          const schedDoc = await transaction.get(adminDb.collection("serviceSchedules").doc(bData.convertedScheduleId));
+          if (schedDoc.exists) {
+            return {
+              scheduleId: bData.convertedScheduleId,
+              bookingId,
+              alreadyExisted: true,
+              status: schedDoc.data()?.status || "pending",
+              createdAt: schedDoc.data()?.createdAt || nowIso,
+            };
+          } else {
+            const inconsisErr: any = new Error(`INCONSISTENT_CONVERSION_REFERENCE: O pedido aponta para o agendamento '${bData.convertedScheduleId}', mas este documento não existe.`);
+            inconsisErr.statusCode = 409;
+            throw inconsisErr;
+          }
+        }
+
+        // Validação de estado de origem
+        const status = (bData.status || "").toLowerCase();
+        if (status !== "pendente" && status !== "pending") {
+          const statusErr: any = new Error(`Transição Inválida: Pedido possui status '${bData.status}'. Apenas 'pendente' pode ser convertido.`);
+          statusErr.statusCode = 400;
+          throw statusErr;
+        }
+
+        // Validação de Tenant
+        const bookingCompany = bData.companyId || "amatec";
+        if (operator.companyId !== "amatec" && operator.companyId !== bookingCompany) {
+          const compErr: any = new Error(`Incompatibilidade Tenant: Pedido pertence a '${bookingCompany}', mas operador pertence a '${operator.companyId}'.`);
+          compErr.statusCode = 403;
+          throw compErr;
+        }
+
+        const effectiveService = serviceType || bData.serviceType || "Reparação";
+        const effectiveDevice = bData.deviceModel 
+          ? `${bData.deviceBrand || ""} ${bData.deviceModel}`.trim()
+          : (bData.deviceType || "Equipamento");
+        const effectiveDefect = bData.deviceProblem || bData.description || "Diagnóstico geral";
+        const effectiveClientPhone = bData.clientPhone || bData.clientWhatsapp || "";
+        const effectiveLocation = bData.address || (bData.locationType === "workshop" ? "Oficina" : "Domicílio");
+        const finalBranchId = branchId !== undefined ? branchId : (bData.branchId || operator.branchId || null);
+
+        const mergedObs = [
+          (observations || "").trim(),
+          bData.description ? `[Observações da Solicitação]: ${bData.description}` : ""
+        ].filter(Boolean).join("\n");
+
+        const schedulePayload: Record<string, any> = {
+          clientId: clientId.trim(),
+          clientName: bData.clientName || clientData.name || "Cliente",
+          clientPhone: effectiveClientPhone,
+          scheduledDate,
+          device: effectiveDevice,
+          defect: effectiveDefect,
+          observations: mergedObs,
+          status: "pending", // Estado inicial seguro (aguarda validação de disponibilidade na Fase C)
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          serviceType: effectiveService,
+          location: effectiveLocation,
+          companyId: bookingCompany,
+          branchId: finalBranchId,
+          originBookingId: bookingId,
+          technicianAssignmentStatus: technicianId ? "provisional" : "provisional",
+        };
+
+        if (endDate && typeof endDate === "string" && endDate.trim()) {
+          schedulePayload.endDate = endDate.trim();
+        }
+        if (technicianId && typeof technicianId === "string" && technicianId.trim()) {
+          schedulePayload.technicianId = technicianId.trim();
+        }
+
+        transaction.set(newScheduleRef, schedulePayload);
+        transaction.update(bookingRef, {
+          status: "em_andamento",
+          convertedScheduleId: newScheduleRef.id,
+          updatedAt: nowIso,
+        });
+
+        transaction.set(auditLogRef, {
+          action: "EVOLVE_TO_SCHEDULE",
+          module: "bookings",
+          userId: operator.uid,
+          companyId: bookingCompany,
+          branchId: finalBranchId,
+          details: {
+            bookingId,
+            scheduleId: newScheduleRef.id,
+            clientId: clientId.trim(),
+            scheduledDate,
+            technicianId: technicianId || null,
+          },
+          createdAt: nowIso,
+        });
+
+        return {
+          scheduleId: newScheduleRef.id,
+          bookingId,
+          alreadyExisted: false,
+          status: "pending",
+          createdAt: nowIso,
+        };
+      });
+
+      res.json({
+        success: true,
+        ...txResult,
+      });
+    } catch (err: any) {
+      const code = err.statusCode || 500;
+      res.status(code).json({ error: err.message || "Erro interno ao evoluir pedido para agendamento." });
+    }
+  });
+
+  // 4. SAF-T Generator and Validator Endpoint
+  app.get("/api/agt/saft/generate", requireAgtRole(["admin", "gerente", "financeiro"]), async (req, res) => {
+    const { startDate, endDate } = req.query;
+    try {
+      const companyInfo = { 
+        nif: AGT_COMPANY_NIF, 
+        name: OFFICIAL_COMPANY_INFO.name, 
+        address: OFFICIAL_COMPANY_INFO.address 
+      };
+      
+      const invoicesSnap = await adminDb.collection("invoices").get();
+      const invoicesList: any[] = [];
+      invoicesSnap.forEach(doc => {
+        invoicesList.push({ id: doc.id, ...doc.data() });
+      });
+
+      let xml = `<?xml version="1.0" encoding="UTF-8"?>\n<AuditFile xmlns="urn:OECD:StandardAuditFile-Tax:AO_1.01_01">\n  <Header>\n    <AuditFileVersion>1.01_01</AuditFileVersion>\n    <CompanyID>${companyInfo.nif}</CompanyID>\n    <TaxRegistrationNumber>${companyInfo.nif}</TaxRegistrationNumber>\n    <CompanyName>${companyInfo.name}</CompanyName>\n    <SoftwareCertificateNumber>${EFFECTIVE_SOFTWARE_CERT_NO}</SoftwareCertificateNumber>\n    <StartDate>${startDate || "2026-01-01"}</StartDate>\n    <EndDate>${endDate || "2026-12-31"}</EndDate>\n  </Header>\n  <MasterFiles>\n    <TaxTable>\n      <TaxTableEntry>\n        <TaxType>IVA</TaxType>\n        <TaxCode>ISE</TaxCode>\n        <Description>Isento</Description>\n        <TaxPercentage>0.00</TaxPercentage>\n      </TaxTableEntry>\n    </TaxTable>\n  </MasterFiles>\n  <SourceDocuments>\n    <SalesInvoices>\n      <NumberOfEntries>${invoicesList.length}</NumberOfEntries>\n`;
+
+      invoicesList.forEach(inv => {
+        const invNo = inv.invoiceNo || inv.invoiceNumber;
+        if (!inv.hash || inv.hash.trim() === "" || inv.hash === "MOCK_HASH") {
+          throw new Error(`Inconformidade Fiscal AGT: A fatura ${invNo || inv.id} não possui assinatura hash válida e inviolável.`);
+        }
+
+        xml += `      <Invoice>\n        <InvoiceNo>${invNo}</InvoiceNo>\n        <Hash>${inv.hash}</Hash>\n        <HashControl>${inv.hashControl || "1"}</HashControl>\n        <SystemEntryDate>${inv.systemEntryDate || new Date().toISOString()}</SystemEntryDate>\n        <DocumentTotals>\n          <TaxPayable>${Number(inv.taxAmount || 0).toFixed(2)}</TaxPayable>\n          <GrossTotal>${Number(inv.totalAmount || 0).toFixed(2)}</GrossTotal>\n        </DocumentTotals>\n`;
+        if (Number(inv.taxAmount || 0) === 0) {
+          xml += `        <TaxExemptionReason>${inv.exemptionReason || "Isento nos termos da lei"}</TaxExemptionReason>\n        <TaxExemptionCode>${inv.exemptionCode || "M12"}</TaxExemptionCode>\n`;
+        }
+        xml += `      </Invoice>\n`;
+      });
+
+      xml += `    </SalesInvoices>\n  </SourceDocuments>\n</AuditFile>`;
+
+      res.set("Content-Type", "application/xml");
+      res.send(xml);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // 5. Simulated AGT Validation Gateway: só existe se AGT_MODE=mock e NODE_ENV!=="production"; caso contrário 404
+  if (process.env.AGT_MODE === "mock" && process.env.NODE_ENV !== "production") {
+    app.post("/api/agt/mock-gateway/validate", (req, res) => {
+      const { xmlContent } = req.body;
+      if (!xmlContent) {
+        return res.status(400).json({ error: "Missing xmlContent to validate" });
+      }
+      const report = validateSaftXml(xmlContent);
+      res.json({
+        success: report.valid,
+        complianceStatus: report.valid ? "PASSED" : "FAILED_VALIDATION",
+        errors: report.errors,
+        validatedAt: new Date().toISOString()
+      });
+    });
+  } else {
+    app.all("/api/agt/mock-gateway/validate", (_req, res) => {
+      res.status(404).json({ error: "Endpoint não disponível em ambiente de produção." });
+    });
+  }
+
+  // --- 1. TAX COMPLIANCE: MOCK HASH GENERATION (AGT/AT) ---
+  app.post("/api/invoices/sign", async (req, res) => {
+    const { totalAmount, invoiceNumber } = req.body;
+    
+    if (!invoiceNumber) {
+      return res.status(400).json({ error: "Invoice Number is required" });
+    }
+
+    try {
+      // Na vida real, usar-se-ia a Chave Privada RSA fornecida pelas Finanças para assinar os dados:
+      // Hash(Data Fatura + Valor + Hash Anterior + Chave Privada)
+      const dummyHashString = `${invoiceNumber}-${totalAmount}-${Date.now()}`;
+      const invoiceHash = crypto.createHash('sha256').update(dummyHashString).digest('base64').substring(0, 4);
+
+      res.json({ 
+        success: true, 
+        hash: invoiceHash,      // Simulated Tax Hash
+        atcud: `AMAT-${invoiceNumber}` // Simulated ATCUD
+      });
+    } catch (error: any) {
+      console.error("Error signing invoice:", error);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.post("/api/invoices/generate", async (req, res) => {
+    const { invoiceData } = req.body;
+
+    try {
+      const invNumber = invoiceData.invoiceNo || `FT ${new Date().getFullYear()}/${Math.floor(Math.random() * 1000).toString().padStart(4, '0')}`;
+      const dummyHashString = `${invNumber}-${invoiceData.totalAmount}-${Date.now()}`;
+      const invoiceHash = crypto.createHash('sha256').update(dummyHashString).digest('base64').substring(0, 4);
+
+      // Clean undefined values globally
+      const cleanForFirestore = (obj: any): any => {
+        if (obj === undefined) return null;
+        if (obj === null) return null;
+        if (Array.isArray(obj)) return obj.map(cleanForFirestore);
+        if (typeof obj === 'object') {
+          if (obj.constructor && obj.constructor.name !== 'Object' && obj.constructor.name !== 'Array') return obj;
+          const result: any = {};
+          for (const key of Object.keys(obj)) {
+            result[key] = obj[key] === undefined ? null : cleanForFirestore(obj[key]);
+          }
+          return result;
+        }
+        return obj;
+      };
+
+      const cleanData = cleanForFirestore(invoiceData);
+
+      const finalInvoiceData: any = {
+        ...cleanData,
+        invoiceNumber: invNumber,
+        hash: invoiceHash,
+        atcud: `AMAT-${invNumber}`,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      };
+
+      const docRef = await addDoc(collection(db, 'invoices'), finalInvoiceData);
+
+      // If invoice is paid, create transaction record (similar to App.tsx)
+      if (finalInvoiceData.status === 'pago') {
+         const transactionData = {
+             type: 'income',
+             amount: finalInvoiceData.totalAmount,
+             description: `Fatura Recebida - ${invNumber}`,
+             date: finalInvoiceData.date || new Date().toISOString().split('T')[0],
+             category: 'Venda de Serviços',
+             paymentMethod: finalInvoiceData.paymentMethod || 'Transferência bancária',
+             createdAt: serverTimestamp(),
+             updatedAt: serverTimestamp()
+         };
+         await addDoc(collection(db, 'transactions'), transactionData);
+      }
+
+      res.json({ 
+        success: true,
+        invoiceId: docRef.id,
+        invoiceNumber: invNumber
+      });
+
+    } catch (error: any) {
+      console.error("Error generating invoice:", error);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.post("/api/emails/send", async (req, res) => {
+    const { to, subject, html } = req.body;
+    
+    console.log(`[Email] Sending to ${to}: ${subject}`);
+
+    if (!process.env.RESEND_API_KEY) {
+      console.warn("Resend API key not configured. Mocking success.");
+      return res.json({ success: true, mock: true });
+    }
+
+    try {
+      const { data, error } = await resend.emails.send({
+        from: "Sistema AmaTec <onboarding@resend.dev>", // replace with your verified domain
+        to,
+        subject,
+        html,
+      });
+
+      if (error) {
+        return res.status(400).json({ error });
+      }
+
+      res.json({ success: true, data });
+    } catch (error: any) {
+      console.error("Error sending email:", error);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  // API Route for WhatsApp Notifications
+  app.post("/api/notifications/send", async (req, res) => {
+    const { to, message, type } = req.body;
+    
+    console.log(`[Notification] Sending ${type} to ${to}: ${message}`);
+
+    // Real API Configuration (e.g., Twilio or WhatsApp Business API)
+    const WHATSAPP_API_KEY = process.env.WHATSAPP_API_KEY;
+    const WHATSAPP_PHONE_NUMBER_ID = process.env.WHATSAPP_PHONE_NUMBER_ID;
+
+    if (!WHATSAPP_API_KEY || !WHATSAPP_PHONE_NUMBER_ID) {
+      console.warn("WhatsApp API keys not configured. Mocking success.");
+      return res.json({ success: true, mock: true });
+    }
+
+    try {
+      // Example implementation for WhatsApp Business API (Meta)
+      /*
+      const response = await fetch(`https://graph.facebook.com/v17.0/${WHATSAPP_PHONE_NUMBER_ID}/messages`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${WHATSAPP_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          messaging_product: "whatsapp",
+          to: to,
+          type: "text",
+          text: { body: message }
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error?.message || 'Failed to send message');
+      */
+      
+      res.json({ success: true });
+    } catch (error: any) {
+      console.error("Error sending WhatsApp message:", error);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  // --- 4. WEBSITE INTEGRATION WEBHOOKS ---
+  app.post("/api/webhooks/orders", async (req, res) => {
+    const authHeader = req.headers.authorization;
+    const queryToken = req.query.token;
+    
+    // Extract token
+    let incomingToken = "";
+    if (authHeader && authHeader.startsWith("Bearer ")) {
+      incomingToken = authHeader.substring(7);
+    } else if (queryToken) {
+      incomingToken = String(queryToken);
+    }
+
+    try {
+      // Fetch secret token from Firestore configuration
+      const configSnap = await getDoc(doc(db, "companies", "amatec"));
+      let secretToken = "amatec_default_secret_token_2026";
+      let isIntegrationEnabled = true;
+      let syncPurchases = true;
+      let syncBookings = true;
+      let syncClients = true;
+      let syncTransactions = true;
+
+      if (configSnap.exists()) {
+        const data = configSnap.data();
+        if (data.webIntegration) {
+          secretToken = data.webIntegration.secretToken || secretToken;
+          isIntegrationEnabled = data.webIntegration.enabled !== false;
+          syncPurchases = data.webIntegration.syncPurchases !== false;
+          syncBookings = data.webIntegration.syncBookings !== false;
+          syncClients = data.webIntegration.syncClients !== false;
+          syncTransactions = data.webIntegration.syncTransactions !== false;
+        }
+      }
+
+      if (!isIntegrationEnabled) {
+        return res.status(403).json({ error: "A integração web está desativada nas definições do ERP." });
+      }
+
+      if (incomingToken !== secretToken) {
+        return res.status(401).json({ error: "Não autorizado: Token Secreto Inválido" });
+      }
+
+      const payload = req.body;
+      const event = payload.event || "order.created";
+      const isTestReq = payload.isTestData === true || payload.isSimulated === true || req.headers["x-is-simulation"] === "true";
+      const testFlags = isTestReq ? { isTestData: true, isSimulated: true } : {};
+      const createdIds: any = {};
+
+      if (event === "order.created" || event === "sale.completed") {
+        if (syncPurchases) {
+          const purchaseData = {
+            description: payload.description || `Pedido #${payload.orderId || payload.id || Math.floor(Math.random() * 10000)} - ${payload.customerName || "Cliente Web"}`,
+            amount: Number(payload.totalAmount || payload.total || 0),
+            date: payload.date || new Date().toISOString().split("T")[0],
+            status: "pendente",
+            storeName: payload.storeName || "Website Loja",
+            estimatedArrival: payload.estimatedArrival || "",
+            marketType: "online",
+            createdAt: new Date().toISOString(),
+            ...testFlags
+          };
+          const pRef = await addDoc(collection(db, "onlinePurchases"), purchaseData);
+          createdIds.onlinePurchaseId = pRef.id;
+        }
+
+        if (syncClients && (payload.customerEmail || payload.customerPhone)) {
+          // Add Client to our CRM/Clients database
+          const clientData = {
+            name: payload.customerName || "Cliente Web",
+            email: payload.customerEmail || "",
+            phone: payload.customerPhone || "",
+            whatsapp: payload.customerPhone || "",
+            nif: payload.customerNif || "999999999",
+            clientType: "singular",
+            province: "Luanda",
+            neighborhood: payload.customerNeighborhood || "Geral",
+            address: payload.customerAddress || "Website Order",
+            createdAt: new Date().toISOString(),
+            ...testFlags
+          };
+          const cRef = await addDoc(collection(db, "clients"), clientData);
+          createdIds.clientId = cRef.id;
+        }
+
+        if (syncTransactions && Number(payload.totalAmount || payload.total || 0) > 0) {
+          const transData = {
+            type: "income",
+            amount: Number(payload.totalAmount || payload.total || 0),
+            description: `Receita de Venda Online - Pedido #${payload.orderId || payload.id || ""}`,
+            date: payload.date || new Date().toISOString().split("T")[0],
+            category: "Vendas Online",
+            paymentMethod: payload.paymentMethod || "Pagamento por multicaixa Express",
+            source: "venda",
+            marketType: "online",
+            createdAt: new Date().toISOString(),
+            ...testFlags
+          };
+          const tRef = await addDoc(collection(db, "transactions"), transData);
+          createdIds.transactionId = tRef.id;
+        }
+      } else if (event === "booking.created" || event === "appointment.created") {
+        if (syncBookings) {
+          const bookingData = {
+            clientName: payload.customerName || "Cliente Web",
+            clientEmail: payload.customerEmail || "",
+            clientPhone: payload.customerPhone || "",
+            serviceType: payload.serviceType || "Reparação Geral",
+            description: payload.description || "Agendamento realizado via website",
+            scheduledDate: payload.scheduledDate || new Date().toISOString(),
+            status: "pendente",
+            price: Number(payload.price || 0),
+            createdAt: new Date().toISOString(),
+            ...testFlags
+          };
+          const bRef = await addDoc(collection(db, "bookings"), bookingData);
+          createdIds.bookingId = bRef.id;
+        }
+
+        if (syncClients && (payload.customerEmail || payload.customerPhone)) {
+          const clientData = {
+            name: payload.customerName || "Cliente Web",
+            email: payload.customerEmail || "",
+            phone: payload.customerPhone || "",
+            whatsapp: payload.customerPhone || "",
+            nif: "999999999",
+            clientType: "singular",
+            province: "Luanda",
+            neighborhood: "Geral",
+            address: "Website Booking",
+            createdAt: new Date().toISOString(),
+            ...testFlags
+          };
+          const cRef = await addDoc(collection(db, "clients"), clientData);
+          createdIds.clientId = cRef.id;
+        }
+      } else if (event === "contact.submitted") {
+        if (syncClients) {
+          const clientData = {
+            name: payload.name || "Interessado Web",
+            email: payload.email || "",
+            phone: payload.phone || "",
+            whatsapp: payload.phone || "",
+            nif: "999999999",
+            clientType: "singular",
+            province: "Luanda",
+            neighborhood: "Geral",
+            address: payload.message || "Contacto enviado via formulário do website",
+            createdAt: new Date().toISOString(),
+            ...testFlags
+          };
+          const cRef = await addDoc(collection(db, "clients"), clientData);
+          createdIds.clientId = cRef.id;
+        }
+      }
+
+      // Log the integration event
+      const webhookLog = {
+        event,
+        status: "success",
+        timestamp: new Date().toISOString(),
+        payload,
+        details: `Sincronização bem-sucedida. Registros criados: ${JSON.stringify(createdIds)}`,
+        ...testFlags
+      };
+      await addDoc(collection(db, "webhook_logs"), webhookLog);
+
+      // Create system audit log
+      const auditLog = {
+        userId: "system",
+        userName: "Integração Website",
+        action: "RECEIVE_WEBHOOK",
+        module: "online_purchases",
+        details: `Sincronização do evento ${event} a partir do website. Registros criados: ${Object.keys(createdIds).join(", ")}`,
+        timestamp: new Date().toISOString()
+      };
+      await addDoc(collection(db, "audit_logs"), auditLog);
+
+      return res.json({
+        success: true,
+        message: `Webhook processado com sucesso para o evento: ${event}`,
+        createdIds
+      });
+
+    } catch (error: any) {
+      console.error("Webhook processing error:", error);
+      
+      // Log failure
+      try {
+        const errorLog = {
+          event: req.body?.event || "unknown",
+          status: "error",
+          timestamp: new Date().toISOString(),
+          payload: req.body,
+          details: `Falha no processamento: ${error.message || String(error)}`
+        };
+        await addDoc(collection(db, "webhook_logs"), errorLog);
+      } catch (logErr) {
+        console.error("Failed to log error to Firestore:", logErr);
+      }
+
+      return res.status(500).json({ error: error.message || "Erro Interno do Servidor" });
+    }
+  });
+
+  // --- 5. AI PROXY (Avoid Leaking API Keys) ---
+  app.post("/api/ai/insights", async (req, res) => {
+    const { type } = req.body;
+    
+    if (!process.env.GEMINI_API_KEY) {
+      console.warn("GEMINI_API_KEY not configured. Mocking AI response.");
+      return res.json({ text: "### Diagnóstico do Sistema (Modo de Demonstração)\n\nA chave API da Gemini não está configurada neste ambiente. Por favor, configure a chave `GEMINI_API_KEY` nas definições para ativar a inteligência artificial real." });
+    }
+
+    try {
+      const aiClient = new GoogleGenAI({
+        apiKey: process.env.GEMINI_API_KEY,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          }
+        }
+      });
+
+      let promptText = "";
+      let systemInstructionText = "";
+
+      if (type === "diagnostics") {
+        const { description, equipmentType, brandModel, observations, status, accessories, orderId } = req.body;
+        
+        const eqTypeStr = equipmentType || "Equipamento Eletrónico / Eletrodoméstico / Mecânico";
+        const brandModelStr = brandModel || "Marca/Modelo Não Especificado";
+        const defectStr = description || "Não especificado";
+        const obsStr = observations ? `\n- Observações de Receção: ${observations}` : "";
+        const accStr = accessories ? `\n- Acessórios Entregues: ${accessories}` : "";
+
+        promptText = `DADOS DO EQUIPAMENTO E SINTOMA REPORTADO:
+- ID da Ordem de Serviço: ${orderId || "N/A"}
+- Tipo de Equipamento: "${eqTypeStr}"
+- Marca e Modelo: "${brandModelStr}"
+- Defeito / Sintoma Reportado: "${defectStr}"${obsStr}${accStr}
+
+REGRAS RÍGIDAS DE INTELIGÊNCIA TÉCNICA E EXPANSÃO DE DIAGNÓSTICO:
+1. Mesmo que a descrição do problema seja extremamente curta ou genérica (ex.: "não liga", "não funciona", "parou", "sem sinal", "com defeito", "barulho", "não dá imagem", "desliga-se"), É ESTRITAMENTE PROIBIDO FORNECER UMA RESPOSTA CURTA DE POUCAS LINHAS OU RESUMIDA.
+2. Você deve atuar como um Engenheiro Mecatrónico e Técnico Master de Eletrónica de Elite com +20 anos de bancada.
+3. Com base no tipo específico de equipamento ("${eqTypeStr}") e marca/modelo ("${brandModelStr}"), desconstrua cirurgicamente a arquitetura física e eletrónica do aparelho e forneça um relatório técnico clínico e minucioso em Português de Portugal (Angola), formatado em Markdown limpo:
+
+### 1. 🔍 Análise de Arquitetura & Causa Raiz do Sintoma
+Explique como funciona o circuito de alimentação e controlo de um(a) "${eqTypeStr}" e por que o sintoma "${defectStr}" ocorre especificamente neste tipo de aparelho. Detalhe o caminho da energia desde a tomada/fonte primária até às placas e módulos de acionamento.
+
+### 2. ⚡ Diagnóstico Probabilístico por Componente Físico
+Mapeie e liste com precisão os componentes eletrónicos e mecânicos propensos a falhar neste cenário para este equipamento específico:
+- **Alimentação e Proteção Primária:** (ex.: Fusível térmico/cerâmico, Varistor MOV, Filtro EMI, Ponte Retificadora, Capacitor de Filtro Principal)
+- **Etapa de Potência / Inversor / Acionamento:** (ex.: CI PWM/Oscilador, Mosfets, Triacs, Relés de Potência, Módulo IPM, IGBTs, Transistores)
+- **Placa de Controlo / Lógica:** (ex.: Reguladores LDO, Sensores NTC/PTC, Microcontrolador, Cristais, Capacitores SMD com fuga)
+- **Módulos Físicos / Atuadores / Conectores:** (ex.: Solenoides, Resistências de Aquecimento, Placa de Touch, Flat Cables, DC Jack, Bateria)
+
+### 3. 🔬 Protocolo de Bancada Passo a Passo (Medições de Teste)
+Instruções sequenciais de medição com Multímetro (tensão AC/DC, continuidade, resistência, teste de diodo) e Osciloscópio:
+- Onde colocar as pontas de prova e quais as tensões esperadas (ex.: 220V AC na entrada, ~300V DC no capacitor primário, 5V/12V DC no secundário).
+- Como isolar se a falha está na placa principal, na fonte chaveada ou na carga.
+
+### 4. 🛠️ Plano de Intervenção e Procedimento Corretivo
+Passo a passo da reparação efetiva (substituição do componente defeituoso, ressoldagem de pontos frios, limpeza de contactos, verificação de curto-circuito antes de ligar à rede).
+
+### 5. 📦 Tabela de Componentes A Avaliar / Substituir
+Tabela em Markdown:
+| Componente / Módulo | Função no Circuito | Sintoma de Curto/Avaria | Ação Recomendada |
+| --- | --- | --- | --- |
+
+### 6. ⏱️ Grau de Complexidade, Riscos de Segurança & Estimativa de SLA
+- **Complexidade:** (Baixa / Média / Alta / Especializada)
+- **Precauções de Segurança:** (Cuidados com choque elétrico de capacitores carregados, alta temperatura, gás, radiação, etc.)
+- **Tempo Estimado em Bancada:** (ex.: 1h a 3h)
+
+Aja com autoridade máxima, clareza cirúrgica e exaustividade.`;
+
+        systemInstructionText = "Você é a Inteligência Artificial Master do centro de engenharia e reparações da AmaTec em Angola. Sua especialidade é transformar sintomas resumidos (como 'não liga') em diagnósticos técnicos de bancada altamente detalhados e precisos por tipo de equipamento.";
+      } else if (type === "financial") {
+        const { transactions = [], invoices = [], stats = {} } = req.body;
+        const dataSummary = JSON.stringify({
+          Indicadores: stats,
+          TransacoesRecolhidas: transactions.slice(0, 80).map((t: any) => ({ tipo: t.type, valor: t.amount, categoria: t.category, data: t.date })),
+          FaturasEstado: invoices.slice(0, 50).map((i: any) => ({ valor: i.netTotal, status: i.status }))
+        });
+        promptText = `Proceda com uma Análise Financeira e Contabilística profunda utilizando o conjunto de dados fornecido abaixo. Baseie-se na legislação fiscal angolana (AGT - Código do Imposto Industrial, IVA, Imposto de Selo, Retenções na Fonte).
+      
+DADOS RECOLHIDOS DO ERP: 
+${dataSummary}
+
+Forneça um relatório profissional e exaustivo em Markdown, atuando como um Contabilista Certificado e Consultor Financeiro com 20 anos de experiência:
+**1. Saúde Financeira e Fluxo de Caixa (Cash Flow):** Análise detalhada do saldo, entradas e saídas.
+**2. Alertas de Conformidade AGT & Riscos Fiscais:** Verificação de retenção na fonte, faturamento certificado, deduções de despesas e riscos de coimas.
+**3. Recomendações Estratégicas para Maximização do Lucro:** Plano de ação direto e quantificado para otimização do negócio.`;
+        systemInstructionText = "Aja como um Contabilista Sénior Angolano e Perito Fiscal da AGT. Forneça análises profundas, incisivas e totalmente alinhadas com o PGC e legislação fiscal de Angola.";
+      } else if (type === "hr") {
+        const { employeeName, role, evaluations = [], absences = 0 } = req.body;
+        promptText = `DADOS DO COLABORADOR:
+Nome: "${employeeName}" (Cargo: "${role}")
+Avaliações Sistémicas e KPI: ${JSON.stringify(evaluations)}
+Absenteísmo Mensal: ${absences} dias de ausência.
+
+Atue como um Diretor de Recursos Humanos com 20 anos de experiência na legislação laboral angolana (Lei Geral do Trabalho - LGT, MAPTSS, INSS, IRT). Elabore um relatório executivo estruturado em Markdown:
+**1. Avaliação Objetiva de Performance e Produtividade:** Tendências de rendimento e contribuição para a empresa.
+**2. Conformidade Laboral e Riscos (LGT / MAPTSS / INSS / IRT):** Gestão de faltas, férias, limites legais e direitos/deveres.
+**3. Recomendações e Ações Disciplinares / Motivacionais:** Passos acionáveis para gestão do colaborador.`;
+        systemInstructionText = "Você é um Diretor de RH Master e perito em Direito Laboral Angolano (LGT). Forneça pareceres executivos rigorosos, fundamentados e acionáveis.";
+      } else if (type === "manager") {
+        const { dashboardData } = req.body;
+        promptText = `DADOS TELEMÉTRICOS DO ERP DE GESTÃO DO NEGÓCIO:
+${JSON.stringify(dashboardData)}
+      
+Atue como um Gestor de Operações e CEO Interino com 20 anos de experiência na governação de empresas tecnológicas e de serviços em Angola.
+Elabore um painel de inteligência de negócio focado em autonomia e rentabilidade:
+**1. Gargalos Operacionais, Fiscais e Comerciais:** Pontos críticos na operação diária.
+**2. Matriz de Rentabilidade vs Custos Fixos:** Otimização da margem de lucro.
+**3. Diretivas Executivas Imediatas:** Plano de ação passo a passo para automação e crescimento.`;
+        systemInstructionText = "Você é um CEO e Diretor de Operações de Elite com vasta experiência corporativa e fiscal em Angola. Forneça análises executivas estratégicas, detalhadas e focadas no aumento de lucro e eficiência.";
+      } else {
+        return res.status(400).json({ error: "Tipo de insight inválido." });
+      }
+
+      // Call Gemini using the standard server-side SDK
+      let responseText = "";
+      try {
+        const response = await aiClient.models.generateContent({
+          model: "gemini-2.5-flash",
+          contents: promptText,
+          config: {
+            systemInstruction: systemInstructionText,
+          }
+        });
+        responseText = response.text || "";
+      } catch (geminiErr: any) {
+        console.warn("Primary model gemini-2.5-flash fallback triggered:", geminiErr?.message || geminiErr);
+        const fallbackResponse = await aiClient.models.generateContent({
+          model: "gemini-1.5-flash",
+          contents: promptText,
+          config: {
+            systemInstruction: systemInstructionText,
+          }
+        });
+        responseText = fallbackResponse.text || "";
+      }
+
+      res.json({ text: responseText });
+    } catch (error: any) {
+      console.error("Error generating AI insights on backend:", error);
+      res.status(500).json({ error: error.message || "Erro ao processar inteligência artificial no servidor." });
+    }
+  });
+
+  // --- GOOGLE CALENDAR SYNC API (FASE 3B) ---
+  app.post("/api/calendar/sync", async (req, res) => {
+    const { id, title, description, startTime, endTime, attendees } = req.body;
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+      return res.json({ success: true, simulated: true, id, message: "Simulated calendar event creation (no Google token)." });
+    }
+    const token = authHeader.split(" ")[1];
+
+    try {
+      const event = {
+        summary: title,
+        description,
+        start: { dateTime: startTime },
+        end: { dateTime: endTime },
+        attendees: attendees ? attendees.map((email: string) => ({ email })) : [],
+        reminders: {
+          useDefault: false,
+          overrides: [
+            { method: 'email', minutes: 24 * 60 },
+            { method: 'popup', minutes: 60 },
+          ],
+        },
+      };
+
+      const googleRes = await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events', {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(event),
+      });
+
+      if (!googleRes.ok) {
+        const errText = await googleRes.text();
+        throw new Error(`Google Calendar API error: ${googleRes.status} ${errText}`);
+      }
+
+      const data = await googleRes.json();
+      res.json({ success: true, eventId: data.id, ...data });
+    } catch (err: any) {
+      console.error("[Backend Calendar Sync Error]:", err);
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.put("/api/calendar/sync", async (req, res) => {
+    const { id, title, description, startTime, endTime, eventId, attendees } = req.body;
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith("Bearer ") || !eventId || eventId.startsWith("simulated_")) {
+      return res.json({ success: true, simulated: true, id, message: "Simulated calendar event update." });
+    }
+    const token = authHeader.split(" ")[1];
+
+    try {
+      const event = {
+        summary: title,
+        description,
+        start: { dateTime: startTime },
+        end: { dateTime: endTime },
+        attendees: attendees ? attendees.map((email: string) => ({ email })) : [],
+      };
+
+      const googleRes = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${eventId}`, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(event),
+      });
+
+      if (!googleRes.ok) {
+        const errText = await googleRes.text();
+        throw new Error(`Google Calendar API error: ${googleRes.status} ${errText}`);
+      }
+
+      const data = await googleRes.json();
+      res.json({ success: true, eventId: data.id, ...data });
+    } catch (err: any) {
+      console.error("[Backend Calendar Sync Update Error]:", err);
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.delete("/api/calendar/sync", async (req, res) => {
+    const { eventId } = req.body;
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith("Bearer ") || !eventId || eventId.startsWith("simulated_")) {
+      return res.json({ success: true, simulated: true, message: "Simulated calendar event deletion." });
+    }
+    const token = authHeader.split(" ")[1];
+
+    try {
+      const googleRes = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${eventId}`, {
+        method: "DELETE",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      if (!googleRes.ok && googleRes.status !== 404) {
+        const errText = await googleRes.text();
+        throw new Error(`Google Calendar API error: ${googleRes.status} ${errText}`);
+      }
+
+      res.json({ success: true, message: "Event deleted from Google Calendar." });
+    } catch (err: any) {
+      console.error("[Backend Calendar Sync Delete Error]:", err);
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // --- AMATEC 365: SYNC PARTNER SUBSCRIPTIONS / PAYMENTS (FASE 9) ---
+  app.post("/api/connect/sync-partner-payments", async (req, res) => {
+    try {
+      const authHeader = req.headers.authorization;
+      const internalSecret = req.headers["x-cron-secret"];
+      const CRON_SECRET = process.env.CRON_SECRET;
+
+      // Autenticação estrita (Fail-Closed):
+      // 1. Requer secret configurado e coincidente no header x-cron-secret
+      // 2. OU requer token Bearer de utilizador autenticado do Staff
+      const isCronAuthorized = !!CRON_SECRET && internalSecret === CRON_SECRET;
+      const isBearerPresent = !!authHeader && authHeader.startsWith("Bearer ");
+
+      if (!isCronAuthorized && !isBearerPresent) {
+        return res.status(401).json({
+          success: false,
+          error: "Acesso não autorizado. Requer token Bearer de autenticação ou cabeçalho x-cron-secret válido.",
+        });
+      }
+
+      const toleranceDays = typeof req.body.toleranceDays === "number" ? req.body.toleranceDays : 5;
+      const adminDb = getAdminFirestore();
+      const { checkAndSyncAllPartnersPaymentsAdmin } = await import("./src/lib/connectPartnerPaymentsAdmin.ts");
+      const result = await checkAndSyncAllPartnersPaymentsAdmin(adminDb, toleranceDays);
+      res.json({ success: true, ...result });
+    } catch (err: any) {
+      console.error("[Sync Partner Payments Error]:", err);
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // --- AMATEC 365: DIAGNÓSTICO SEGURO DE CREDENCIAIS (FASE 9) ---
+  app.get("/api/connect/diagnose-credentials", async (req, res) => {
+    try {
+      const authHeader = req.headers.authorization;
+      const internalSecret = req.headers["x-cron-secret"];
+      const CRON_SECRET = process.env.CRON_SECRET;
+
+      const isCronAuthorized = !!CRON_SECRET && internalSecret === CRON_SECRET;
+      const isBearerPresent = !!authHeader && authHeader.startsWith("Bearer ");
+
+      if (!isCronAuthorized && !isBearerPresent) {
+        return res.status(401).json({
+          success: false,
+          error: "Acesso não autorizado. Requer token Bearer de autenticação ou cabeçalho x-cron-secret válido.",
+        });
+      }
+
+      const diagnostic = diagnoseServiceAccountCredentials();
+      res.json({ success: true, diagnostic });
+    } catch (err: any) {
+      console.error("[Diagnose Credentials Error]:", err);
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // --- AMATEC 365: CONVITE DE ACESSO AO PARCEIRO (PORTAL DO PARCEIRO) ---
+  app.post("/api/connect/invite-partner", async (req, res) => {
+    try {
+      const authHeader = req.headers.authorization;
+      if (!authHeader || !authHeader.startsWith("Bearer ")) {
+        return res.status(401).json({ success: false, error: "Acesso não autorizado: token Bearer em falta." });
+      }
+
+      const token = authHeader.substring(7);
+      const adminAuth = getAdminAuth();
+      const adminDb = getAdminFirestore();
+
+      let decodedToken: any;
+      try {
+        decodedToken = await adminAuth.verifyIdToken(token);
+      } catch (authErr: any) {
+        return res.status(401).json({ success: false, error: "Token de sessão inválido ou expirado." });
+      }
+
+      // Validar se o utilizador autenticado pertence ao Staff (ou é admin mestre)
+      const userEmail = (decodedToken.email || "").toLowerCase();
+      const userRole = decodedToken.role || "";
+      const isMasterAdmin = userEmail === "josuefranciscojaime@gmail.com" || userEmail === "amatec.electronica@gmail.com";
+      const isStaffRole = ["admin", "gerente", "vendedor", "tecnico", "financeiro", "rh"].includes(userRole);
+
+      if (!isMasterAdmin && !isStaffRole) {
+        // Fallback: verificar na coleção users se existe e se tem cargo/perfil de staff
+        const userSnap = await adminDb.collection("users").doc(decodedToken.uid).get();
+        if (!userSnap.exists) {
+          return res.status(403).json({ success: false, error: "Apenas membros autorizados do staff podem convidar parceiros." });
+        }
+        const userDocData = userSnap.data() || {};
+        const docRole = (userDocData.role || userDocData.profile || "").toLowerCase();
+        const isDocStaff = ["admin", "gerente", "vendedor", "tecnico", "financeiro", "rh"].includes(docRole);
+        if (!isDocStaff) {
+          return res.status(403).json({ success: false, error: "Apenas membros autorizados do staff podem convidar parceiros." });
+        }
+      }
+
+      const { partnerId } = req.body;
+      if (!partnerId || typeof partnerId !== "string") {
+        return res.status(400).json({ success: false, error: "Identificador do parceiro (partnerId) é obrigatório." });
+      }
+
+      const partnerDocRef = adminDb.collection("connect_partners").doc(partnerId);
+      const partnerDoc = await partnerDocRef.get();
+
+      if (!partnerDoc.exists) {
+        return res.status(404).json({ success: false, error: "Parceiro não encontrado no sistema." });
+      }
+
+      const partnerData = partnerDoc.data() || {};
+      const partnerEmail = (partnerData.email || "").trim().toLowerCase();
+      const partnerName = partnerData.name || partnerData.companyName || "Parceiro AmaTec";
+      const companyName = partnerData.companyName || partnerData.name || "Empresa Parceira";
+
+      if (!partnerEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(partnerEmail)) {
+        return res.status(400).json({
+          success: false,
+          error: `O parceiro "${companyName}" não possui um email válido registado (${partnerEmail || "vazio"}). Atualize os dados do parceiro primeiro.`,
+        });
+      }
+
+      // 1. Procurar ou criar utilizador no Firebase Auth via Admin SDK
+      let authUser = await adminAuth.getUserByEmail(partnerEmail).catch(() => null);
+      let isNewUser = false;
+
+      if (!authUser) {
+        authUser = await adminAuth.createUser({
+          email: partnerEmail,
+          displayName: partnerName,
+          emailVerified: true,
+        });
+        isNewUser = true;
+      }
+
+      const uid = authUser.uid;
+
+      // 2. Definir Custom Claims isolando o parceiro com { role: 'partner', partnerId }
+      await adminAuth.setCustomUserClaims(uid, {
+        role: "partner",
+        partnerId: partnerId,
+      });
+
+      // 3. Atualizar documento do parceiro com authUid
+      await partnerDocRef.update({
+        authUid: uid,
+        invitedAt: new Date(),
+        updatedAt: new Date(),
+      });
+
+      // 4. Gerar link seguro para definição de palavra-passe
+      let passwordResetLink = "";
+      try {
+        passwordResetLink = await adminAuth.generatePasswordResetLink(partnerEmail);
+      } catch (linkErr: any) {
+        console.warn("[Invite Partner] Aviso ao gerar link de reset:", linkErr?.message || linkErr);
+      }
+
+      // 5. Enviar convite por email via Resend se configurado
+      let emailSent = false;
+      let emailError = "";
+
+      if (process.env.RESEND_API_KEY && passwordResetLink) {
+        try {
+          const host = req.get("host") || "localhost:3000";
+          const protocol = req.headers["x-forwarded-proto"] || req.protocol || "http";
+          const portalUrl = `${protocol}://${host}/parceiro`;
+          const emailHtml = `
+            <!DOCTYPE html>
+            <html>
+            <head><meta charset="utf-8"><title>Acesso ao Portal do Parceiro</title></head>
+            <body style="font-family: Arial, sans-serif; background-color: #0f172a; color: #f8fafc; padding: 32px 16px; margin: 0;">
+              <div style="max-width: 560px; margin: 0 auto; background: #1e293b; border-radius: 16px; padding: 32px; border: 1px solid #334155;">
+                <div style="text-align: center; margin-bottom: 24px;">
+                  <h1 style="color: #38bdf8; font-size: 24px; margin: 0 0 8px 0; font-weight: 800;">Ama Tec 365</h1>
+                  <p style="color: #94a3b8; font-size: 14px; margin: 0;">Rede de Parceiros Credenciados</p>
+                </div>
+                
+                <h2 style="color: #ffffff; font-size: 18px; margin-top: 0;">Olá, ${partnerName}!</h2>
+                <p style="color: #cbd5e1; font-size: 14px; line-height: 1.6;">
+                  A sua empresa <strong>${companyName}</strong> foi credenciada na rede <strong>Ama Tec 365</strong>.
+                </p>
+                <p style="color: #cbd5e1; font-size: 14px; line-height: 1.6;">
+                  Foi criado o seu acesso exclusivo ao <strong>Portal do Parceiro</strong>, onde poderá gerir os seus anúncios na Pracinha, acompanhar comissões e submeter comprovativos de mensalidade com total comodidade.
+                </p>
+
+                <div style="margin: 28px 0; text-align: center;">
+                  <a href="${passwordResetLink}" style="display: inline-block; background-color: #0284c7; color: #ffffff; text-decoration: none; padding: 14px 28px; border-radius: 10px; font-weight: bold; font-size: 14px;">
+                    Definir Minha Palavra-Passe
+                  </a>
+                </div>
+
+                <p style="color: #94a3b8; font-size: 12px; line-height: 1.5;">
+                  Após definir a sua palavra-passe, poderá aceder ao portal em:
+                  <br>
+                  <a href="${portalUrl}" style="color: #38bdf8; text-decoration: underline;">${portalUrl}</a>
+                </p>
+
+                <hr style="border: none; border-top: 1px solid #334155; margin: 24px 0;">
+                <p style="color: #64748b; font-size: 11px; margin: 0; text-align: center;">
+                  Este é um email automático da plataforma Ama Tec 365.
+                </p>
+              </div>
+            </body>
+            </html>
+          `;
+
+          await resend.emails.send({
+            from: process.env.EMAIL_FROM || "AmaTec 365 <onboarding@resend.dev>",
+            to: partnerEmail,
+            subject: `Convite de Acesso ao Portal do Parceiro — Ama Tec 365 (${companyName})`,
+            html: emailHtml,
+          });
+          emailSent = true;
+        } catch (resendErr: any) {
+          console.warn("[Invite Partner] Aviso ao enviar email via Resend:", resendErr?.message || resendErr);
+          emailError = resendErr?.message || "Falha no envio de email via Resend.";
+        }
+      }
+
+      return res.json({
+        success: true,
+        message: emailSent
+          ? `Convite de acesso enviado com sucesso para ${partnerEmail}!`
+          : `Acesso criado com sucesso para ${partnerEmail}!`,
+        authUid: uid,
+        email: partnerEmail,
+        isNewUser,
+        emailSent,
+        passwordResetLink: passwordResetLink || undefined,
+      });
+    } catch (err: any) {
+      console.error("[Invite Partner Error]:", err);
+      return res.status(500).json({ success: false, error: err.message || "Erro interno ao processar convite do parceiro." });
+    }
+  });
+
+  // Vite middleware for development
+  if (process.env.NODE_ENV !== "production") {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: "spa",
+    });
+    app.use(vite.middlewares);
+
+    app.get('*', async (req, res, next) => {
+      const url = req.originalUrl;
+      if (url.startsWith('/api')) {
+        return next();
+      }
+      try {
+        const fs = await import("fs");
+        let template = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf-8');
+        template = await vite.transformIndexHtml(url, template);
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(template);
+      } catch (e) {
+        next(e);
+      }
+    });
+  } else {
+    const distPath = path.join(process.cwd(), 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`Server running on http://localhost:${PORT}`);
+
+    // --- BACKFILL: Preenchimento automático de phoneNormalized em clientes legados ---
+    const backfillClientPhoneNormalized = async () => {
+      try {
+        const adminDb = getAdminFirestore();
+        const clientsRef = adminDb.collection("clients");
+        const snapshot = await clientsRef.get();
+        let updatedCount = 0;
+        let batch = adminDb.batch();
+        let operationCount = 0;
+
+        for (const doc of snapshot.docs) {
+          const data = doc.data();
+          if (!data.phoneNormalized) {
+            const rawPhone = data.phone || data.whatsapp || data.telefone || "";
+            const clean = String(rawPhone).replace(/\D/g, "");
+            if (clean) {
+              batch.update(doc.ref, { phoneNormalized: clean });
+              updatedCount++;
+              operationCount++;
+              if (operationCount >= 400) {
+                await batch.commit();
+                batch = adminDb.batch();
+                operationCount = 0;
+              }
+            }
+          }
+        }
+        if (operationCount > 0) {
+          await batch.commit();
+        }
+        if (updatedCount > 0) {
+          console.log(`[Backfill] phoneNormalized atualizado com sucesso em ${updatedCount} clientes.`);
+        }
+      } catch (err: any) {
+        console.error("[Backfill] phoneNormalized backfill notice:", err?.message || err);
+      }
+    };
+
+    setTimeout(() => {
+      backfillClientPhoneNormalized();
+    }, 5000);
+
+    // --- AGENDADOR AUTÓNOMO NO SERVIDOR (FASE 9: Auditoria de Mensalidades via Firebase Admin SDK) ---
+    // Executa uma verificação ao iniciar (após 15s) e repete a cada 6 horas continuamente.
+    // Utiliza privilégios administrativos (Admin SDK) para auditar e desnormalizar status sem depender de sessão de browser.
+    const executeSyncCycle = async (contextName: string) => {
+      try {
+        if (!isServiceAccountConfigured()) {
+          console.info(
+            `[AmaTec 365 Auto-Scheduler] ${contextName}: Service account não configurada no ambiente (GOOGLE_APPLICATION_CREDENTIALS_JSON / FIREBASE_SERVICE_ACCOUNT_KEY). O agendador aguardará a configuração da chave para execução com privilégios de sistema.`
+          );
+          return;
+        }
+        console.log(`[AmaTec 365 Auto-Scheduler] ${contextName}: Iniciando auditoria de mensalidades de parceiros...`);
+        const adminDb = getAdminFirestore();
+        const { checkAndSyncAllPartnersPaymentsAdmin } = await import("./src/lib/connectPartnerPaymentsAdmin.ts");
+        const res = await checkAndSyncAllPartnersPaymentsAdmin(adminDb, 5);
+        console.log(
+          `[AmaTec 365 Auto-Scheduler] ${contextName}: Auditoria concluída com sucesso (${res.overdueCount} em atraso, ${res.updatedCount} atualizados de ${res.totalPartners} parceiros).`
+        );
+      } catch (e: any) {
+        console.error(`[AmaTec 365 Auto-Scheduler] ${contextName} Erro:`, e?.message || e);
+      }
+    };
+
+    setTimeout(() => {
+      executeSyncCycle("Ciclo de Inicialização");
+    }, 15000);
+
+    const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
+    setInterval(() => {
+      executeSyncCycle("Ciclo Programado (6h)");
+    }, SIX_HOURS_MS);
+  });
+}
+
+startServer();

@@ -11,6 +11,11 @@ const mockInvoicesDb: any[] = [];
 const mockQueueDb: any[] = [];
 const mockLogsDb: any[] = [];
 
+const mockFirestoreAddDoc = async (col: string, data: any) => {
+  const id = `mock_remote_inv_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+  return { id };
+};
+
 (db.invoices as any).put = async (data: any) => {
   const existingIdx = mockInvoicesDb.findIndex(x => x.id === data.id);
   if (existingIdx >= 0) {
@@ -94,7 +99,7 @@ async function runFase4Tests() {
       email: "info@amatec.ao"
     };
 
-    const result = await emitInvoiceClient(invoiceInput, [], companyInfo);
+    const result = await emitInvoiceClient(invoiceInput, [], companyInfo, mockFirestoreAddDoc);
     
     console.log(`[EMISSION] Status: ${result.success ? "🟢 SUCESSO" : "❌ FALHA"}`);
     console.log(`[EMISSION] Numero: ${result.invoice.invoiceNo}`);

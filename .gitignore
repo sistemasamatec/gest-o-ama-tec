@@ -6,3 +6,10 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Chaves criptográficas e credenciais de segurança AGT
+*.pem
+*.key
+*.pfx
+*-adminsdk-*.json
+tools/emulators/*.jar

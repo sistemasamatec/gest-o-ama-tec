@@ -1,4 +1,4 @@
-const CACHE_NAME = 'amatec-erp-v6';
+const CACHE_NAME = 'amatec-erp-v7';
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
@@ -11,6 +11,7 @@ const PRECACHE_ASSETS = [
   '/apple-touch-icon.png',
   '/logo.svg',
   '/logo.png',
+  '/amatec-logo.png',
   '/icon-72.png',
   '/icon-96.png',
   '/icon-128.png',

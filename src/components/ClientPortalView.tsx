@@ -637,126 +637,45 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
         }
       }
 
-      // 4. Fallback Scan: scan recent serviceOrders, serviceSchedules, and bookings
-      const normalizedTarget = queryTerm.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
-
-      if (!foundOrder && !foundSchedule && normalizedTarget) {
-        // Fallback Orders scan
+      // 4. Fallback Seguro: Para clientes, consulta pontual server-side sem varredura aberta de documentos
+      if (!foundOrder && !foundSchedule && queryTerm.trim()) {
         try {
-          let recentSnap;
-          try {
-            const recentQ = query(collection(db, "serviceOrders"), orderBy("createdAt", "desc"), limit(100));
-            recentSnap = await getDocs(recentQ);
-          } catch {
-            const recentQ = query(collection(db, "serviceOrders"), limit(100));
-            recentSnap = await getDocs(recentQ);
-          }
-
-          for (const docSnap of recentSnap.docs) {
-            const data = docSnap.data();
-            const osNo = (data.osNumber || "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
-            const docIdNo = (docSnap.id || "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
-            const accessNo = (data.accessCode || "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
-            const tokenNo = (data.secureToken || "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
-            const phoneNo = (data.clientPhone || data.phone || data.whatsapp || "").replace(/[^a-zA-Z0-9]/g, "");
-
-            if (
-              (osNo && (osNo === normalizedTarget || osNo.includes(normalizedTarget) || normalizedTarget.includes(osNo))) ||
-              (docIdNo && docIdNo === normalizedTarget) ||
-              (accessNo && accessNo === normalizedTarget) ||
-              (tokenNo && tokenNo === normalizedTarget) ||
-              (phoneNo && normalizedTarget.length >= 6 && phoneNo.includes(normalizedTarget)) ||
-              (normalizedTarget.length >= 3 && osNo.endsWith(normalizedTarget))
-            ) {
-              foundOrder = { id: docSnap.id, ...data } as ServiceOrder;
-              break;
+          const resp = await fetch("/api/portal/lookup-schedule", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ term: queryTerm.trim() }),
+          });
+          const lookupResult = await resp.json();
+          if (resp.ok && lookupResult.success && lookupResult.record) {
+            if (lookupResult.type === "order") {
+              foundOrder = lookupResult.record as ServiceOrder;
+            } else {
+              foundSchedule = lookupResult.record as ServiceSchedule;
             }
           }
         } catch (e) {
-          console.warn("Fallback order scan failed:", e);
+          console.warn("Secure server lookup fallback failed:", e);
         }
       }
 
-      if (!foundOrder && !foundSchedule && normalizedTarget) {
-        // Fallback Schedules scan
-        try {
-          let recentSnap;
+      // 5. Fallback para STAFF apenas: scan restrito caso seja sessão interna de operador
+      if (hasStaffRole && !foundOrder && !foundSchedule && queryTerm.trim()) {
+        const normalizedTarget = queryTerm.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+        if (normalizedTarget) {
           try {
-            const recentQ = query(collection(db, "serviceSchedules"), orderBy("createdAt", "desc"), limit(100));
-            recentSnap = await getDocs(recentQ);
-          } catch {
-            const recentQ = query(collection(db, "serviceSchedules"), limit(100));
-            recentSnap = await getDocs(recentQ);
-          }
-
-          for (const docSnap of recentSnap.docs) {
-            const data = docSnap.data();
-            const osNo = (data.osNumber || "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
-            const docIdNo = (docSnap.id || "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
-            const accessNo = (data.accessCode || "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
-            const tokenNo = (data.secureToken || "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
-            const phoneNo = (data.clientPhone || data.phone || data.whatsapp || "").replace(/[^a-zA-Z0-9]/g, "");
-
-            if (
-              (osNo && (osNo === normalizedTarget || osNo.includes(normalizedTarget) || normalizedTarget.includes(osNo))) ||
-              (docIdNo && docIdNo === normalizedTarget) ||
-              (accessNo && accessNo === normalizedTarget) ||
-              (tokenNo && tokenNo === normalizedTarget) ||
-              (phoneNo && normalizedTarget.length >= 6 && phoneNo.includes(normalizedTarget)) ||
-              (normalizedTarget.length >= 3 && osNo.endsWith(normalizedTarget))
-            ) {
-              foundSchedule = { id: docSnap.id, ...data } as ServiceSchedule;
-              break;
+            const recentQ = query(collection(db, "serviceOrders"), limit(50));
+            const recentSnap = await getDocs(recentQ);
+            for (const docSnap of recentSnap.docs) {
+              const data = docSnap.data();
+              const osNo = (data.osNumber || "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+              if (osNo && osNo === normalizedTarget) {
+                foundOrder = { id: docSnap.id, ...data } as ServiceOrder;
+                break;
+              }
             }
+          } catch (e) {
+            console.warn("Staff fallback scan failed:", e);
           }
-        } catch (e) {
-          console.warn("Fallback schedule scan failed:", e);
-        }
-      }
-
-      if (!foundOrder && !foundSchedule && normalizedTarget) {
-        // Fallback Bookings scan
-        try {
-          let recentSnap;
-          try {
-            const recentQ = query(collection(db, "bookings"), orderBy("createdAt", "desc"), limit(50));
-            recentSnap = await getDocs(recentQ);
-          } catch {
-            const recentQ = query(collection(db, "bookings"), limit(50));
-            recentSnap = await getDocs(recentQ);
-          }
-
-          for (const docSnap of recentSnap.docs) {
-            const data = docSnap.data();
-            const bkNo = (data.bookingNumber || data.osNumber || "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
-            const docIdNo = (docSnap.id || "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
-            const phoneNo = (data.clientPhone || data.phone || data.whatsapp || "").replace(/[^a-zA-Z0-9]/g, "");
-
-            if (
-              (bkNo && (bkNo === normalizedTarget || bkNo.includes(normalizedTarget) || normalizedTarget.includes(bkNo))) ||
-              (docIdNo && docIdNo === normalizedTarget) ||
-              (phoneNo && normalizedTarget.length >= 6 && phoneNo.includes(normalizedTarget)) ||
-              (normalizedTarget.length >= 3 && bkNo.endsWith(normalizedTarget))
-            ) {
-              foundSchedule = {
-                id: docSnap.id,
-                osNumber: data.osNumber || data.bookingNumber || `BK-${docSnap.id.substring(0, 6).toUpperCase()}`,
-                clientId: data.clientId || "",
-                clientName: data.clientName || data.name || "Cliente",
-                clientPhone: data.clientPhone || data.phone || data.whatsapp || "",
-                device: data.device || data.equipment || data.serviceType || "Equipamento",
-                defect: data.defect || data.description || data.notes || "Agendamento Online",
-                observations: data.observations || "",
-                scheduledDate: data.scheduledDate || data.date || new Date().toISOString(),
-                status: data.status || "pending",
-                accessCode: data.accessCode || "",
-                ...data
-              } as ServiceSchedule;
-              break;
-            }
-          }
-        } catch (e) {
-          console.warn("Fallback booking scan failed:", e);
         }
       }
 
@@ -833,49 +752,43 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
     if (!scheduleData) return;
     try {
       setLoading(true);
-      const updateData: any = {
-         status: "confirmado",
-         defect: confirmDefect,
-         observations: confirmObs,
-         updatedAt: serverTimestamp()
-      };
-      if (last4Phone) {
-        updateData.phoneLast4 = last4Phone;
+      setError("");
+
+      const token = auth.currentUser ? await auth.currentUser.getIdToken().catch(() => null) : null;
+      const resp = await fetch("/api/portal/confirm-schedule", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          scheduleId: scheduleData.id,
+          defect: confirmDefect,
+          observations: confirmObs,
+          clientPhone: confirmPhone,
+          clientEmail: confirmEmail,
+          address: confirmAddress,
+          pinDigits: last4Phone
+        })
+      });
+
+      const resData = await resp.json();
+      if (!resp.ok) {
+        throw new Error(resData.error || "Erro ao confirmar agendamento.");
       }
-      await updateDoc(doc(db, "serviceSchedules", scheduleData.id), updateData);
+
       // Acknowledge locally
       setScheduleData(prev => prev ? { ...prev, status: "confirmado", defect: confirmDefect, observations: confirmObs } : null);
       
-      // Update Client if contact changed
-      if (clientData) {
-         await updateDoc(doc(db, "clients", clientData.id), {
-            name: confirmName,
-            phone: confirmPhone,
-            email: confirmEmail,
-            address: confirmAddress,
-            updatedAt: serverTimestamp()
-         });
-      }
-      
-      // Log event
-      await addDoc(collection(db, "audit_logs"), {
-        userId: "system",
-        userName: "Portal Cliente",
-        action: "update",
-        module: "os",
-        details: `Cliente confirmou agendamento no portal (OS ${scheduleData.osNumber || scheduleData.id})`,
-        timestamp: new Date().toISOString()
-      });
-      
-      alert("Agendamento confirmado com sucesso!");
       setPhoneConfirmationAction(null);
       setPhoneDigits("");
+      setPhoneDigitsError("");
     } catch(e: any) {
       console.error(e);
-      if (e?.code === 'permission-denied' || e?.message?.toLowerCase().includes('permission')) {
-        setPhoneDigitsError("Os dígitos não coincidem com o número registado. Por favor confirme e tente novamente.");
+      if (e?.code === 'permission-denied' || e?.message?.toLowerCase().includes('permission') || e?.message?.toLowerCase().includes('autorização') || e?.message?.toLowerCase().includes('acesso negado')) {
+        setPhoneDigitsError("Os dígitos ou permissões não coincidem com o registo. Por favor confirme e tente novamente.");
       } else {
-        alert("Erro ao confirmar agendamento.");
+        setError(e.message || "Erro ao confirmar agendamento.");
       }
     } finally {
       setLoading(false);

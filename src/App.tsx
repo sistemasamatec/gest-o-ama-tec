@@ -607,110 +607,110 @@ function App() {
 
   const leads = useMemo(
     () =>
-      allLeads.filter((d) =>
+      (Array.isArray(allLeads) ? allLeads : []).filter((d) =>
         isDocInActiveBranch(d, activeBranchId, mainBranchId),
       ),
     [allLeads, activeBranchId, mainBranchId],
   );
   const clients = useMemo(
     () =>
-      allClients.filter((d) =>
+      (Array.isArray(allClients) ? allClients : []).filter((d) =>
         isDocInActiveBranch(d, activeBranchId, mainBranchId),
       ),
     [allClients, activeBranchId, mainBranchId],
   );
   const stock = useMemo(
     () =>
-      allStock.filter((d) =>
+      (Array.isArray(allStock) ? allStock : []).filter((d) =>
         isDocInActiveBranch(d, activeBranchId, mainBranchId),
       ),
     [allStock, activeBranchId, mainBranchId],
   );
   
   const stockMovements = useMemo(
-    () => allStockMovements.filter((d) => isDocInActiveBranch(d, activeBranchId, mainBranchId)),
+    () => (Array.isArray(allStockMovements) ? allStockMovements : []).filter((d) => isDocInActiveBranch(d, activeBranchId, mainBranchId)),
     [allStockMovements, activeBranchId, mainBranchId]
   );
   const orders = useMemo(
     () =>
-      allOrders.filter((d) =>
+      (Array.isArray(allOrders) ? allOrders : []).filter((d) =>
         isDocInActiveBranch(d, activeBranchId, mainBranchId),
       ),
     [allOrders, activeBranchId, mainBranchId],
   );
   const transactions = useMemo(
     () =>
-      allTransactions.filter((d) =>
+      (Array.isArray(allTransactions) ? allTransactions : []).filter((d) =>
         isDocInActiveBranch(d, activeBranchId, mainBranchId),
       ),
     [allTransactions, activeBranchId, mainBranchId],
   );
   const equipment = useMemo(
     () =>
-      allEquipment.filter((d) =>
+      (Array.isArray(allEquipment) ? allEquipment : []).filter((d) =>
         isDocInActiveBranch(d, activeBranchId, mainBranchId),
       ),
     [allEquipment, activeBranchId, mainBranchId],
   );
   const invoices = useMemo(
     () =>
-      allInvoices.filter((d) =>
+      (Array.isArray(allInvoices) ? allInvoices : []).filter((d) =>
         isDocInActiveBranch(d, activeBranchId, mainBranchId),
       ),
     [allInvoices, activeBranchId, mainBranchId],
   );
   const reports = useMemo(
     () =>
-      allReports.filter((d) =>
+      (Array.isArray(allReports) ? allReports : []).filter((d) =>
         isDocInActiveBranch(d, activeBranchId, mainBranchId),
       ),
     [allReports, activeBranchId, mainBranchId],
   );
   const employees = useMemo(
     () =>
-      allEmployees.filter((d) =>
+      (Array.isArray(allEmployees) ? allEmployees : []).filter((d) =>
         isDocInActiveBranch(d, activeBranchId, mainBranchId),
       ),
     [allEmployees, activeBranchId, mainBranchId],
   );
   const payrolls = useMemo(
     () =>
-      allPayrolls.filter((d) =>
+      (Array.isArray(allPayrolls) ? allPayrolls : []).filter((d) =>
         isDocInActiveBranch(d, activeBranchId, mainBranchId),
       ),
     [allPayrolls, activeBranchId, mainBranchId],
   );
   const attendance = useMemo(
     () =>
-      allAttendance.filter((d) =>
+      (Array.isArray(allAttendance) ? allAttendance : []).filter((d) =>
         isDocInActiveBranch(d, activeBranchId, mainBranchId),
       ),
     [allAttendance, activeBranchId, mainBranchId],
   );
   const onlinePurchases = useMemo(
     () =>
-      allOnlinePurchases.filter((d) =>
+      (Array.isArray(allOnlinePurchases) ? allOnlinePurchases : []).filter((d) =>
         isDocInActiveBranch(d, activeBranchId, mainBranchId),
       ),
     [allOnlinePurchases, activeBranchId, mainBranchId],
   );
   const suppliers = useMemo(
     () =>
-      allSuppliers.filter((d) =>
+      (Array.isArray(allSuppliers) ? allSuppliers : []).filter((d) =>
         isDocInActiveBranch(d, activeBranchId, mainBranchId),
       ),
     [allSuppliers, activeBranchId, mainBranchId],
   );
   const purchaseOrders = useMemo(
     () =>
-      allPurchaseOrders.filter((d) =>
+      (Array.isArray(allPurchaseOrders) ? allPurchaseOrders : []).filter((d) =>
         isDocInActiveBranch(d, activeBranchId, mainBranchId),
       ),
     [allPurchaseOrders, activeBranchId, mainBranchId],
   );
   const serviceSchedules = useMemo(
     () =>
-      allServiceSchedules.filter((d) =>
+      (Array.isArray(allServiceSchedules) ? allServiceSchedules : []).filter((d) =>
         isDocInActiveBranch(d, activeBranchId, mainBranchId),
       ),
     [allServiceSchedules, activeBranchId, mainBranchId],
@@ -718,7 +718,7 @@ function App() {
 
   const officialDocuments = useMemo(
     () =>
-      allOfficialDocuments.filter((d) =>
+      (Array.isArray(allOfficialDocuments) ? allOfficialDocuments : []).filter((d) =>
         isDocInActiveBranch(d, activeBranchId, mainBranchId),
       ),
     [allOfficialDocuments, activeBranchId, mainBranchId],
@@ -726,7 +726,7 @@ function App() {
 
   const filteredBookings = useMemo(
     () =>
-      bookings.filter((d) =>
+      (Array.isArray(bookings) ? bookings : []).filter((d) =>
         isDocInActiveBranch(d, activeBranchId, mainBranchId),
       ),
     [bookings, activeBranchId, mainBranchId],
@@ -765,6 +765,7 @@ function App() {
     companyInfo: contextCompanyInfo,
     authLoading,
     authError,
+    clearAuthError,
   } = useAuth();
 
   const { can, role } = usePermission();
@@ -1212,19 +1213,23 @@ function App() {
               limit(100),
             ),
             (snapshot) => {
-              setTransactions(
-                snapshot.docs.map((doc) => {
-                  const data = doc.data();
-                  return {
-                    id: doc.id,
-                    ...data,
-                    date:
-                      data.date instanceof Timestamp
-                        ? data.date.toDate().toISOString().split("T")[0]
-                        : data.date,
-                  } as Transaction;
-                }),
-              );
+              const freshRecent = snapshot.docs.map((doc) => {
+                const data = doc.data();
+                return {
+                  id: doc.id,
+                  ...data,
+                  date:
+                    data.date instanceof Timestamp
+                      ? data.date.toDate().toISOString().split("T")[0]
+                      : data.date,
+                } as Transaction;
+              });
+              // Camada 1: Mantém a janela recente de 100 em tempo real, preservando transações históricas carregadas sob demanda
+              const currentTxs = useAppStore.getState().transactions || [];
+              const freshIds = new Set(freshRecent.map((t) => t.id));
+              const historicalExtra = currentTxs.filter((t) => !freshIds.has(t.id));
+              const combined = [...freshRecent, ...historicalExtra];
+              setTransactions(combined.sort((a, b) => (b.date || "").localeCompare(a.date || "")));
             },
             (error) => handleAsyncError(error, OperationType.LIST, "transactions"),
           )
@@ -2233,6 +2238,16 @@ function App() {
     }
   };
 
+  const handleMergeTransactions = (newTxs: Transaction[]) => {
+    if (!newTxs || newTxs.length === 0) return;
+    const currentTxs = useAppStore.getState().transactions || [];
+    const map = new Map<string, Transaction>();
+    currentTxs.forEach((t) => map.set(t.id, t));
+    newTxs.forEach((t) => map.set(t.id, t));
+    const merged = Array.from(map.values()).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+    setTransactions(merged);
+  };
+
   const handleSave = async (data: any, shouldGoBack = true) => {
     const currentTab = (viewState as any).tab || activeTab;
     let collectionName = currentTab as string;
@@ -2538,6 +2553,23 @@ function App() {
         const docRef = await addDoc(collection(db, collectionName), docData);
 
         if (collectionName === "transactions") {
+          // Camada 3: Inclusão imediata otimista da transação recém-criada (mesmo com data retroativa)
+          const newTx: Transaction = {
+            id: docRef.id,
+            ...docData,
+            date:
+              docData.date instanceof Timestamp
+                ? docData.date.toDate().toISOString().split("T")[0]
+                : (docData.date || new Date().toISOString().split("T")[0]),
+          } as Transaction;
+
+          const currentTxs = useAppStore.getState().transactions || [];
+          const exists = currentTxs.some((t) => t.id === newTx.id);
+          if (!exists) {
+            const updated = [newTx, ...currentTxs].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+            setTransactions(updated);
+          }
+
           const targetAccountId = docData.accountId || getAccountIdForPaymentMethod(docData.paymentMethod);
           if (targetAccountId && docData.status !== "pending") {
             const isExpense = docData.type === "expense" || docData.type === "despesa";
@@ -3246,30 +3278,59 @@ function App() {
         if (cleanUpdateData.invoiceIdSource === "" || cleanUpdateData.invoiceIdSource === null) allowedTxUpdates.invoiceIdSource = deleteField();
         
         await updateDoc(doc(db, collectionName, id), allowedTxUpdates);
-      } else if (
-        collectionName === "invoices" &&
-        oldData &&
-        (data.status === "pago" || data.status === "pendente" || data.paymentStatus !== undefined)
-      ) {
+      } else if (collectionName === "invoices") {
+        // Bloquear envio de campos não autorizados na edição de faturas (protege a whitelist das regras do Firestore e a imutabilidade fiscal - Decreto 312/18)
         const allowedInvoiceUpdates: Record<string, any> = {
           updatedAt: serverTimestamp(),
         };
-        if (data.status !== undefined) allowedInvoiceUpdates.status = data.status;
-        if (data.paymentStatus !== undefined) allowedInvoiceUpdates.paymentStatus = data.paymentStatus;
-        if (data.paidAmount !== undefined) {
-          allowedInvoiceUpdates.paidAmount = data.paidAmount;
-        } else if (data.status === "pago") {
-          allowedInvoiceUpdates.paidAmount = data.netTotal || data.totalAmount || oldData.netTotal || oldData.totalAmount || 0;
-        } else if (data.status === "pendente") {
-          allowedInvoiceUpdates.paidAmount = 0;
-        }
 
-        if (data.settledAt !== undefined) {
-          allowedInvoiceUpdates.settledAt = data.settledAt;
-        } else if (data.status === "pago") {
-          allowedInvoiceUpdates.settledAt = serverTimestamp();
+        const allowedKeys = [
+          'status', 'paymentStatus', 'paidAmount', 'settledAt',
+          'paymentMethod', 'notes', 'paidDate', 'syncStatus',
+          'hash', 'hashControl', 'signature', 'systemEntryDate',
+          'convertedInvoiceId', 'convertedInvoiceNumber', 'cancellationNoteId',
+          'cancellationNumber', 'locked', 'isLockedForAudit', 'convertedAt',
+          'convertedBy', 'agtSubmissionStatus', 'agtSubmittedAt', 'agtSubmissionError',
+          'cancellationReason', 'cancelledAt', 'cancelledBy', 'cancelledByUid'
+        ];
+
+        allowedKeys.forEach((k) => {
+          if (cleanUpdateData[k] !== undefined) {
+            allowedInvoiceUpdates[k] = cleanUpdateData[k];
+          }
+        });
+
+        // Autocomplete inteligente para status e liquidação
+        if (data.status === "pago") {
+          if (allowedInvoiceUpdates.paidAmount === undefined) {
+            allowedInvoiceUpdates.paidAmount = data.netTotal || data.totalAmount || oldData?.netTotal || oldData?.totalAmount || 0;
+          }
+          if (allowedInvoiceUpdates.settledAt === undefined) {
+            allowedInvoiceUpdates.settledAt = serverTimestamp();
+          }
+          if (allowedInvoiceUpdates.paymentStatus === undefined) {
+            allowedInvoiceUpdates.paymentStatus = "pago";
+          }
         } else if (data.status === "pendente") {
-          allowedInvoiceUpdates.settledAt = null;
+          if (allowedInvoiceUpdates.paidAmount === undefined) {
+            allowedInvoiceUpdates.paidAmount = 0;
+          }
+          if (allowedInvoiceUpdates.settledAt === undefined) {
+            allowedInvoiceUpdates.settledAt = null;
+          }
+          if (allowedInvoiceUpdates.paymentStatus === undefined) {
+            allowedInvoiceUpdates.paymentStatus = "pendente";
+          }
+        } else if (data.status === "cancelado" || data.status === "anulado") {
+          if (allowedInvoiceUpdates.cancelledAt === undefined) {
+            allowedInvoiceUpdates.cancelledAt = new Date().toISOString();
+          }
+          if (allowedInvoiceUpdates.cancelledBy === undefined) {
+            allowedInvoiceUpdates.cancelledBy = currentUserData?.name || user?.displayName || "Utilizador";
+          }
+          if (allowedInvoiceUpdates.cancelledByUid === undefined) {
+            allowedInvoiceUpdates.cancelledByUid = currentUserData?.uid || user?.uid || "";
+          }
         }
 
         await updateDoc(doc(db, collectionName, id), allowedInvoiceUpdates);
@@ -3473,6 +3534,76 @@ function App() {
     } catch (error: any) {
       console.error("Error updating booking status:", error);
       showToast("Erro ao atualizar estado: " + error.message, "error");
+    }
+  };
+
+  const handleEvolveBookingToSchedule = async (
+    booking: Booking,
+    targetClientId?: string,
+    scheduledDate?: string,
+    technicianId?: string
+  ) => {
+    try {
+      let resolvedClientId = targetClientId || booking.clientId;
+      if (!resolvedClientId) {
+        const cleanPhone = (booking.clientPhone || booking.clientWhatsapp || "").replace(/\D/g, "");
+        const matched = clients.find((c) => {
+          const cPhone = (c.phone || c.whatsapp || "").replace(/\D/g, "");
+          return (cleanPhone && cPhone && (cleanPhone.endsWith(cPhone.slice(-6)) || cPhone.endsWith(cleanPhone.slice(-6)))) ||
+                 (booking.clientEmail && c.email && c.email.toLowerCase() === booking.clientEmail.toLowerCase());
+        });
+        if (matched) {
+          resolvedClientId = matched.id;
+        } else {
+          const newClientRef = await addDoc(collection(db, "clients"), {
+            name: booking.clientName || "Cliente",
+            phone: booking.clientPhone || "",
+            whatsapp: booking.clientWhatsapp || booking.clientPhone || "",
+            email: booking.clientEmail || "",
+            clientType: "singular",
+            companyId: currentUserData?.companyId || "amatec",
+            branchId: currentBranchId || null,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          resolvedClientId = newClientRef.id;
+        }
+      }
+
+      const token = auth.currentUser ? await auth.currentUser.getIdToken() : "";
+      const res = await fetch("/api/bookings/evolve-to-schedule", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          bookingId: booking.id,
+          clientId: resolvedClientId,
+          scheduledDate: scheduledDate || booking.scheduledDate || new Date().toISOString(),
+          technicianId: technicianId || undefined,
+          serviceType: booking.serviceType,
+          observations: booking.description,
+          branchId: currentBranchId || booking.branchId || null,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Erro ao converter pedido em agendamento.");
+      }
+
+      showToast(
+        data.alreadyExisted
+          ? "O pedido já se encontrava associado ao agendamento!"
+          : "Pedido convertido em agendamento com sucesso!",
+        "success"
+      );
+      return data;
+    } catch (err: any) {
+      console.error("Erro na evolução de booking:", err);
+      showToast(err.message || "Erro ao evoluir pedido para agendamento.", "error");
+      throw err;
     }
   };
 
@@ -4120,6 +4251,24 @@ function App() {
   }
 
   if (authError) {
+    const isMissingState =
+      authError.toLowerCase().includes("missing initial state") ||
+      authError.toLowerCase().includes("sessionstorage") ||
+      authError.toLowerCase().includes("storage-partitioned");
+
+    if (isMissingState) {
+      // Auto-recuperação imediata para erros transitórios de redirecionamento em browsers particionados
+      setTimeout(() => {
+        try {
+          if (typeof window !== "undefined" && window.sessionStorage) {
+            window.sessionStorage.clear();
+          }
+        } catch (_) {}
+        clearAuthError();
+      }, 0);
+      return null;
+    }
+
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 p-4 text-center">
         <div className="text-red-500 mb-4">
@@ -4127,15 +4276,23 @@ function App() {
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
           </svg>
         </div>
-        <h2 className="text-xl font-bold text-slate-800 mb-2">Notice</h2>
+        <h2 className="text-xl font-bold text-slate-800 mb-2">Aviso de Acesso</h2>
         <p className="text-slate-600 max-w-md mb-6">{authError}</p>
         <div className="flex flex-col sm:flex-row gap-3">
+          <button 
+            onClick={() => {
+              clearAuthError();
+            }}
+            className="px-5 py-2.5 bg-brand-primary text-white rounded-lg font-medium hover:bg-brand-primary/90 transition-colors shadow-xs"
+          >
+            Continuar para o Acesso / Login
+          </button>
           <button 
             onClick={() => {
               localStorage.removeItem("quotaExceededMode");
               window.location.reload();
             }}
-            className="px-5 py-2.5 bg-brand-primary text-white rounded-lg font-medium hover:bg-brand-primary/90 transition-colors shadow-xs"
+            className="px-5 py-2.5 bg-slate-200 text-slate-700 hover:bg-slate-300 rounded-lg font-medium transition-colors"
           >
             Tentar Novamente
           </button>
@@ -4149,7 +4306,7 @@ function App() {
               }
               window.location.reload();
             }}
-            className="px-5 py-2.5 bg-slate-200 text-slate-700 hover:bg-slate-300 rounded-lg font-medium transition-colors"
+            className="px-5 py-2.5 bg-slate-100 text-slate-600 hover:bg-slate-200 rounded-lg font-medium transition-colors"
           >
             Sair da Conta
           </button>
@@ -4603,6 +4760,7 @@ function App() {
           <FinanceView
             cutoffSettings={cutoffSettings}
             transactions={transactions}
+            onMergeTransactions={handleMergeTransactions}
             invoices={invoices}
             stats={stats}
             clients={clients}
@@ -4963,6 +5121,7 @@ function App() {
             onUpdateStatus={handleUpdateBookingStatus}
             onDelete={handleDeleteBooking}
             onEdit={handleEditBooking}
+            onEvolveToSchedule={handleEvolveBookingToSchedule}
             onNavigateToSchedules={() => setActiveTab("schedules")}
           />
         );

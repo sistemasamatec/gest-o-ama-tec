@@ -24,5 +24,5 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "exclude": ["node_modules", "dist", "android", ".vite"]
+  "exclude": ["node_modules", "dist", "android", ".vite", ".backup_fase1"]
 }

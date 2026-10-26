@@ -6,14 +6,11 @@ import React, {
   ReactNode,
 } from "react";
 import { auth, db } from "../firebase";
-import { Capacitor } from "@capacitor/core";
-import { FirebaseAuthentication } from "@capacitor-firebase/authentication";
 import {
   onAuthStateChanged,
   User as FirebaseUser,
   signOut,
   signInWithPopup,
-    signInWithCredential,
   signInWithRedirect,
   getRedirectResult,
   GoogleAuthProvider,
@@ -41,34 +38,10 @@ export const googleSignIn = async (useRedirect = false): Promise<{ user: Firebas
       prompt: 'consent select_account',
       access_type: 'offline'
     });
-    if (
-      Capacitor.isNativePlatform() &&
-      Capacitor.isPluginAvailable("FirebaseAuthentication")
-    ) {
-      const native = await FirebaseAuthentication.signInWithGoogle({
-        scopes: ["https://www.googleapis.com/auth/calendar.events"],
-      });
-      const idToken = native.credential?.idToken;
-      const accessToken = native.credential?.accessToken || "";
-      if (!idToken) throw new Error("Sem idToken do Google");
-      const res = await signInWithCredential(
-        auth,
-        GoogleAuthProvider.credential(idToken, accessToken),
-      );
-      if (accessToken) {
-        cachedAccessToken = accessToken;
-        localStorage.setItem("google_access_token", accessToken);
-      }
-      return { user: res.user, accessToken: cachedAccessToken || "" };
-    }
+
     const inIframe = typeof window !== 'undefined' && window.self !== window.top;
     const isMobileString = typeof navigator !== 'undefined' ? navigator.userAgent : '';
     const isMobile = /iPhone|iPad|iPod|Android/i.test(isMobileString);
-
-    if (useRedirect && !inIframe) {
-      await signInWithRedirect(auth, provider);
-      return null;
-    }
 
     try {
       const result = await signInWithPopup(auth, provider);
@@ -98,22 +71,12 @@ export const googleSignIn = async (useRedirect = false): Promise<{ user: Firebas
         throw customErr;
       }
 
-      // Fallback to redirect if popup is explicitly blocked or fails internally (not on normal mobile)
-      if (
-        false && (
-          code === "auth/popup-blocked" ||
-          code === "auth/internal-error"
-        )
-      ) {
-        try {
-          console.log("Triggering fallback redirect sign-in...");
-          await signInWithRedirect(auth, provider);
-          return null;
-        } catch (redirectErr) {
-          console.warn("Redirect sign in failed or restricted in browser:", redirectErr);
-          throw redirectErr;
-        }
+      if (code === "auth/popup-blocked") {
+        const blockedErr = new Error("A janela de autenticação foi bloqueada pelo navegador. Permita pop-ups para este site ou utilize o acesso por E-mail.");
+        (blockedErr as any).code = "auth/popup-blocked";
+        throw blockedErr;
       }
+
       throw popupError;
     }
   } catch (error: any) {
@@ -147,6 +110,7 @@ interface AuthContextType {
   companyInfo: CompanyInfo | null;
   authLoading: boolean;
   authError: string | null;
+  clearAuthError: () => void;
 }
 
 const AuthContext = createContext<AuthContextType>({
@@ -155,6 +119,7 @@ const AuthContext = createContext<AuthContextType>({
   companyInfo: null,
   authLoading: true,
   authError: null,
+  clearAuthError: () => {},
 });
 
 export const useAuth = () => useContext(AuthContext);
@@ -167,6 +132,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [authError, setAuthError] = useState<string | null>(null);
   const [error, setError] = useState<any>(null);
 
+  const clearAuthError = () => {
+    setAuthError(null);
+  };
+
   if (error) throw error;
 
   useEffect(() => {
@@ -177,34 +146,74 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   }, []);
 
   useEffect(() => {
-    getRedirectResult(auth).then(result => {
-        if (result) {
-            const credential = GoogleAuthProvider.credentialFromResult(result);
-            if (credential?.accessToken) {
-                 cachedAccessToken = credential.accessToken;
-                 if (typeof window !== "undefined") {
-                      localStorage.setItem("google_access_token", credential.accessToken);
-                 }
-            }
-        }
-    }).catch(error => {
-        const msg = error?.message || "";
-        const code = error?.code || "";
+    // Limpar parâmetros residuais de redirect com falha na URL
+    if (typeof window !== "undefined") {
+      try {
         if (
-            code !== "auth/popup-closed-by-user" && 
-            code !== "auth/cancelled-popup-request" &&
-            code !== "auth/network-request-failed" &&
-            code !== "auth/missing-initial-state" &&
-            code !== "auth/web-storage-unsupported" &&
-            !msg.includes("Pending promise was never set") &&
-            !msg.includes("INTERNAL ASSERTION FAILED")
+          window.location.search.includes("apiKey=") ||
+          window.location.hash.includes("access_token=") ||
+          window.location.search.includes("authType=")
         ) {
-            setAuthError("Erro de acesso pelo redirecionamento: " + msg);
-            console.error("Redirect signin error", error);
-        } else {
-            console.warn("Ignored benign redirect error (due to browser storage restrictions or aborted popup):", code || msg);
+          const cleanUrl = window.location.pathname;
+          window.history.replaceState({}, document.title, cleanUrl);
         }
-    });
+      } catch (_) {}
+    }
+
+    getRedirectResult(auth)
+      .then((result) => {
+        if (result) {
+          const credential = GoogleAuthProvider.credentialFromResult(result);
+          if (credential?.accessToken) {
+            cachedAccessToken = credential.accessToken;
+            if (typeof window !== "undefined") {
+              localStorage.setItem("google_access_token", credential.accessToken);
+            }
+          }
+        }
+      })
+      .catch((error) => {
+        const msg = String(error?.message || "");
+        const code = String(error?.code || "");
+        const msgLower = msg.toLowerCase();
+
+        // Limpar chaves corrompidas do sessionStorage se o redirect tiver sido interrompido
+        try {
+          if (typeof window !== "undefined" && window.sessionStorage) {
+            Object.keys(window.sessionStorage).forEach((key) => {
+              if (
+                key.includes("firebase:authUser") ||
+                key.includes("firebase:redirect") ||
+                key.includes("firebase:appName")
+              ) {
+                window.sessionStorage.removeItem(key);
+              }
+            });
+          }
+        } catch (_) {}
+
+        // Erros de ambiente com armazenamento particionado (iFrames, Safari ITP, CHIPS) NUNCA bloqueiam a aplicação
+        const isBenignOrPartitioned =
+          code === "auth/missing-initial-state" ||
+          code === "auth/web-storage-unsupported" ||
+          code === "auth/popup-closed-by-user" ||
+          code === "auth/cancelled-popup-request" ||
+          code === "auth/network-request-failed" ||
+          msgLower.includes("missing initial state") ||
+          msgLower.includes("missing-initial-state") ||
+          msgLower.includes("storage-partitioned") ||
+          msgLower.includes("sessionstorage") ||
+          msgLower.includes("pending promise was never set") ||
+          msgLower.includes("internal assertion failed");
+
+        if (isBenignOrPartitioned) {
+          console.warn("Tratado benignamente aviso de redirect/armazenamento particionado:", code || msg);
+          return;
+        }
+
+        setAuthError("Erro de acesso pelo redirecionamento: " + msg);
+        console.error("Redirect signin error", error);
+      });
 
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
@@ -275,8 +284,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                     email: empresaData.email || "amatec.electronica@gmail.com",
                     bank: empresaData.bank || empresaData.bankName || "BAI",
                     bankName: empresaData.bankName || empresaData.bank || "BAI",
-                    accountNumber: empresaData.accountNumber || "24115122710001",
-                    iban: empresaData.iban || "0040 0000 41151227101 38",
+                    accountNumber: empresaData.accountNumber || "0040 0000 41151227101 38",
+                    iban: empresaData.iban || "AO0040000041151227101 38",
                     allowNegotiation: empresaData.allowNegotiation !== undefined ? empresaData.allowNegotiation : true,
                     taxRegime: empresaData.taxRegime || "exclusao",
                     taxProvisionPercentage: empresaData.taxProvisionPercentage || 0,
@@ -295,8 +304,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                     brandName: OFFICIAL_COMPANY_INFO.brandName,
                     nif: OFFICIAL_COMPANY_INFO.nif,
                     address: OFFICIAL_COMPANY_INFO.address,
-                    logo: "/amatec_logo.jpg",
-                    logoUrl: "/amatec_logo.jpg",
+                    logo: "/amatec-logo.png",
+                    logoUrl: "/amatec-logo.png",
                     phone: OFFICIAL_COMPANY_INFO.phone,
                     phoneSecondary: OFFICIAL_COMPANY_INFO.phoneSecondary,
                     email: OFFICIAL_COMPANY_INFO.email,
@@ -400,8 +409,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                 email: "amatec.electronica@gmail.com",
                 bank: "BAI",
                 bankName: "BAI",
-                accountNumber: "24115122710001",
-                iban: "0040 0000 41151227101 38",
+                accountNumber: "0040 0000 41151227101 38",
+                iban: "AO0040000041151227101 38",
                 allowNegotiation: true,
                 taxRegime: "exclusao",
                 taxProvisionPercentage: 0,
@@ -528,7 +537,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   return (
     <AuthContext.Provider
-      value={{ user, currentUserData, companyInfo, authLoading, authError }}
+      value={{ user, currentUserData, companyInfo, authLoading, authError, clearAuthError }}
     >
       {children}
     </AuthContext.Provider>

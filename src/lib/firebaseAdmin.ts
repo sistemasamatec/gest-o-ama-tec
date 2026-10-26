@@ -270,24 +270,23 @@ export function getFirebaseAdminApp(): admin.app.App {
     return adminApp;
   }
 
-  const rawJson = (
-    process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON ||
-    process.env.FIREBASE_SERVICE_ACCOUNT_KEY ||
-    ""
-  ).trim();
-  const envKey = process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON
-    ? "GOOGLE_APPLICATION_CREDENTIALS_JSON"
-    : "FIREBASE_SERVICE_ACCOUNT_KEY";
+  const candidates = [
+    { key: "FIREBASE_SERVICE_ACCOUNT_KEY", val: process.env.FIREBASE_SERVICE_ACCOUNT_KEY },
+    { key: "GOOGLE_APPLICATION_CREDENTIALS_JSON", val: process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON },
+    { key: "GOOGLE_APPLICATION_CREDENTIALS", val: process.env.GOOGLE_APPLICATION_CREDENTIALS },
+  ];
 
-  if (rawJson) {
+  for (const cand of candidates) {
+    const rawJson = (cand.val || "").trim();
+    if (!rawJson) continue;
+
     const parseResult = sanitizeAndParseServiceAccount(rawJson);
-
     if (parseResult.serviceAccount) {
       try {
         const sa = parseResult.serviceAccount;
         if (!parseResult.directParseOk) {
           console.info(
-            `[FirebaseAdmin] JSON da Service Account (${envKey}) recuperado com sucesso após sanitização:`,
+            `[FirebaseAdmin] JSON da Service Account (${cand.key}) recuperado com sucesso após sanitização:`,
             parseResult.fixesApplied.join(", ")
           );
         }
@@ -298,15 +297,10 @@ export function getFirebaseAdminApp(): admin.app.App {
         return adminApp;
       } catch (e: any) {
         console.warn(
-          `[FirebaseAdmin] Aviso ao inicializar com credenciais (${envKey}), tentando ADC:`,
+          `[FirebaseAdmin] Aviso ao inicializar com credenciais (${cand.key}), tentando próxima opção:`,
           e?.message || e
         );
       }
-    } else {
-      console.warn(
-        `[FirebaseAdmin] AVISO: Não foi possível processar a chave da Service Account (${envKey}, Posição ${parseResult.errorPosition ?? "?"}: ${parseResult.errorReason ?? "Erro de sintaxe"}). ` +
-        `O agendador autónomo permanecerá em pausa até que uma chave JSON válida seja gerada e colada nas definições.`
-      );
     }
   }
 

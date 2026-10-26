@@ -4,8 +4,17 @@ import crypto from "crypto";
 import { OfflineQueue } from "../lib/agt/offlineQueue";
 import { validateContingencySequence } from "../lib/agt/contingencyValidator";
 import { db } from "../lib/db";
-import { calculateAgtSignature } from "../lib/agtBackend";
+import { calculateAgtSignature } from "../../server/lib/agt/agtBackend";
 
+// Garantir chave de teste RSA para cálculo de assinaturas
+if (!process.env.AGT_SOFTWARE_SIGNING_KEY_PRIVATE) {
+  const { privateKey } = (crypto as any).generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: "spki", format: "pem" },
+    privateKeyEncoding: { type: "pkcs8", format: "pem" }
+  });
+  process.env.AGT_SOFTWARE_SIGNING_KEY_PRIVATE = privateKey;
+}
 // Mock Dexie state
 const mockInvoicesDb: any[] = [];
 const mockQueueDb: any[] = [];
@@ -191,7 +200,8 @@ async function runFase2ComplianceTests() {
       `2026-08-13T16:${String(10 + idx).padStart(2, "0")}:00`,
       inv.invoiceNo,
       inv.totalAmount || 50000,
-      prevHash
+      prevHash,
+      process.env.AGT_SOFTWARE_SIGNING_KEY_PRIVATE!
     );
     const invoiceWithChain = {
       ...inv,

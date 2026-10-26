@@ -20,6 +20,7 @@ interface BookingsViewProps {
   onDelete: (id: string) => void;
   onEdit: (booking: Booking) => void;
   onConvertToOS?: (booking: Booking) => void;
+  onEvolveToSchedule?: (booking: Booking) => void;
   onNavigateToSchedules?: () => void;
   loading?: boolean;
 }
@@ -109,6 +110,7 @@ export function BookingsView({
   onDelete,
   onEdit,
   onConvertToOS,
+  onEvolveToSchedule,
   onNavigateToSchedules,
   loading: propsLoading,
 }: BookingsViewProps) {
@@ -659,14 +661,38 @@ export function BookingsView({
 
                   {/* Status update action buttons */}
                   <div className="flex items-center gap-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
-                    {booking.status === "pendente" || booking.status === "pending" ? (
+                    {booking.convertedScheduleId ? (
+                      <div className="flex items-center justify-between gap-2 w-full">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 text-xs font-bold rounded-lg">
+                          <CheckCircle size={12} /> Convertido em Agendamento
+                        </span>
+                        {onNavigateToSchedules && (
+                          <button
+                            onClick={onNavigateToSchedules}
+                            className="text-xs font-bold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 hover:underline"
+                          >
+                            Ver na Agenda →
+                          </button>
+                        )}
+                      </div>
+                    ) : booking.status === "pendente" || booking.status === "pending" ? (
                       <>
-                        <button
-                          onClick={() => onUpdateStatus(booking.id, "confirmado")}
-                          className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 hover:bg-blue-100 rounded-lg text-xs font-bold transition-all"
-                        >
-                          <Check size={13} /> Confirmar
-                        </button>
+                        {onEvolveToSchedule ? (
+                          <button
+                            onClick={() => onEvolveToSchedule(booking)}
+                            className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 bg-gradient-to-r from-brand-600 to-indigo-600 text-white hover:opacity-95 rounded-lg text-xs font-bold shadow-sm transition-all"
+                            title="Converter pedido em Agendamento (Fase A)"
+                          >
+                            <Calendar size={13} /> Agendar na Agenda
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => onUpdateStatus(booking.id, "confirmado")}
+                            className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 hover:bg-blue-100 rounded-lg text-xs font-bold transition-all"
+                          >
+                            <Check size={13} /> Confirmar
+                          </button>
+                        )}
                         <button
                           onClick={() => onUpdateStatus(booking.id, "cancelado")}
                           className="px-2.5 py-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-lg text-xs font-bold transition-all"

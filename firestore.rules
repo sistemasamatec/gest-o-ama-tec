@@ -11,14 +11,14 @@ service cloud.firestore {
     
     function getUserRole() {
       return !isAuthenticated() ? null :
-             (request.auth.token != null && 'email' in request.auth.token && request.auth.token.email == 'josuefranciscojaime@gmail.com') ? 'admin' :
-             (request.auth.token != null && 'email' in request.auth.token && request.auth.token.email == 'amatec.electronica@gmail.com') ? 'gerente' :
+             (request.auth.token != null && 'email' in request.auth.token && request.auth.token.email == 'josuefranciscojaime@gmail.com' && ('email_verified' in request.auth.token && request.auth.token.email_verified == true)) ? 'admin' :
+             (request.auth.token != null && 'email' in request.auth.token && request.auth.token.email == 'amatec.electronica@gmail.com' && ('email_verified' in request.auth.token && request.auth.token.email_verified == true)) ? 'gerente' :
              (userExists() && ('role' in getUserData())) ? getUserData().role : null;
     }
 
     function isSuperAdmin() {
       return isAuthenticated() && (
-        (request.auth.token != null && 'email' in request.auth.token && request.auth.token.email == 'josuefranciscojaime@gmail.com') ||
+        (request.auth.token != null && 'email' in request.auth.token && request.auth.token.email == 'josuefranciscojaime@gmail.com' && ('email_verified' in request.auth.token && request.auth.token.email_verified == true)) ||
         (userExists() && getUserRole() == 'admin' && ('isSuperAdmin' in getUserData() && getUserData().isSuperAdmin == true))
       );
     }
@@ -33,7 +33,7 @@ service cloud.firestore {
     // ========================================================================
     function getUserCompanyId() {
       return !isAuthenticated() ? null :
-             (request.auth.token != null && 'email' in request.auth.token && (request.auth.token.email == 'josuefranciscojaime@gmail.com' || request.auth.token.email == 'amatec.electronica@gmail.com')) ? 'amatec' :
+             (request.auth.token != null && 'email' in request.auth.token && (request.auth.token.email == 'josuefranciscojaime@gmail.com' || request.auth.token.email == 'amatec.electronica@gmail.com') && ('email_verified' in request.auth.token && request.auth.token.email_verified == true)) ? 'amatec' :
              !userExists() ? null :
              (('companyId' in getUserData()) && getUserData().companyId != null && getUserData().companyId != '') ? getUserData().companyId : null;
     }
@@ -61,6 +61,18 @@ service cloud.firestore {
     function canReadTenant(data) { return isAuthenticated() && isTenantAllowed(data); }
     function canWriteTenant(data) { return isAuthenticated() && isTenantCreateAllowed(data); }
 
+    function isPortalClientOwner(data) {
+      return isAuthenticated() && 
+             request.auth.token != null && 
+             'isClientPortal' in request.auth.token && 
+             request.auth.token.isClientPortal == true &&
+             data != null && 
+             'clientId' in data && 
+             data.clientId != null &&
+             (data.clientId == request.auth.uid || 
+              ('clientId' in request.auth.token && data.clientId == request.auth.token.clientId));
+    }
+
     // ========================================================================
     // 3. CORE: SEGURANÇA, FISCAL, FINANCEIRO E AUDITORIA (BLINDADAS)
     // ========================================================================
@@ -68,7 +80,7 @@ service cloud.firestore {
     match /users/{userId=**} {
       allow read: if isAuthenticated();
       allow create: if isAuthenticated() && (
-        (request.auth.uid == userId && !('role' in request.resource.data) && !('isSuperAdmin' in request.resource.data) && !('companyId' in request.resource.data)) ||
+        (request.auth.uid == userId && !('role' in request.resource.data) && !('profile' in request.resource.data) && !('isSuperAdmin' in request.resource.data) && !('companyId' in request.resource.data)) ||
         isManagement()
       );
       allow update: if isAuthenticated() && (
@@ -193,7 +205,18 @@ service cloud.firestore {
     // ========================================================================
 
     match /serviceOrders/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
-    match /serviceSchedules/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /serviceSchedules/{id=**} {
+      allow read: if canReadTenant(resource.data) || isPortalClientOwner(resource.data);
+      allow create: if canWriteTenant(request.resource.data) && (isStaff() || isManagement());
+      allow update: if canReadTenant(resource.data) && (isStaff() || isManagement()) && 
+                    request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                      'status', 'scheduledDate', 'endDate', 'technicianId', 'team', 'vehicleId', 
+                      'color', 'priority', 'location', 'observations', 'defect', 'device', 
+                      'updatedAt', 'osNumber', 'secureToken', 'accessCode', 'originBookingId', 
+                      'technicianAssignmentStatus', 'clientName', 'clientPhone'
+                    ]);
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
     match /notifications/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
     match /clients/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
     match /serviceLogs/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
@@ -230,7 +253,41 @@ service cloud.firestore {
     match /leads/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
     match /equipment/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
     match /technicalReports/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
-    match /bookings/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /bookings/{id=**} {
+      allow read: if canReadTenant(resource.data) || isPortalClientOwner(resource.data);
+      allow update: if canReadTenant(resource.data) && (isStaff() || isManagement()) &&
+                    request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                      'status', 'updatedAt', 'notes', 'price', 
+                      'scheduledDate', 'preferredTime', 'assignedTo', 'description', 'serviceType'
+                    ]);
+      allow delete: if canReadTenant(resource.data) && isManagement();
+      allow create: if canWriteTenant(request.resource.data) || (
+        (!isAuthenticated() || (request.auth.token != null && 'isClientPortal' in request.auth.token && request.auth.token.isClientPortal == true)) &&
+        (!('companyId' in request.resource.data) || request.resource.data.companyId == 'amatec') &&
+        !('clientId' in request.resource.data) &&
+        !('convertedScheduleId' in request.resource.data) &&
+        !('price' in request.resource.data) &&
+        !('isTestData' in request.resource.data) &&
+        !('branchId' in request.resource.data) &&
+        (request.resource.data.status == 'pendente' || request.resource.data.status == 'pending') &&
+        request.resource.data.source in [
+          'web', 'portal', 'manual', 'whatsapp', 'woocommerce', 'facebook', 
+          'instagram', 'google', 'qr_code', 'reception', 'phone', 'direct'
+        ] &&
+        (!('description' in request.resource.data) || (request.resource.data.description is string && request.resource.data.description.size() <= 1000)) &&
+        (!('clientName' in request.resource.data) || (request.resource.data.clientName is string && request.resource.data.clientName.size() <= 120)) &&
+        (!('clientPhone' in request.resource.data) || (request.resource.data.clientPhone is string && request.resource.data.clientPhone.size() <= 30)) &&
+        (!('clientEmail' in request.resource.data) || (request.resource.data.clientEmail is string && request.resource.data.clientEmail.size() <= 120)) &&
+        (!('clientWhatsapp' in request.resource.data) || (request.resource.data.clientWhatsapp is string && request.resource.data.clientWhatsapp.size() <= 30)) &&
+        (!('devicePhotos' in request.resource.data) || (request.resource.data.devicePhotos is list && request.resource.data.devicePhotos.size() <= 5)) &&
+        request.resource.data.keys().hasOnly([
+          'clientName', 'clientPhone', 'clientEmail', 'clientWhatsapp', 'clientCompany', 'clientNif',
+          'serviceType', 'description', 'scheduledDate', 'date', 'status', 'source', 'channel',
+          'deviceType', 'deviceBrand', 'deviceModel', 'deviceSerial', 'deviceProblem', 'devicePhotos',
+          'locationType', 'address', 'gpsCoordinates', 'preferredTime', 'createdAt', 'companyId', 'relatedScheduleId'
+        ])
+      );
+    }
     match /onlinePurchases/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
     match /notification_configs/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
     match /serviceImages/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }

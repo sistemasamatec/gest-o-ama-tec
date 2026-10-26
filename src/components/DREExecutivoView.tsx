@@ -36,6 +36,10 @@ import { Card } from "../ui/Card";
 import { safeStringDate } from "../lib/utils";
 import { DenseTable } from "../ui/DenseTable";
 import { Badge } from "../ui/Badge";
+import { PageHeader } from "../ui/PageHeader";
+import { KpiCard } from "../ui/KpiCard";
+import { StatusBadge } from "../ui/StatusBadge";
+import { ChartCard } from "../ui/ChartCard";
 import * as XLSX from "xlsx";
 import { safeFmt } from "../lib/utils";
 
@@ -502,9 +506,10 @@ export function DREExecutivoView({
     {
       header: "Status",
       accessor: (row: Transaction) => (
-        <Badge variant={row.status === "approved" ? "success" : row.status === "rejected" ? "error" : "warning"}>
-          {row.status === "approved" ? "Confirmado" : row.status === "rejected" ? "Rejeitado" : "Pendente"}
-        </Badge>
+        <StatusBadge
+          status={row.status === "approved" ? "aprovado" : row.status === "rejected" ? "rejeitado" : "pendente"}
+          customLabel={row.status === "approved" ? "Confirmado" : row.status === "rejected" ? "Rejeitado" : "Pendente"}
+        />
       ),
       sortKey: "status",
     },
@@ -516,42 +521,36 @@ export function DREExecutivoView({
   return (
     <div className="space-y-6 max-w-[1600px] mx-auto print:p-0 print:space-y-4 print:bg-white">
       {/* HEADER SECTION */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-4 print:border-none">
-        <div>
-          <h2 className="text-xl font-black text-slate-900 dark:text-white tracking-tight uppercase flex items-center gap-2">
-            <FileText className="text-brand-500" size={20} />
-            DRE Executivo — {new Date(startDate).getFullYear()}
-          </h2>
-          <p className="text-xs text-slate-500 font-bold uppercase tracking-wider">
-            Demonstrativo de Resultados do Exercício, Custos Operacionais e Margens
-          </p>
-        </div>
-
-        {/* Action Buttons for Export */}
-        <div className="flex items-center gap-2 flex-wrap print:hidden">
-          <button
-            onClick={handleExportCSV}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all"
-            title="Exportar como CSV"
-          >
-            <Download size={14} /> CSV
-          </button>
-          <button
-            onClick={handleExportExcel}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shadow-md shadow-emerald-500/10"
-            title="Exportar como Excel de Múltiplas Abas"
-          >
-            <FileSpreadsheet size={14} /> EXCEL
-          </button>
-          <button
-            onClick={handlePrint}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 dark:bg-slate-700 hover:bg-slate-900 text-white rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shadow-md"
-            title="Imprimir Relatório"
-          >
-            <Printer size={14} /> IMPRIMIR PDF
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title={`DRE Executivo — ${new Date(startDate).getFullYear()}`}
+        subtitle="Demonstrativo de Resultados do Exercício, Custos Operacionais e Margens"
+        icon={<FileText className="text-brand-500" size={20} />}
+        actions={
+          <div className="flex items-center gap-2 flex-wrap print:hidden">
+            <button
+              onClick={handleExportCSV}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all"
+              title="Exportar como CSV"
+            >
+              <Download size={14} /> CSV
+            </button>
+            <button
+              onClick={handleExportExcel}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shadow-md shadow-emerald-500/10"
+              title="Exportar como Excel de Múltiplas Abas"
+            >
+              <FileSpreadsheet size={14} /> EXCEL
+            </button>
+            <button
+              onClick={handlePrint}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 dark:bg-slate-700 hover:bg-slate-900 text-white rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shadow-md"
+              title="Imprimir Relatório"
+            >
+              <Printer size={14} /> IMPRIMIR PDF
+            </button>
+          </div>
+        }
+      />
 
       {/* ADVANCED STICKY FILTER BAR (1.2) */}
       <div className="sticky top-0 z-40 bg-white/90 backdrop-blur dark:bg-slate-900/90 border border-slate-150 dark:border-slate-800 rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-all print:hidden">
@@ -619,63 +618,55 @@ export function DREExecutivoView({
 
       {/* KPI ROW (YoY Comparisons) (1.4) */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="relative overflow-hidden" title="Receita Bruta" subtitle="Faturamento total acumulado">
-          <div className="flex flex-col mt-2">
-            <div className="flex items-center justify-between">
-              <span className="text-2xl font-black text-slate-900 dark:text-white">
-                Kz {safeFmt(dre.grossRevenue)}
-              </span>
-              <span className="p-1.5 bg-emerald-500/10 text-[#34C759] rounded-lg">
-                <ArrowUpRight size={18} />
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5 mt-1">
-              <span className={`text-[10px] font-black ${yoy.deltaRevenue >= 0 ? "text-[#34C759]" : "text-[#FF3B30]"}`}>
-                {yoy.deltaRevenue >= 0 ? "+" : ""}
-                {yoy.deltaRevenue.toFixed(1)}%
-              </span>
-              <span className="text-[10px] font-bold text-slate-400 uppercase">vs ano anterior</span>
-            </div>
-          </div>
-        </Card>
+        <KpiCard
+          id="kpi-dre-receita-bruta"
+          title="Receita Bruta"
+          subtitle="Faturamento total acumulado"
+          value={`Kz ${safeFmt(dre.grossRevenue)}`}
+          icon={<ArrowUpRight size={18} className="text-emerald-500" />}
+          variation={{
+            value: yoy.deltaRevenue,
+            periodLabel: "vs ano anterior",
+            precision: 1,
+          }}
+        />
 
-        <Card className="relative overflow-hidden" title="Total Despesas" subtitle="CMV, salários e impostos">
-          <div className="flex flex-col mt-2">
-            <div className="flex items-center justify-between">
-              <span className="text-2xl font-black text-slate-900 dark:text-white">
-                Kz {safeFmt(dre.totalExpenses)}
-              </span>
-              <span className="p-1.5 bg-red-500/10 text-[#FF3B30] rounded-lg">
-                <ArrowDownRight size={18} />
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5 mt-1">
-              <span className={`text-[10px] font-black ${yoy.deltaExpenses <= 0 ? "text-[#34C759]" : "text-[#FF3B30]"}`}>
-                {yoy.deltaExpenses >= 0 ? "+" : ""}
-                {yoy.deltaExpenses.toFixed(1)}%
-              </span>
-              <span className="text-[10px] font-bold text-slate-400 uppercase">vs ano anterior</span>
-            </div>
-          </div>
-        </Card>
+        <KpiCard
+          id="kpi-dre-total-despesas"
+          title="Total Despesas"
+          subtitle="CMV, salários e impostos"
+          value={`Kz ${safeFmt(dre.totalExpenses)}`}
+          icon={<ArrowDownRight size={18} className="text-red-500" />}
+          variation={{
+            value: yoy.deltaExpenses,
+            periodLabel: "vs ano anterior",
+            isPositiveGood: false,
+            precision: 1,
+          }}
+        />
 
-        <Card className="relative overflow-hidden" title="Margem de Lucro (EBITDA)" subtitle="Resultado operacional e margem de lucro">
-          <div className="flex flex-col mt-2">
-            <div className="flex items-center justify-between">
-              <span className={`text-2xl font-black ${dre.ebitda >= 0 ? "text-[#34C759]" : "text-[#FF3B30]"}`}>
-                Kz {safeFmt(dre.ebitda)}
-              </span>
-              <Badge variant={dre.ebitda >= 0 ? "success" : "error"}>{dre.ebitdaMargin.toFixed(1)}% Margem</Badge>
-            </div>
-            <div className="flex items-center gap-1.5 mt-1">
-              <span className={`text-[10px] font-black ${yoy.deltaEbitda >= 0 ? "text-[#34C759]" : "text-[#FF3B30]"}`}>
-                {yoy.deltaEbitda >= 0 ? "+" : ""}
-                {yoy.deltaEbitda.toFixed(1)}%
-              </span>
-              <span className="text-[10px] font-bold text-slate-400 uppercase">vs período anterior</span>
-            </div>
-          </div>
-        </Card>
+        <KpiCard
+          id="kpi-dre-ebitda"
+          title="Margem de Lucro (EBITDA)"
+          subtitle="Resultado operacional e margem"
+          value={`Kz ${safeFmt(dre.ebitda)}`}
+          badge={
+            <span
+              className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
+                dre.ebitda >= 0
+                  ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
+                  : "bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20"
+              }`}
+            >
+              {dre.ebitdaMargin.toFixed(1)}% Margem
+            </span>
+          }
+          variation={{
+            value: yoy.deltaEbitda,
+            periodLabel: "vs período anterior",
+            precision: 1,
+          }}
+        />
 
         <Card className="relative overflow-hidden" title="Benchmark de Custos" subtitle="Benchmark ideal vs actual">
           <div className="flex flex-col mt-2">
@@ -699,96 +690,78 @@ export function DREExecutivoView({
       {/* CHARTS SECTION (Subtask 1) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Pie Chart: Distribuição despesas por categoria (top 5 + outros) */}
-        <Card 
+        <ChartCard 
           title="Despesas por Categoria (Top 5 + Outros)" 
           subtitle="Participação das maiores categorias de gastos"
           id="card-expenses-pie"
+          onExportPNG={() => handleExportChartPNG("card-expenses-pie", "Despesas por Categoria")}
+          isEmpty={topExpenses.length === 0}
+          emptyMessage="Sem despesas no período selecionado."
         >
-          <div className="flex justify-end mb-2">
-            <button
-              onClick={() => handleExportChartPNG("card-expenses-pie", "Despesas por Categoria")}
-              className="flex items-center gap-1.5 px-3 py-1 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all border border-slate-200/50 dark:border-slate-700 cursor-pointer"
-            >
-              <Download size={12} /> Exportar PNG
-            </button>
-          </div>
           <div className="h-64 w-full flex items-center justify-center">
-            {topExpenses.length === 0 ? (
-              <p className="text-xs text-slate-400 font-bold uppercase">Sem despesas no período</p>
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={topExpenses}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={50}
-                    outerRadius={75}
-                    paddingAngle={3}
-                    dataKey="value"
-                  >
-                    {topExpenses.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip formatter={(value) => `Kz ${safeFmt(value)}`} />
-                  <Legend
-                    verticalAlign="bottom"
-                    height={36}
-                    iconType="circle"
-                    wrapperStyle={{ fontSize: 9, fontWeight: 700 }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-            )}
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie
+                  data={topExpenses}
+                  cx="50%"
+                  cy="50%"
+                  innerRadius={50}
+                  outerRadius={75}
+                  paddingAngle={3}
+                  dataKey="value"
+                >
+                  {topExpenses.map((entry, index) => (
+                    <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                  ))}
+                </Pie>
+                <Tooltip formatter={(value) => `Kz ${safeFmt(value)}`} />
+                <Legend
+                  verticalAlign="bottom"
+                  height={36}
+                  iconType="circle"
+                  wrapperStyle={{ fontSize: 9, fontWeight: 700 }}
+                />
+              </PieChart>
+            </ResponsiveContainer>
           </div>
-        </Card>
+        </ChartCard>
 
         {/* Pie Chart: Receitas por Categoria */}
-        <Card 
+        <ChartCard 
           title="Receitas por Categoria" 
           subtitle="Participação de cada categoria no faturamento"
           id="card-revenues-pie"
+          onExportPNG={() => handleExportChartPNG("card-revenues-pie", "Receitas por Categoria")}
+          isEmpty={dre.incomeByCategory.length === 0}
+          emptyMessage="Sem receitas no período selecionado."
         >
-          <div className="flex justify-end mb-2">
-            <button
-              onClick={() => handleExportChartPNG("card-revenues-pie", "Receitas por Categoria")}
-              className="flex items-center gap-1.5 px-3 py-1 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all border border-slate-200/50 dark:border-slate-700 cursor-pointer"
-            >
-              <Download size={12} /> Exportar PNG
-            </button>
-          </div>
           <div className="h-64 w-full flex items-center justify-center">
-            {dre.incomeByCategory.length === 0 ? (
-              <p className="text-xs text-slate-400 font-bold uppercase">Sem receitas no período</p>
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={dre.incomeByCategory}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={50}
-                    outerRadius={75}
-                    paddingAngle={3}
-                    dataKey="value"
-                  >
-                    {dre.incomeByCategory.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={COLORS[(index + 2) % COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip formatter={(value) => `Kz ${safeFmt(value)}`} />
-                  <Legend
-                    verticalAlign="bottom"
-                    height={36}
-                    iconType="circle"
-                    wrapperStyle={{ fontSize: 9, fontWeight: 700 }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-            )}
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie
+                  data={dre.incomeByCategory}
+                  cx="50%"
+                  cy="50%"
+                  innerRadius={50}
+                  outerRadius={75}
+                  paddingAngle={3}
+                  dataKey="value"
+                >
+                  {dre.incomeByCategory.map((entry, index) => (
+                    <Cell key={`cell-${index}`} fill={COLORS[(index + 2) % COLORS.length]} />
+                  ))}
+                </Pie>
+                <Tooltip formatter={(value) => `Kz ${safeFmt(value)}`} />
+                <Legend
+                  verticalAlign="bottom"
+                  height={36}
+                  iconType="circle"
+                  wrapperStyle={{ fontSize: 9, fontWeight: 700 }}
+                />
+              </PieChart>
+            </ResponsiveContainer>
           </div>
-        </Card>
+        </ChartCard>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
@@ -833,20 +806,13 @@ export function DREExecutivoView({
         </Card>
 
         {/* EBITDA & Receitas vs Despesas 12 Meses Dual Axis Line Chart */}
-        <Card
+        <ChartCard
           className="xl:col-span-2"
           title="Evolução de Receita vs Despesa (Dual Axis)"
           subtitle="Visualização dual axis de faturamento e custos (Clique na legenda para ocultar)"
           id="card-rev-exp-line"
+          onExportPNG={() => handleExportChartPNG("card-rev-exp-line", "Evolucao_Receita_Despesa")}
         >
-          <div className="flex justify-end mb-2">
-            <button
-              onClick={() => handleExportChartPNG("card-rev-exp-line", "Evolucao_Receita_Despesa")}
-              className="flex items-center gap-1.5 px-3 py-1 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all border border-slate-200/50 dark:border-slate-700 cursor-pointer"
-            >
-              <Download size={12} /> Exportar PNG
-            </button>
-          </div>
           <div className="h-72 w-full mt-2">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={dre.flowMap}>
@@ -879,24 +845,17 @@ export function DREExecutivoView({
               </LineChart>
             </ResponsiveContainer>
           </div>
-        </Card>
+        </ChartCard>
       </div>
 
       {/* Area Chart: Lucro acumulado ao longo período */}
       <div className="grid grid-cols-1 gap-6">
-        <Card
+        <ChartCard
           title="Lucro Acumulado ao Longo do Período"
           subtitle="Progressão acumulada do EBITDA (Saldo de Lucro Líquido Operacional)"
           id="card-accumulated-profit"
+          onExportPNG={() => handleExportChartPNG("card-accumulated-profit", "Lucro_Acumulado")}
         >
-          <div className="flex justify-end mb-2">
-            <button
-              onClick={() => handleExportChartPNG("card-accumulated-profit", "Lucro_Acumulado")}
-              className="flex items-center gap-1.5 px-3 py-1 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all border border-slate-200/50 dark:border-slate-700 cursor-pointer"
-            >
-              <Download size={12} /> Exportar PNG
-            </button>
-          </div>
           <div className="h-64 w-full mt-2">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={accumulatedProfitData}>
@@ -925,7 +884,7 @@ export function DREExecutivoView({
               </AreaChart>
             </ResponsiveContainer>
           </div>
-        </Card>
+        </ChartCard>
       </div>
 
       {/* DENSE TABLE WITH COMPARATIVE VARIANCE */}

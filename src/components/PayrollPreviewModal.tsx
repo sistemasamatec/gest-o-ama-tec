@@ -63,7 +63,7 @@ export function PayrollPreviewModal({
           <div className="flex justify-between items-start border-b pb-6">
             <div className="flex items-start gap-3">
               <img
-                src={OFFICIAL_COMPANY_INFO.logoUrl || "/amatec_logo.jpg"}
+                src={(OFFICIAL_COMPANY_INFO.logoUrl && !OFFICIAL_COMPANY_INFO.logoUrl.includes("amatec_logo.jpg")) ? OFFICIAL_COMPANY_INFO.logoUrl : "/amatec-logo.png"}
                 alt="Ama Tec"
                 className="w-14 h-14 object-contain rounded-xl border border-slate-100 dark:border-slate-800 shadow-sm shrink-0 bg-white"
                 onError={(e) => {

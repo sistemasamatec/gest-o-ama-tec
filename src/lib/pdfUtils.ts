@@ -33,7 +33,8 @@ export const drawAmaTecLogo = async (doc: any, x: number, y: number, companyInfo
   const accentColor = [59, 130, 246]; // Bright Blue
   
   let imageDrawn = false;
-  const candidateUrls = [comp.logoUrl, "/amatec_logo.jpg", "/amatec-logo.png", "/logo.svg", "/amatec-logo.svg"].filter(Boolean) as string[];
+  const resolvedLogoUrl = (comp.logoUrl && !comp.logoUrl.includes("amatec_logo.jpg")) ? comp.logoUrl : "/amatec-logo.png";
+  const candidateUrls = [resolvedLogoUrl, "/amatec-logo.png", "/logo.png", "/icon-512.png", "/logo.svg", "/amatec-logo.svg"].filter(Boolean) as string[];
 
   for (const url of candidateUrls) {
     try {

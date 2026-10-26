@@ -48,10 +48,17 @@ import {
   Employee,
   Transaction,
 } from "../types";
-import { DenseTable } from "../ui/DenseTable";
-import { Badge } from "../ui/Badge";
-import { Card } from "../ui/Card";
-import { Button } from "../ui/Button";
+import {
+  DenseTable,
+  Badge,
+  Card,
+  Button,
+  PageHeader,
+  KpiCard,
+  GoalProgress,
+  ChartCard,
+  StatusBadge,
+} from "../ui";
 
 const formatYAxisValue = (value: number) => {
   if (value >= 1000000) {
@@ -588,9 +595,10 @@ export function Dashboard({
     {
       header: "Tipo",
       accessor: (row) => (
-        <Badge variant={row.type === "income" ? "success" : "error"}>
-          {row.type === "income" ? "Receita" : "Despesa"}
-        </Badge>
+        <StatusBadge
+          status={row.type === "income" ? "aprovado" : "rejeitado"}
+          customLabel={row.type === "income" ? "Receita" : "Despesa"}
+        />
       ),
     },
     {
@@ -672,51 +680,23 @@ export function Dashboard({
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-6 w-full max-w-2xl">
-                    <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/10">
-                      <div className="flex justify-between items-center mb-2">
-                        <span className="text-[10px] font-black uppercase tracking-wider text-indigo-100">
-                          Meta Semanal
-                        </span>
-                        <span className="text-[10px] font-bold text-white">
-                          {Math.min(100, Math.round((weeklyRevenue / weeklyTarget) * 100))}%
-                        </span>
-                      </div>
-                      <div className="w-full bg-white/20 rounded-full h-1.5 mb-2 overflow-hidden">
-                        <div
-                          className="bg-white h-1.5 rounded-full transition-all duration-1000"
-                          style={{
-                            width: `${Math.min(100, Math.round((weeklyRevenue / weeklyTarget) * 100))}%`,
-                          }}
-                        ></div>
-                      </div>
-                      <div className="flex justify-between items-center text-xs font-bold text-white">
-                        <span>Kz {safeFmt(weeklyRevenue)}</span>
-                        <span className="text-indigo-200 opacity-60 text-[10px]">/ Kz {safeFmt(weeklyTarget)}</span>
-                      </div>
-                    </div>
+                    <GoalProgress
+                      id="dashboard-weekly-goal"
+                      title="Meta Semanal"
+                      current={weeklyRevenue}
+                      target={weeklyTarget}
+                      periodLabel="Semana Atual"
+                      className="bg-white/10 dark:bg-white/10 backdrop-blur-md border-white/15 text-white [&_h3]:text-white [&_p]:text-indigo-200 [&_span]:text-white [&_strong]:text-white"
+                    />
 
-                    <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/10">
-                      <div className="flex justify-between items-center mb-2">
-                        <span className="text-[10px] font-black uppercase tracking-wider text-indigo-100">
-                          Meta Mensal
-                        </span>
-                        <span className="text-[10px] font-bold text-white">
-                          {Math.min(100, Math.round(((stats.monthlyRevenue || 0) / monthlyTarget) * 100))}%
-                        </span>
-                      </div>
-                      <div className="w-full bg-white/20 rounded-full h-1.5 mb-2 overflow-hidden">
-                        <div
-                          className="bg-white h-1.5 rounded-full transition-all duration-1000"
-                          style={{
-                            width: `${Math.min(100, Math.round(((stats.monthlyRevenue || 0) / monthlyTarget) * 100))}%`,
-                          }}
-                        ></div>
-                      </div>
-                      <div className="flex justify-between items-center text-xs font-bold text-white">
-                        <span>Kz {safeFmt(stats.monthlyRevenue)}</span>
-                        <span className="text-indigo-200 opacity-60 text-[10px]">/ Kz {safeFmt(monthlyTarget)}</span>
-                      </div>
-                    </div>
+                    <GoalProgress
+                      id="dashboard-monthly-goal"
+                      title="Meta Mensal"
+                      current={stats.monthlyRevenue || 0}
+                      target={monthlyTarget}
+                      periodLabel="Mês Corrente"
+                      className="bg-white/10 dark:bg-white/10 backdrop-blur-md border-white/15 text-white [&_h3]:text-white [&_p]:text-indigo-200 [&_span]:text-white [&_strong]:text-white"
+                    />
                   </div>
                 </div>
               </div>
@@ -728,91 +708,85 @@ export function Dashboard({
       case "chart": {
         const hasData = chartData.some(d => d.revenue > 0);
         return (
-          <div key="chart" className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-100 uppercase tracking-widest">
-                Receita Semanal
-              </h2>
+          <ChartCard
+            key="chart"
+            id="dashboard-weekly-chart"
+            title="Receita Semanal"
+            subtitle="Evolução comparativa semanal da faturação"
+            headerActions={
               <div className="p-1.5 bg-slate-50 dark:bg-slate-800 rounded-lg text-slate-400 dark:text-slate-500">
                 <TrendingUp size={16} />
               </div>
+            }
+            isEmpty={!hasData}
+            emptyMessage="Sem dados suficientes."
+          >
+            <div className="h-[250px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={chartData}>
+                  <defs>
+                    <linearGradient id="colorRevenue" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#10b981" stopOpacity={0.3} />
+                      <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                  <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: "#6b7280" }} />
+                  <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: "#6b7280" }} tickFormatter={formatYAxisValue} />
+                  <Tooltip content={<CustomWeeklyTooltip />} />
+                  <Legend verticalAlign="top" height={32} iconSize={8} />
+                  <Area type="monotone" dataKey="revenue" name="Esta Semana" stroke="#10b981" strokeWidth={2} fillOpacity={1} fill="url(#colorRevenue)" />
+                  <Area type="monotone" dataKey="prevRevenue" name="Semana Anterior" stroke="#94a3b8" strokeWidth={1.5} strokeDasharray="5 5" fill="none" />
+                </AreaChart>
+              </ResponsiveContainer>
             </div>
-            <div className="h-[250px] w-full flex items-center justify-center">
-              {!hasData ? (
-                <div className="flex flex-col items-center justify-center text-slate-400 space-y-2">
-                  <BarChart3 size={32} className="opacity-20 mb-2" />
-                  <p className="text-[14px] font-[500]">Sem dados suficientes.</p>
-                </div>
-              ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={chartData}>
-                    <defs>
-                      <linearGradient id="colorRevenue" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#10b981" stopOpacity={0.3} />
-                        <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                    <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: "#6b7280" }} />
-                    <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: "#6b7280" }} tickFormatter={formatYAxisValue} />
-                    <Tooltip content={<CustomWeeklyTooltip />} />
-                    <Legend verticalAlign="top" height={32} iconSize={8} />
-                    <Area type="monotone" dataKey="revenue" name="Esta Semana" stroke="#10b981" strokeWidth={2} fillOpacity={1} fill="url(#colorRevenue)" />
-                    <Area type="monotone" dataKey="prevRevenue" name="Semana Anterior" stroke="#94a3b8" strokeWidth={1.5} strokeDasharray="5 5" fill="none" />
-                  </AreaChart>
-                </ResponsiveContainer>
-              )}
-            </div>
-          </div>
+          </ChartCard>
         );
       }
 
       case "annual_chart": {
         const hasAnnualData = annualChartData.some(d => d.receitas > 0 || d.despesas > 0);
         return (
-          <div key="annual_chart" className="space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <h2 className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-100 uppercase tracking-widest">
-                Receitas vs Despesas ({selectedYearTab === "current" ? "Este Ano" : "Ano Anterior"})
-              </h2>
-              <div className="flex items-center gap-2">
-                <div className="flex bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg">
-                  <button
-                    onClick={() => setSelectedYearTab("current")}
-                    className={`px-2 py-0.5 text-[10px] font-black uppercase tracking-wider rounded-md transition-all ${selectedYearTab === "current" ? "bg-white dark:bg-slate-700 text-slate-950 dark:text-white shadow-sm" : "text-slate-500"}`}
-                  >
-                    Este Ano
-                  </button>
-                  <button
-                    onClick={() => setSelectedYearTab("previous")}
-                    className={`px-2 py-0.5 text-[10px] font-black uppercase tracking-wider rounded-md transition-all ${selectedYearTab === "previous" ? "bg-white dark:bg-slate-700 text-slate-950 dark:text-white shadow-sm" : "text-slate-500"}`}
-                  >
-                    Ano Anterior
-                  </button>
-                </div>
+          <ChartCard
+            key="annual_chart"
+            id="dashboard-annual-chart"
+            title={`Receitas vs Despesas (${selectedYearTab === "current" ? "Este Ano" : "Ano Anterior"})`}
+            subtitle="Comparativo anual de entradas e saídas operacionais"
+            headerActions={
+              <div className="flex bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg">
+                <button
+                  type="button"
+                  onClick={() => setSelectedYearTab("current")}
+                  className={`px-2 py-0.5 text-[10px] font-black uppercase tracking-wider rounded-md transition-all cursor-pointer ${selectedYearTab === "current" ? "bg-white dark:bg-slate-700 text-slate-950 dark:text-white shadow-sm" : "text-slate-500"}`}
+                >
+                  Este Ano
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedYearTab("previous")}
+                  className={`px-2 py-0.5 text-[10px] font-black uppercase tracking-wider rounded-md transition-all cursor-pointer ${selectedYearTab === "previous" ? "bg-white dark:bg-slate-700 text-slate-950 dark:text-white shadow-sm" : "text-slate-500"}`}
+                >
+                  Ano Anterior
+                </button>
               </div>
+            }
+            isEmpty={!hasAnnualData}
+            emptyMessage="Sem dados suficientes."
+          >
+            <div className="h-[250px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={annualChartData} barSize={16}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                  <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: "#6b7280" }} />
+                  <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: "#6b7280" }} tickFormatter={formatYAxisValue} />
+                  <Tooltip content={<CustomAnnualTooltip />} />
+                  <Legend verticalAlign="top" height={32} iconSize={8} />
+                  <Bar dataKey="receitas" name="Receitas" fill="#10b981" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="despesas" name="Despesas" fill="#ef4444" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
             </div>
-            <div className="h-[250px] w-full flex items-center justify-center">
-              {!hasAnnualData ? (
-                <div className="flex flex-col items-center justify-center text-slate-400 space-y-2">
-                  <BarChart3 size={32} className="opacity-20 mb-2" />
-                  <p className="text-[14px] font-[500]">Sem dados suficientes.</p>
-                </div>
-              ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={annualChartData} barSize={16}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                    <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: "#6b7280" }} />
-                    <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: "#6b7280" }} tickFormatter={formatYAxisValue} />
-                    <Tooltip content={<CustomAnnualTooltip />} />
-                    <Legend verticalAlign="top" height={32} iconSize={8} />
-                    <Bar dataKey="receitas" name="Receitas" fill="#10b981" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="despesas" name="Despesas" fill="#ef4444" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              )}
-            </div>
-          </div>
+          </ChartCard>
         );
       }
 
@@ -828,87 +802,92 @@ export function Dashboard({
   return (
     <div className="space-y-6">
       {/* Title Header with date/time */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight uppercase">
-            Painel de Controlo
-          </h1>
-          <p className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mt-0.5">
-            {new Date().toLocaleDateString("pt-AO", { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
-          </p>
-        </div>
-        <button
-          onClick={() => setShowSettings(true)}
-          className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-slate-800 border border-slate-200/60 dark:border-slate-700 rounded-xl text-[10px] font-black uppercase tracking-widest text-slate-600 dark:text-slate-400 shadow-sm hover:shadow-md transition-all active:scale-95"
-        >
-          <Filter size={14} />
-          Personalizar Painel
-        </button>
-      </div>
+      <PageHeader
+        id="dashboard-header"
+        title="Painel de Controlo"
+        subtitle={new Date().toLocaleDateString("pt-AO", { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+        actions={
+          <button
+            type="button"
+            onClick={() => setShowSettings(true)}
+            className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-slate-800 border border-slate-200/60 dark:border-slate-700 rounded-xl text-[10px] font-black uppercase tracking-widest text-slate-600 dark:text-slate-400 shadow-sm hover:shadow-md transition-all active:scale-95 cursor-pointer"
+          >
+            <Filter size={14} />
+            Personalizar Painel
+          </button>
+        }
+      />
 
       {(!widgets || widgets.includes("motivational")) && renderWidget("motivational")}
 
-      {/* KPI Cards (DenseCard) */}
+      {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 animate-in fade-in slide-in-from-bottom-4 duration-500">
-        <Card
+        <KpiCard
+          id="kpi-faturado-mes"
           title="Faturado (Mês)"
           subtitle="Receita Bruta do Mês Corrente"
-          className="hover:scale-[1.01] transition-all"
-        >
-          <div className="flex justify-between items-end mt-1">
-            <span className="text-2xl font-black text-slate-900 dark:text-slate-50 tracking-tight">
-              Kz {safeFmt(stats.monthlyRevenue)}
-            </span>
-            <span className="text-[10px] font-black uppercase tracking-widest bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 px-2 py-0.5 rounded-lg">
-              {stats.lastMonthRevenue > 0 ? `+${((stats.monthlyRevenue - stats.lastMonthRevenue) / stats.lastMonthRevenue * 100).toFixed(0)}%` : "Este Mês"}
-            </span>
-          </div>
-        </Card>
+          value={`Kz ${safeFmt(stats.monthlyRevenue)}`}
+          icon={<TrendingUp size={18} className="text-emerald-500" />}
+          variation={
+            stats.lastMonthRevenue > 0
+              ? {
+                  value: ((stats.monthlyRevenue - stats.lastMonthRevenue) / stats.lastMonthRevenue) * 100,
+                  periodLabel: "vs mês anterior",
+                }
+              : { rawText: "Este Mês" }
+          }
+        />
 
-        <Card
+        <KpiCard
+          id="kpi-faturado-ano"
           title="Faturado (Ano)"
           subtitle="Receita Total do Ano Fiscal"
-          className="hover:scale-[1.01] transition-all"
-        >
-          <div className="flex justify-between items-end mt-1">
-            <span className="text-2xl font-black text-slate-900 dark:text-slate-50 tracking-tight">
-              Kz {safeFmt(yearlyRevenue)}
-            </span>
+          value={`Kz ${safeFmt(yearlyRevenue)}`}
+          icon={<Award size={18} className="text-brand-primary" />}
+          badge={
             <span className="text-[10px] font-black uppercase tracking-widest bg-brand-500/10 text-brand-500 px-2 py-0.5 rounded-lg">
               Ano Fiscal
             </span>
-          </div>
-        </Card>
+          }
+        />
 
-        <Card
+        <KpiCard
+          id="kpi-faturas-pendentes"
           title="Faturas Pendentes (AGT)"
           subtitle="Sincronização de Contingência"
-          className="hover:scale-[1.01] transition-all"
-        >
-          <div className="flex justify-between items-end mt-1">
-            <span className={`text-2xl font-black tracking-tight ${invoices.filter(i => i.status === 'pendente').length > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-slate-50'}`}>
-              {invoices.filter(i => i.status === 'pendente').length}
-            </span>
-            <span className={`text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-lg ${invoices.filter(i => i.status === 'pendente').length > 0 ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 animate-pulse' : 'bg-slate-100 text-slate-500 dark:bg-slate-800'}`}>
-              {invoices.filter(i => i.status === 'pendente').length > 0 ? 'Sinc Pendente' : 'Sincronizado'}
-            </span>
-          </div>
-        </Card>
+          value={invoices.filter(i => i.status === 'pendente').length}
+          icon={
+            <FileWarning
+              size={18}
+              className={invoices.filter(i => i.status === 'pendente').length > 0 ? "text-amber-500" : "text-slate-400"}
+            />
+          }
+          badge={
+            <StatusBadge
+              status={invoices.filter(i => i.status === 'pendente').length > 0 ? "pendente" : "aprovado"}
+              customLabel={invoices.filter(i => i.status === 'pendente').length > 0 ? "Sinc Pendente" : "Sincronizado"}
+            />
+          }
+        />
 
-        <Card
+        <KpiCard
+          id="kpi-stock-alertas"
           title="Stock Alertas"
           subtitle="Itens com Stock Crítico"
-          className="hover:scale-[1.01] transition-all"
-        >
-          <div className="flex justify-between items-end mt-1">
-            <span className={`text-2xl font-black tracking-tight ${lowStockItems.length > 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-900 dark:text-slate-50'}`}>
-              {lowStockItems.length}
-            </span>
-            <span className={`text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-lg ${lowStockItems.length > 0 ? 'bg-red-500/10 text-red-600 dark:text-red-400' : 'bg-slate-100 text-slate-500 dark:bg-slate-800'}`}>
-              {lowStockItems.length > 0 ? 'Repor Breve' : 'Adequado'}
-            </span>
-          </div>
-        </Card>
+          value={lowStockItems.length}
+          icon={
+            <AlertTriangle
+              size={18}
+              className={lowStockItems.length > 0 ? "text-red-500" : "text-slate-400"}
+            />
+          }
+          badge={
+            <StatusBadge
+              status={lowStockItems.length > 0 ? "rejeitado" : "aprovado"}
+              customLabel={lowStockItems.length > 0 ? "Repor Breve" : "Adequado"}
+            />
+          }
+        />
       </div>
 
       {/* Quick Actions */}
@@ -1021,15 +1000,8 @@ export function Dashboard({
 
       {/* Grid containing Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Receita Semanal Chart */}
-        <div className="bg-white dark:bg-[#161c28] p-5 rounded-2xl border border-slate-200/60 dark:border-slate-800/80 shadow-sm">
-          {renderWidget("chart")}
-        </div>
-
-        {/* Receitas vs Despesas Annual Chart */}
-        <div className="bg-white dark:bg-[#161c28] p-5 rounded-2xl border border-slate-200/60 dark:border-slate-800/80 shadow-sm">
-          {renderWidget("annual_chart")}
-        </div>
+        {renderWidget("chart")}
+        {renderWidget("annual_chart")}
       </div>
 
       {/* Recent Transactions & System Status Grid */}

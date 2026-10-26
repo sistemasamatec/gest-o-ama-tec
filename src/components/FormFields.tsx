@@ -47,6 +47,7 @@ interface InputFieldProps {
   onChange: (v: string) => void;
   onBlur?: () => void;
   required?: boolean;
+  disabled?: boolean;
   list?: string;
   autoComplete?: string;
 }
@@ -60,6 +61,7 @@ export function InputField({
   onChange,
   onBlur,
   required,
+  disabled,
   list,
   autoComplete,
 }: InputFieldProps) {
@@ -74,9 +76,10 @@ export function InputField({
         value={value !== undefined ? value : ""}
         onChange={(e) => onChange(e.target.value)}
         onBlur={onBlur}
+        disabled={disabled}
         list={list}
         autoComplete={autoComplete}
-        className={`w-full bg-slate-50 dark:bg-slate-900/50 border ${error ? "border-red-500" : "border-slate-100 dark:border-slate-700"} rounded-xl p-3 text-sm text-slate-700 dark:text-slate-300 outline-none focus:border-brand-accent/50 dark:focus:border-brand-accent/50 transition-all placeholder:text-slate-300 dark:placeholder:text-slate-600`}
+        className={`w-full bg-slate-50 dark:bg-slate-900/50 border ${error ? "border-red-500" : "border-slate-100 dark:border-slate-700"} rounded-xl p-3 text-sm text-slate-700 dark:text-slate-300 outline-none focus:border-brand-accent/50 dark:focus:border-brand-accent/50 transition-all placeholder:text-slate-300 dark:placeholder:text-slate-600 ${disabled ? "opacity-60 cursor-not-allowed bg-slate-100 dark:bg-slate-800/60" : ""}`}
       />
       {error && <p className="text-[10px] text-red-500 font-bold">{error}</p>}
     </div>

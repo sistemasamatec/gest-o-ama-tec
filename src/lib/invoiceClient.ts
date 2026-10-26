@@ -20,7 +20,8 @@ export interface EmitInvoiceResult {
 export async function emitInvoiceClient(
   invoiceInput: any,
   invoicesList: any[],
-  companyInfo: any
+  companyInfo: any,
+  firestoreAddDocFn?: (collectionName: string, data: any) => Promise<{ id: string }>
 ): Promise<EmitInvoiceResult> {
   const isOnline = typeof navigator !== "undefined" ? navigator.onLine : true;
 
@@ -103,12 +104,17 @@ export async function emitInvoiceClient(
   // 6. Persistence & Webhook Transmission
   if (isOnline) {
     try {
-      // Direct Firebase persistence
-      const docRef = await addDoc(collection(firestoreDb, "invoices"), {
-        ...invoiceData,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      });
+      let docRef: { id: string };
+      if (firestoreAddDocFn) {
+        docRef = await firestoreAddDocFn("invoices", invoiceData);
+      } else {
+        // Direct Firebase persistence
+        docRef = await addDoc(collection(firestoreDb, "invoices"), {
+          ...invoiceData,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+      }
       invoiceData.id = docRef.id;
 
       // Update Local Dexie database cache

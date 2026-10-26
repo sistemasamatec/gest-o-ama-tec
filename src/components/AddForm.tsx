@@ -629,42 +629,52 @@ export function AddForm({
       try {
         let finalData = formData;
         if (tab === "invoices") {
-          const subtotal = (formData.items || []).reduce(
-            (acc: number, item: any) => acc + (Number(item.total) || 0),
-            0,
-          );
-          const taxRate =
-            formData.taxRate !== undefined ? formData.taxRate : 14;
-          const discount =
-            formData.discount !== undefined ? formData.discount : 0;
-          const discountAmount = (subtotal * discount) / 100;
-          const taxableAmount = subtotal - discountAmount;
-          const taxAmount = (taxableAmount * taxRate) / 100;
-          const totalAmount = taxableAmount + taxAmount;
-          const retentionAmount = formData.hasRetention
-            ? taxableAmount * 0.065
-            : 0;
-          const stampTaxAmount = formData.hasStampTax
-            ? taxableAmount * 0.02
-            : 0;
-          const netTotal = totalAmount - retentionAmount;
+          if (isEdit) {
+            // Em edição de fatura, enviar apenas campos autorizados de ciclo de vida para cumprir imutabilidade fiscal
+            finalData = {
+              status: formData.status || "pendente",
+              paymentStatus: formData.status === "pago" ? "pago" : (formData.status === "cancelado" ? "cancelado" : "pendente"),
+              paymentMethod: formData.paymentMethod,
+              notes: formData.notes,
+            };
+          } else {
+            const subtotal = (formData.items || []).reduce(
+              (acc: number, item: any) => acc + (Number(item.total) || 0),
+              0,
+            );
+            const taxRate =
+              formData.taxRate !== undefined ? formData.taxRate : 14;
+            const discount =
+              formData.discount !== undefined ? formData.discount : 0;
+            const discountAmount = (subtotal * discount) / 100;
+            const taxableAmount = subtotal - discountAmount;
+            const taxAmount = (taxableAmount * taxRate) / 100;
+            const totalAmount = taxableAmount + taxAmount;
+            const retentionAmount = formData.hasRetention
+              ? taxableAmount * 0.065
+              : 0;
+            const stampTaxAmount = formData.hasStampTax
+              ? taxableAmount * 0.02
+              : 0;
+            const netTotal = totalAmount - retentionAmount;
 
-          finalData = {
-            ...formData,
-            subtotal,
-            taxAmount,
-            discountAmount,
-            retentionAmount,
-            stampTaxAmount,
-            totalAmount,
-            netTotal,
-            taxRate,
-            discount,
-            exemptionCode:
-              taxRate === 0 ? formData.exemptionCode || "M10" : null,
-            exemptionReason:
-              taxRate === 0 ? formData.exemptionReason || "Isento" : null,
-          };
+            finalData = {
+              ...formData,
+              subtotal,
+              taxAmount,
+              discountAmount,
+              retentionAmount,
+              stampTaxAmount,
+              totalAmount,
+              netTotal,
+              taxRate,
+              discount,
+              exemptionCode:
+                taxRate === 0 ? formData.exemptionCode || "M10" : null,
+              exemptionReason:
+                taxRate === 0 ? formData.exemptionReason || "Isento" : null,
+            };
+          }
         }
 
         if (tab === "payroll") {
@@ -2598,6 +2608,14 @@ export function AddForm({
       case "invoices":
         return (
           <div className="space-y-6">
+            {isEdit && (
+              <div className="p-3 bg-amber-50/80 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/40 rounded-xl flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-300">
+                <span className="font-bold shrink-0">Documento Emitido:</span>
+                <span>
+                  Conforme o regime fiscal angolano (Decreto 312/18), os itens e dados fiscais de faturas emitidas são imutáveis. Apenas o estado de liquidação/pagamento pode ser atualizado.
+                </span>
+              </div>
+            )}
             <div className="space-y-4">
               <div className="pt-2 pb-1 border-b border-slate-50">
                 <p className="text-[10px] font-bold text-indigo-600 uppercase tracking-wider">
@@ -2609,7 +2627,8 @@ export function AddForm({
                   Tipo de Documento
                 </label>
                 <select
-                  className="w-full bg-slate-50 border border-slate-100 rounded-xl p-3 text-sm text-slate-700 outline-none focus:border-indigo-300 transition-colors"
+                  disabled={isEdit}
+                  className={`w-full bg-slate-50 border border-slate-100 rounded-xl p-3 text-sm text-slate-700 outline-none focus:border-indigo-300 transition-colors ${isEdit ? "opacity-60 cursor-not-allowed bg-slate-100 dark:bg-slate-800/60" : ""}`}
                   onChange={(e) =>
                     handleFieldChange("invoiceType", e.target.value)
                   }
@@ -2626,7 +2645,8 @@ export function AddForm({
                   Cliente
                 </label>
                 <select
-                  className={`w-full bg-slate-50 border ${getFieldError("clientId") ? "border-red-500" : "border-slate-100"} rounded-xl p-3 text-sm text-slate-700 outline-none focus:border-indigo-300 transition-colors`}
+                  disabled={isEdit}
+                  className={`w-full bg-slate-50 border ${getFieldError("clientId") ? "border-red-500" : "border-slate-100"} rounded-xl p-3 text-sm text-slate-700 outline-none focus:border-indigo-300 transition-colors ${isEdit ? "opacity-60 cursor-not-allowed bg-slate-100 dark:bg-slate-800/60" : ""}`}
                   onChange={(e) => {
                     const val = e.target.value;
                     if (val === "DIRECT_SALE") {
@@ -2673,12 +2693,14 @@ export function AddForm({
                   <InputField
                     label="Nome do Cliente"
                     type="text"
+                    disabled={isEdit}
                     value={formData.clientName}
                     onChange={(v) => handleFieldChange("clientName", v)}
                   />
                   <InputField
                     label="NIF"
                     type="text"
+                    disabled={isEdit}
                     value={formData.clientNif}
                     onChange={(v) => handleFieldChange("clientNif", v)}
                   />
@@ -2686,6 +2708,7 @@ export function AddForm({
                     <InputField
                       label="Endereço"
                       type="text"
+                      disabled={isEdit}
                       value={formData.clientAddress}
                       onChange={(v) => handleFieldChange("clientAddress", v)}
                     />
@@ -2697,6 +2720,7 @@ export function AddForm({
                 <InputField
                   label="Data"
                   type="date"
+                  disabled={isEdit}
                   value={formData.date}
                   error={getFieldError("date")}
                   onChange={(v) => handleFieldChange("date", v)}
@@ -2705,6 +2729,7 @@ export function AddForm({
                 <InputField
                   label="Vencimento"
                   type="date"
+                  disabled={isEdit}
                   value={formData.dueDate}
                   error={getFieldError("dueDate")}
                   onChange={(v) => handleFieldChange("dueDate", v)}
@@ -2715,6 +2740,7 @@ export function AddForm({
                 <InputField
                   label="IVA (%)"
                   type="text"
+                  disabled={isEdit}
                   value={formData.taxRate !== undefined ? formData.taxRate : 14}
                   onChange={(v) =>
                     handleFieldChange("taxRate", parseInputNumber(v))
@@ -2723,6 +2749,7 @@ export function AddForm({
                 <InputField
                   label="Desconto (%)"
                   type="text"
+                  disabled={isEdit}
                   value={
                     formData.discount !== undefined ? formData.discount : 0
                   }
@@ -2739,7 +2766,8 @@ export function AddForm({
                       Código de Isenção (AGT)
                     </label>
                     <select
-                      className="w-full bg-white border border-slate-200 rounded-xl p-3 text-sm text-slate-700 outline-none focus:border-indigo-300 transition-colors"
+                      disabled={isEdit}
+                      className={`w-full bg-white border border-slate-200 rounded-xl p-3 text-sm text-slate-700 outline-none focus:border-indigo-300 transition-colors ${isEdit ? "opacity-60 cursor-not-allowed bg-slate-100 dark:bg-slate-800/60" : ""}`}
                       onChange={(e) =>
                         handleFieldChange("exemptionCode", e.target.value)
                       }
@@ -2764,6 +2792,7 @@ export function AddForm({
                   </div>
                   <InputField
                     label="Motivo de Isenção (Texto Livre)"
+                    disabled={isEdit}
                     value={formData.exemptionReason || ""}
                     onChange={(v) => handleFieldChange("exemptionReason", v)}
                     error={getFieldError("exemptionReason")}
@@ -2793,7 +2822,8 @@ export function AddForm({
                     Retenção na Fonte
                   </label>
                   <select
-                    className="w-full bg-slate-50 border border-slate-100 rounded-xl p-3 text-sm text-slate-700 outline-none focus:border-indigo-300 transition-colors"
+                    disabled={isEdit}
+                    className={`w-full bg-slate-50 border border-slate-100 rounded-xl p-3 text-sm text-slate-700 outline-none focus:border-indigo-300 transition-colors ${isEdit ? "opacity-60 cursor-not-allowed bg-slate-100 dark:bg-slate-800/60" : ""}`}
                     onChange={(e) =>
                       handleFieldChange(
                         "hasRetention",
@@ -2813,22 +2843,24 @@ export function AddForm({
               <p className="text-[10px] font-bold text-indigo-600 uppercase tracking-wider">
                 Itens da Fatura
               </p>
-              <button
-                type="button"
-                onClick={() => {
-                  const items = formData.items || [];
-                  setFormData({
-                    ...formData,
-                    items: [
-                      ...items,
-                      { description: "", quantity: 1, unitPrice: 0, total: 0 },
-                    ],
-                  });
-                }}
-                className="text-[10px] font-bold text-indigo-600 flex items-center gap-1"
-              >
-                <Plus size={12} /> Adicionar Item
-              </button>
+              {!isEdit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const items = formData.items || [];
+                    setFormData({
+                      ...formData,
+                      items: [
+                        ...items,
+                        { description: "", quantity: 1, unitPrice: 0, total: 0 },
+                      ],
+                    });
+                  }}
+                  className="text-[10px] font-bold text-indigo-600 flex items-center gap-1"
+                >
+                  <Plus size={12} /> Adicionar Item
+                </button>
+              )}
             </div>
 
             <div className="space-y-3">
@@ -2837,19 +2869,22 @@ export function AddForm({
                   key={index}
                   className="p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-3 relative group"
                 >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const newItems = [...formData.items];
-                      newItems.splice(index, 1);
-                      setFormData({ ...formData, items: newItems });
-                    }}
-                    className="absolute -top-2 -right-2 w-6 h-6 bg-red-50 text-red-500 rounded-full flex items-center justify-center opacity-100 md:opacity-0 group-hover:opacity-100 transition-opacity"
-                  >
-                    <Trash2 size={12} />
-                  </button>
+                  {!isEdit && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const newItems = [...formData.items];
+                        newItems.splice(index, 1);
+                        setFormData({ ...formData, items: newItems });
+                      }}
+                      className="absolute -top-2 -right-2 w-6 h-6 bg-red-50 text-red-500 rounded-full flex items-center justify-center opacity-100 md:opacity-0 group-hover:opacity-100 transition-opacity"
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  )}
                   <InputField
                     label="Descrição"
+                    disabled={isEdit}
                     value={item.description}
                     onChange={(v) => {
                       const newItems = [...formData.items];
@@ -2861,6 +2896,7 @@ export function AddForm({
                     <InputField
                       label="Qtd"
                       type="text"
+                      disabled={isEdit}
                       value={item.quantity}
                       onChange={(v) => {
                         const newItems = [...formData.items];
@@ -2873,6 +2909,7 @@ export function AddForm({
                     <InputField
                       label="Preço Unit."
                       type="text"
+                      disabled={isEdit}
                       value={item.unitPrice}
                       onChange={(v) => {
                         const newItems = [...formData.items];
@@ -3905,6 +3942,7 @@ export function InputField({
   onChange,
   onBlur,
   required,
+  disabled,
   min,
   max,
   list,
@@ -3917,6 +3955,7 @@ export function InputField({
   onChange: (v: string) => void;
   onBlur?: () => void;
   required?: boolean;
+  disabled?: boolean;
   min?: string | number;
   max?: string | number;
   list?: string;
@@ -3936,10 +3975,11 @@ export function InputField({
         }
         onChange={(e) => onChange(e.target.value)}
         onBlur={onBlur}
+        disabled={disabled}
         min={min}
         max={max}
         list={list}
-        className={`w-full bg-slate-50 dark:bg-slate-900/50 border ${error ? "border-red-500" : "border-slate-100 dark:border-slate-700"} rounded-xl p-3 text-sm text-slate-700 dark:text-slate-300 outline-none focus:border-indigo-600 transition-all`}
+        className={`w-full bg-slate-50 dark:bg-slate-900/50 border ${error ? "border-red-500" : "border-slate-100 dark:border-slate-700"} rounded-xl p-3 text-sm text-slate-700 dark:text-slate-300 outline-none focus:border-indigo-600 transition-all ${disabled ? "opacity-60 cursor-not-allowed bg-slate-100 dark:bg-slate-800/60" : ""}`}
       />
       {error && <p className="text-[10px] text-red-500 font-bold">{error}</p>}
     </div>

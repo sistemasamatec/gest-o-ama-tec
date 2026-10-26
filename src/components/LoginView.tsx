@@ -94,23 +94,18 @@ export function LoginView({ onBackToClientHub }: LoginViewProps) {
       ) {
         console.info("Google sign-in popup closed or cancelled.");
         setInfoMessage("Janela de autenticação Google fechada.");
-      } else if (
-        code === "auth/popup-blocked" ||
-        code === "auth/internal-error" 
-        
-      ) {
-        // Automatically switch to redirect mode if popup is blocked or on mobile
-        setInfoMessage(
-          "A iniciar autenticação Google por redirecionamento direto...",
+      } else if (code === "auth/popup-blocked") {
+        setError(
+          "O navegador bloqueou a janela pop-up de autenticação. Por favor, permita pop-ups para este site nas definições do navegador ou utilize o 'Acesso Técnico / Email' abaixo."
         );
-        try {
-          await googleSignIn(false);
-        } catch (redirectErr: any) {
-          console.error("Google redirect sign-in error:", redirectErr);
-          setError(
-            "Não foi possível autenticar com o Google. Utilize a opção 'Acesso Técnico / Email' abaixo.",
-          );
-        }
+      } else if (
+        code === "auth/missing-initial-state" ||
+        msg.toLowerCase().includes("missing initial state") ||
+        msg.toLowerCase().includes("storage-partitioned")
+      ) {
+        setError(
+          "O seu navegador tem restrições de armazenamento particionado para autenticações externas. Por favor, utilize o 'Acesso Técnico / Email' abaixo para entrar diretamente."
+        );
       } else if (code === "auth/unauthorized-domain") {
         setError(
           `O domínio (${window.location.hostname}) não está autorizado no Firebase. Utilize o login por E-mail abaixo.`,
@@ -121,7 +116,7 @@ export function LoginView({ onBackToClientHub }: LoginViewProps) {
         );
       } else {
         setError(
-          `Erro Google (${code || "sem-codigo"}): ${msg}`,
+          `Erro ao autenticar com o Google (${code || "auth/error"}). Tente novamente ou utilize o login por E-mail.`,
         );
       }
     } finally {

@@ -126,7 +126,7 @@ export function DocumentPreviewModal({
                 <div className="flex flex-col sm:flex-row justify-between gap-6 border-b border-dashed pb-6 border-slate-200 dark:border-slate-800">
                   <div className="flex items-start gap-4">
                     <img
-                      src={comp.logoUrl || "/amatec_logo.jpg"}
+                      src={(comp.logoUrl && !comp.logoUrl.includes("amatec_logo.jpg")) ? comp.logoUrl : "/amatec-logo.png"}
                       alt="Ama Tec"
                       className="w-16 h-16 object-contain rounded-xl border border-slate-100 dark:border-slate-800 shadow-sm shrink-0 bg-white"
                       onError={(e) => {

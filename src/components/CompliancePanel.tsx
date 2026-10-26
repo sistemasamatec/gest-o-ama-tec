@@ -4,6 +4,8 @@ import { db } from "../lib/db";
 import { exportAndValidateSAFT } from "../lib/saftDownload";
 import { validateSaftXmlSchema, validateInvoiceCompliance } from "../lib/utils";
 import { generateInvoiceSecurityData } from "../lib/agtUtils";
+import { EFFECTIVE_SOFTWARE_CERT_NO, AGT_COMPANY_NIF } from "../lib/agtConfig";
+import { OFFICIAL_COMPANY_INFO } from "../config/company";
 import { 
   ShieldCheck, 
   BookOpen, 
@@ -121,7 +123,7 @@ export function CompliancePanel() {
       invoiceNo: "FR TEST2026/0002",
       date: "2026-07-18",
       clientName: "Consumidor Final",
-      companyNif: "541728193",
+      companyNif: AGT_COMPANY_NIF,
       totalAmount: 150000,
       taxAmount: 0,
       items: [{ description: "Serviço", unitPrice: 150000, quantity: 1, taxRate: 0, exemptionCode: "M12", exemptionReason: "Regime de Exclusão ao abrigo do Artigo 12.º do CIVA" }],
@@ -134,7 +136,7 @@ export function CompliancePanel() {
       invoiceNo: "FR TEST2026/0003",
       date: "2026-07-18",
       clientName: "Consumidor Final",
-      companyNif: "541728193",
+      companyNif: AGT_COMPANY_NIF,
       totalAmount: 150000,
       taxAmount: 0,
       items: [{ description: "Serviço Isento", unitPrice: 150000, quantity: 1, taxRate: 0 }]
@@ -158,7 +160,7 @@ export function CompliancePanel() {
 
     // Test 5: SAF-T XML validation
     await new Promise((resolve) => setTimeout(resolve, 700));
-    const mockCompany = { nif: "541728193", name: "AmaTec Soluções LDA", address: "Luanda, Angola" };
+    const mockCompany = { nif: AGT_COMPANY_NIF, name: OFFICIAL_COMPANY_INFO.name, address: OFFICIAL_COMPANY_INFO.address };
     const mockClients = [{ id: "c1", name: "Consumidor Final", nif: "999999999", address: "Luanda" }];
     const mockInvs = [{
       id: "i1",
@@ -366,10 +368,10 @@ export function CompliancePanel() {
 <AuditFile xmlns="urn:OECD:StandardAuditFile-Tax:AO_1.01_01">
   <Header>
     <AuditFileVersion>1.01_01</AuditFileVersion>
-    <CompanyID>541728193</CompanyID>
-    <TaxRegistrationNumber>541728193</TaxRegistrationNumber>
-    <CompanyName>AmaTec Soluções LDA</CompanyName>
-    <SoftwareCertificateNumber>294/AGT/2026</SoftwareCertificateNumber>
+    <CompanyID>${AGT_COMPANY_NIF}</CompanyID>
+    <TaxRegistrationNumber>${AGT_COMPANY_NIF}</TaxRegistrationNumber>
+    <CompanyName>${OFFICIAL_COMPANY_INFO.name}</CompanyName>
+    <SoftwareCertificateNumber>${EFFECTIVE_SOFTWARE_CERT_NO}</SoftwareCertificateNumber>
     <StartDate>2026-07-01</StartDate>
     <EndDate>2026-07-31</EndDate>
     <DateCreated>2026-07-18</DateCreated>
