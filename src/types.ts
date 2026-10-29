@@ -581,8 +581,10 @@ export interface Invoice {
   invoiceNo: string; // e.g., FT 2024/1
   hash?: string; // Digital signature
   hashAnterior?: string;
-  hashControl?: string; // Signature control (e.g., "1")
+  hashControl?: string; // Signature control
   assinaturaDigital?: string;
+  softwareCertificateNo?: string; // AGT Software Certificate No (ex: 294/AGT/2026)
+  keyVersion?: string;
   numeroSerie?: string;
   emissionDate?: string;
   cancellationReason?: string;

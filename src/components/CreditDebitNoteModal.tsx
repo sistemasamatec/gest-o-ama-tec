@@ -3,6 +3,7 @@ import { motion } from "motion/react";
 import { X, Trash2 } from "lucide-react";
 import { Invoice, InvoiceItem, InvoiceCategory } from "../types";
 import { safeFmt } from "../lib/utils";
+import { generateInvoiceSecurityData } from "../lib/agtUtils";
 
 interface CreditDebitNoteModalProps {
   invoice: Invoice;
@@ -48,17 +49,26 @@ export function CreditDebitNoteModal({
       const typePrefix = type === "Nota de Crédito" ? "NC" : "ND";
       const sequence = Math.floor(Math.random() * 9000) + 1000;
       const noteNo = `${typePrefix} ${category}/${year}/${sequence}`;
-      const mockHash = btoa(
-        `${noteNo}-${new Date().toISOString()}-${totalAmount}`,
-      ).substring(0, 40);
+      const dateStr = new Date().toISOString().split("T")[0];
+      const systemEntryDate = new Date()
+        .toISOString()
+        .replace("T", " ")
+        .split(".")[0];
+
+      const securityData = await generateInvoiceSecurityData(
+        dateStr,
+        systemEntryDate,
+        noteNo,
+        totalAmount
+      );
 
       const note: Invoice = {
         ...invoice,
         id: noteNo,
         invoiceNo: noteNo,
-        date: new Date().toISOString().replace("T", " ").split(".")[0],
-        dueDate: new Date().toISOString().split("T")[0],
-        systemEntryDate: new Date().toISOString(),
+        date: dateStr,
+        dueDate: dateStr,
+        systemEntryDate: systemEntryDate,
         status: "pago",
         subtotal,
         taxAmount,
@@ -72,8 +82,10 @@ export function CreditDebitNoteModal({
         reason,
         cancellationReason: reason,
         companyId: invoice.companyId,
-        hash: mockHash,
-        hashControl: "1",
+        hash: securityData.hash,
+        hashControl: securityData.hashControl,
+        softwareCertificateNo: securityData.softwareCertificateNo,
+        assinaturaDigital: securityData.assinaturaDigital,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
         category: category,

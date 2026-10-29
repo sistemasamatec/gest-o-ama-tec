@@ -1,5 +1,5 @@
 import { format } from "date-fns";
-import { EFFECTIVE_SOFTWARE_CERT_NO } from "./agtConfig";
+import { EFFECTIVE_SOFTWARE_CERT_NO, AGT_PRODUCT_ID, AGT_PRODUCT_VERSION } from "./agtConfig";
 
 export function generateSAFT(invoices: any[], customers: any[], companySettings: any, startDate?: string, endDate?: string) {
   // 1. SEPARAÇÃO ESTRITA DE DOCUMENTOS (Exclusão do CI)
@@ -259,8 +259,8 @@ export function generateSAFT(invoices: any[], customers: any[], companySettings:
     <TaxEntity>Global</TaxEntity>
     <ProductCompanyTaxID>${taxRegistrationNumber}</ProductCompanyTaxID>
     <SoftwareCertificateNumber>${EFFECTIVE_SOFTWARE_CERT_NO}</SoftwareCertificateNumber>
-    <ProductID>FUTURA_ERP_AO</ProductID>
-    <ProductVersion>1.0.0</ProductVersion>
+    <ProductID>${AGT_PRODUCT_ID || "AMATEC_GESTAO_TEC_AO"}</ProductID>
+    <ProductVersion>${AGT_PRODUCT_VERSION || "1.0.0"}</ProductVersion>
   </Header>
   <MasterFiles>
     ${customersXML}

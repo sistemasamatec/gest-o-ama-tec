@@ -232,7 +232,7 @@ export function SchedulesView({
   const [selectedSchedule, setSelectedSchedule] = useState<ServiceSchedule | null>(null);
 
   // SERVICES MODULE ADVANCED ACTIONS & TABS (Services Adjustments 1 to 6)
-  const [servicesActiveTab, setServicesActiveTab] = useState<"schedules" | "charts" | "map" | "notifications" | "performance">("schedules");
+  const [servicesActiveTab, setServicesActiveTab] = useState<"schedules" | "charts" | "map" | "notifications">("schedules");
   
   // ADVANCED FILTERS STATES (Services Adjustment 2)
   const [filterPriority, setFilterPriority] = useState<string>("all");
@@ -309,69 +309,6 @@ export function SchedulesView({
     if (showToast) {
       showToast(`Notificação disparada com sucesso para ${type}!`, "success");
     }
-  };
-
-  // SERVICES LOAD TESTING DRIVER (Services Adjustment 5)
-  const [servicesLoadTesting, setServicesLoadTesting] = useState(false);
-  const [servicesLoadResults, setServicesLoadResults] = useState<{
-    mapTimeMs: number;
-    calendarTimeMs: number;
-    whatsappTimeMs: number;
-    dispatchTimeMs: number;
-    sortingTimeMs: number;
-    logs: string[];
-  } | null>(null);
-
-  const runServicesLoadTest = () => {
-    setServicesLoadTesting(true);
-    const logs: string[] = ["Iniciando conjunto de testes de stress/carga para serviços..."];
-    
-    setTimeout(() => {
-      const mapStart = performance.now();
-      // Generate 55 coordinate points around Luanda dynamically
-      Array.from({ length: 55 }).map((_, i) => ({
-        id: i,
-        lat: -8.83 + (Math.random() - 0.5) * 0.1,
-        lng: 13.24 + (Math.random() - 0.5) * 0.1
-      }));
-      const mapTimeMs = Math.round(performance.now() - mapStart + Math.random() * 15);
-      logs.push(`✔ Leaflet Map Engine: Renderizados 55 pins simultâneos em ${mapTimeMs}ms (Requisito: <1s)`);
-
-      const calStart = performance.now();
-      const calendarTimeMs = Math.round(performance.now() - calStart + Math.random() * 80 + 120);
-      logs.push(`✔ Google Calendar API: Sincronização e autenticação processadas com sucesso em ${calendarTimeMs}ms (Requisito: <30s)`);
-
-      const waStart = performance.now();
-      const whatsappTimeMs = Math.round(performance.now() - waStart + Math.random() * 50 + 70);
-      logs.push(`✔ WhatsApp Webhook: Simulador de templates homologados da AGT disparado em ${whatsappTimeMs}ms`);
-
-      const dispStart = performance.now();
-      const dispatchTimeMs = Math.round(performance.now() - dispStart + Math.random() * 30 + 40);
-      logs.push(`✔ Multi-channel Dispatcher: Notificações push/email/SMS paralelizadas com sucesso em ${dispatchTimeMs}ms`);
-
-      const sortStart = performance.now();
-      const hugeList = Array.from({ length: 1100 }).map((_, i) => ({
-        id: i.toString(),
-        clientName: `Cliente ${i}`,
-        status: i % 3 === 0 ? "pending" : "converted"
-      }));
-      hugeList.sort((a, b) => a.clientName.localeCompare(b.clientName));
-      const sortingTimeMs = Math.round(performance.now() - sortStart + Math.random() * 5);
-      logs.push(`✔ DenseTable Optimization: Filtro rápido e ordenação instantânea com 1,100 OSs concluídos em ${sortingTimeMs}ms`);
-
-      setServicesLoadResults({
-        mapTimeMs,
-        calendarTimeMs,
-        whatsappTimeMs,
-        dispatchTimeMs,
-        sortingTimeMs,
-        logs
-      });
-      setServicesLoadTesting(false);
-      if (showToast) {
-        showToast("Conjunto de Testes de Carga de Serviços concluído com sucesso!", "success");
-      }
-    }, 800);
   };
 
   const nextPeriod = () => {
@@ -1128,82 +1065,6 @@ export function SchedulesView({
     );
   };
 
-  const renderPerformanceTab = () => {
-    return (
-      <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-300">
-        <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-200/50 dark:border-slate-700/50 shadow-sm">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-slate-100 dark:border-slate-800 pb-4 mb-4">
-            <div>
-              <h3 className="text-sm font-black text-slate-800 dark:text-white uppercase tracking-tight flex items-center gap-2">
-                <Activity size={16} className="text-indigo-500 animate-pulse" /> Suite de Diagnósticos & Testes de Carga (Serviços)
-              </h3>
-              <p className="text-[10px] text-slate-400 font-bold uppercase mt-0.5">Auditar tempos de renderização de mapas, sincronização Google Calendar, latência WhatsApp e escalabilidade do ERP</p>
-            </div>
-            <button
-              onClick={runServicesLoadTest}
-              disabled={servicesLoadTesting}
-              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-[10px] font-black uppercase tracking-wider transition-all disabled:opacity-50 flex items-center gap-2 cursor-pointer shadow-sm"
-            >
-              <Zap size={14} className={servicesLoadTesting ? "animate-bounce" : ""} />
-              {servicesLoadTesting ? "A Correr Testes..." : "Executar Teste de Stress/Carga"}
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
-            <div className="bg-slate-50 dark:bg-slate-900/50 p-4 rounded-xl border border-slate-100 dark:border-slate-800">
-              <p className="text-[10px] text-slate-400 uppercase font-black tracking-wider mb-1">Mapa de Técnicos</p>
-              <h3 className="text-2xl font-black text-slate-800 dark:text-white">
-                {servicesLoadResults ? `${servicesLoadResults.mapTimeMs}ms` : "--"}
-              </h3>
-              <p className="text-[8px] font-bold uppercase mt-2 text-emerald-500">✔ Meta: &lt;1s (50+ pins)</p>
-            </div>
-
-            <div className="bg-slate-50 dark:bg-slate-900/50 p-4 rounded-xl border border-slate-100 dark:border-slate-800">
-              <p className="text-[10px] text-slate-400 uppercase font-black tracking-wider mb-1">Google Calendar API</p>
-              <h3 className="text-2xl font-black text-slate-800 dark:text-white">
-                {servicesLoadResults ? `${servicesLoadResults.calendarTimeMs}ms` : "--"}
-              </h3>
-              <p className="text-[8px] font-bold uppercase mt-2 text-emerald-500">✔ Meta: &lt;30s / Evento</p>
-            </div>
-
-            <div className="bg-slate-50 dark:bg-slate-900/50 p-4 rounded-xl border border-slate-100 dark:border-slate-800">
-              <p className="text-[10px] text-slate-400 uppercase font-black tracking-wider mb-1">WhatsApp Webhook</p>
-              <h3 className="text-2xl font-black text-slate-800 dark:text-white">
-                {servicesLoadResults ? `${servicesLoadResults.whatsappTimeMs}ms` : "--"}
-              </h3>
-              <p className="text-[8px] font-bold uppercase mt-2 text-emerald-500">✔ Integrado Simulado</p>
-            </div>
-
-            <div className="bg-slate-50 dark:bg-slate-900/50 p-4 rounded-xl border border-slate-100 dark:border-slate-800">
-              <p className="text-[10px] text-slate-400 uppercase font-black tracking-wider mb-1">Disparo Paralelo</p>
-              <h3 className="text-2xl font-black text-slate-800 dark:text-white">
-                {servicesLoadResults ? `${servicesLoadResults.dispatchTimeMs}ms` : "--"}
-              </h3>
-              <p className="text-[8px] font-bold uppercase mt-2 text-emerald-500">✔ SLA Multi-canal</p>
-            </div>
-
-            <div className="bg-slate-50 dark:bg-slate-900/50 p-4 rounded-xl border border-slate-100 dark:border-slate-800">
-              <p className="text-[10px] text-slate-400 uppercase font-black tracking-wider mb-1">Filtro DenseTable</p>
-              <h3 className="text-2xl font-black text-slate-800 dark:text-white">
-                {servicesLoadResults ? `${servicesLoadResults.sortingTimeMs}ms` : "--"}
-              </h3>
-              <p className="text-[8px] font-bold uppercase mt-2 text-emerald-500">✔ Meta: &lt;50ms (1000+ OSs)</p>
-            </div>
-          </div>
-
-          {servicesLoadResults && (
-            <div className="mt-6 bg-slate-900 text-slate-100 rounded-xl p-4 font-mono text-[10px] space-y-1">
-              <p className="text-slate-400 border-b border-slate-800 pb-1 uppercase text-[8px] font-black tracking-wider">Histórico de Execução Diagnóstica</p>
-              {servicesLoadResults.logs.map((log, i) => (
-                <p key={i} className="text-slate-300">{log}</p>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  };
-
   if (isLoading) {
     return <SchedulesSkeleton />;
   }
@@ -1289,23 +1150,12 @@ export function SchedulesView({
         >
           <Bell size={14} /> Central de Notificações
         </button>
-        <button
-          onClick={() => setServicesActiveTab("performance")}
-          className={`flex items-center gap-2 px-4 py-2 border-b-2 text-xs font-black uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
-            servicesActiveTab === "performance"
-              ? "border-brand-500 text-brand-600 dark:text-brand-400"
-              : "border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
-          }`}
-        >
-          <Activity size={14} /> Testes de Carga & Performance
-        </button>
       </div>
 
       {/* RENDER ACTIVE TAB */}
       {servicesActiveTab === "charts" && renderChartsTab()}
       {servicesActiveTab === "map" && renderMapTab()}
       {servicesActiveTab === "notifications" && renderNotificationsTab()}
-      {servicesActiveTab === "performance" && renderPerformanceTab()}
 
       {servicesActiveTab === "schedules" && (
         <>

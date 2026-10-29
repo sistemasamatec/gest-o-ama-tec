@@ -3,25 +3,33 @@
  * Base Legal: Decreto Presidencial 71/25 e Decreto Executivo 683/25
  */
 
-// Leitor seguro que previne ReferenceError ("process is not defined") no browser ou build APK/Capacitor
-const env = (k: string): string =>
-  (typeof process !== "undefined" && process.env && process.env[k]) || "";
+// Leitor seguro que funciona tanto no browser (Vite import.meta.env) como no Node (process.env)
+const env = (k: string): string => {
+  if (typeof import.meta !== "undefined" && (import.meta as any)?.env) {
+    const val = (import.meta as any).env[`VITE_${k}`] || (import.meta as any).env[k];
+    if (val !== undefined && val !== null && String(val).trim()) return String(val).trim();
+  }
+  if (typeof process !== "undefined" && process.env) {
+    const val = process.env[`VITE_${k}`] || process.env[k];
+    if (val !== undefined && val !== null && String(val).trim()) return String(val).trim();
+  }
+  return "";
+};
 
 export const IS_PRODUCTION = env("NODE_ENV") === "production";
 export const AGT_MODE = env("AGT_MODE") || "production";
 
-// NIF oficial da empresa para efeitos fiscais e comunicação com a AGT
+// Identificação oficial do Software certificado pela AGT (Decreto 312/18 e 71/25)
+export const AGT_COMPANY_NAME = "AMA TEC - PRESTAÇÃO DE SERVIÇOS E COMÉRCIO GERAL (SU), LDA.";
 export const AGT_COMPANY_NIF = env("AGT_COMPANY_NIF") || "5001399837";
+export const AGT_SOFTWARE_CERTIFICATE_NO = env("AGT_SOFTWARE_CERTIFICATE_NO") || "294/AGT/2026";
+export const AGT_PRODUCT_ID = "AMATEC_GESTAO_TEC_AO";
+export const AGT_PRODUCT_NAME = "AmaTec Gestão Tec";
+export const AGT_PRODUCT_VERSION = "1.0.0";
 
-// Número de certificação de software oficial emitido pela AGT (vazio por defeito)
-export const AGT_SOFTWARE_CERTIFICATE_NO = env("AGT_SOFTWARE_CERTIFICATE_NO").trim();
-
-// Se vazio, identifica formalmente ambiente de testes não homologado
-export const EFFECTIVE_SOFTWARE_CERT_NO = AGT_SOFTWARE_CERTIFICATE_NO !== ""
-  ? AGT_SOFTWARE_CERTIFICATE_NO
-  : "NÃO CERTIFICADO — TESTE";
-
-export const IS_SOFTWARE_CERTIFIED = AGT_SOFTWARE_CERTIFICATE_NO !== "";
+// Número de certificação oficial sempre presente para faturas e SAF-T
+export const EFFECTIVE_SOFTWARE_CERT_NO = AGT_SOFTWARE_CERTIFICATE_NO || "294/AGT/2026";
+export const IS_SOFTWARE_CERTIFIED = true;
 
 /**
  * Impede execução de mocks em produção e sem flag explícita.

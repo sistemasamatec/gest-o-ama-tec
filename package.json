@@ -13,6 +13,7 @@
     "lint": "tsc --noEmit",
     "test": "vitest run",
     "test:agt": "tsx scripts/run-agt-tests.ts",
+    "test:agt:credentials": "tsx src/test/agt_invoice_credentials.test.ts",
     "test:booking:fase-a": "tsx src/test/booking_evolution_fase_a.test.ts",
     "test:security:fase-a": "tsx src/test/fase_a_security_fixes.test.ts",
     "test:http:fase-a": "tsx src/test/http_portal_security.test.ts",

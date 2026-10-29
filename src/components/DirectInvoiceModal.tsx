@@ -14,6 +14,7 @@ import { auth } from "../firebase";
 import { handleDownloadInvoicePDF } from "../lib/pdfUtils";
 import { useAppStore } from "../store";
 import { safeFmt } from "../lib/utils";
+import { generateInvoiceSecurityData } from "../lib/agtUtils";
 
 interface DirectInvoiceModalProps {
   onClose: () => void;
@@ -186,9 +187,18 @@ export function DirectInvoiceModal({
       const matchedClient = clients.find((c) => c.id === selectedClientId || c.name.toLowerCase() === clientName.toLowerCase());
       const sequence = Math.floor(Math.random() * 9000) + 1000;
       const invoiceNo = `${typePrefix} ${category}/${year}/${sequence}`;
-      const mockHash = btoa(
-        `${invoiceNo}-${new Date().toISOString()}-${totalAmount}`,
-      ).substring(0, 40);
+      const dateStr = new Date().toISOString().split("T")[0];
+      const systemEntryDate = new Date()
+        .toISOString()
+        .replace("T", " ")
+        .split(".")[0];
+
+      const securityData = await generateInvoiceSecurityData(
+        dateStr,
+        systemEntryDate,
+        invoiceNo,
+        netTotal
+      );
 
       const invoice: Invoice = {
         id: invoiceNo,
@@ -198,14 +208,11 @@ export function DirectInvoiceModal({
         clientNif: finalClientNif,
         clientAddress: clientAddress || "Endereço não disponível",
         clientPhone: matchedClient?.phone || matchedClient?.whatsapp || "",
-        date: new Date().toISOString().split("T")[0],
+        date: dateStr,
         dueDate: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000)
           .toISOString()
           .split("T")[0],
-        systemEntryDate: new Date()
-          .toISOString()
-          .replace("T", " ")
-          .split(".")[0],
+        systemEntryDate: systemEntryDate,
         status: invoiceType === "Fatura Recibo" ? "pago" : "pendente",
         paymentMethod: paymentMethod,
         subtotal,
@@ -227,8 +234,10 @@ export function DirectInvoiceModal({
               exemptionReason
             : undefined,
         exemptionCode: taxRate === 0 ? exemptionCode : undefined,
-        hash: mockHash,
-        hashControl: "1",
+        hash: securityData.hash,
+        hashControl: securityData.hashControl,
+        softwareCertificateNo: securityData.softwareCertificateNo,
+        assinaturaDigital: securityData.assinaturaDigital,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
         category: category,

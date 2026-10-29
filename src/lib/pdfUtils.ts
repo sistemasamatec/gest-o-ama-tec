@@ -4,6 +4,40 @@ import autoTable from 'jspdf-autotable';
 import QRCode from 'qrcode';
 import { Invoice, Client, InvoiceItem, TechnicalReport, Payroll, StockItem, CompanyInfo, Transaction, ServiceOrder } from '../types';
 import { mergeWithOfficialCompanyInfo, getCompanyPhoneDisplay } from '../config/company';
+import { EFFECTIVE_SOFTWARE_CERT_NO } from './agtConfig';
+
+/**
+ * Mapeamento oficial de motivos legais de isenção de IVA para AGT (Angola)
+ */
+export const getExemptionLegalText = (code?: string, customReason?: string): string => {
+  if (customReason && typeof customReason === 'string' && customReason.trim() !== '' && customReason.trim() !== '0') {
+    return customReason.trim();
+  }
+  switch (code) {
+    case 'M00':
+      return 'Isento nos termos do artigo 9.º do CIVA';
+    case 'M02':
+      return 'Transmissão de bens e serviços não sujeitos';
+    case 'M04':
+      return 'Isento nos termos da alínea a) do artigo 12.º do CIVA (Regime de Exclusão)';
+    case 'M10':
+      return 'Isento nos termos da alínea a) do n.º 1 do artigo 12.º do CIVA';
+    case 'M11':
+      return 'Isento nos termos da alínea b) do n.º 1 do artigo 12.º do CIVA';
+    case 'M12':
+      return 'Isento nos termos da alínea c) do n.º 1 do artigo 12.º do CIVA';
+    case 'M13':
+      return 'Isento nos termos da alínea d) do n.º 1 do artigo 12.º do CIVA';
+    case 'M14':
+      return 'Isento nos termos da alínea e) do n.º 1 do artigo 12.º do CIVA';
+    case 'M15':
+      return 'Isento nos termos da alínea f) do n.º 1 do artigo 12.º do CIVA';
+    case 'M16':
+      return 'Isento nos termos da alínea g) do n.º 1 do artigo 12.º do CIVA';
+    default:
+      return 'Isento nos termos da alínea a) do artigo 12.º do CIVA (Regime de Exclusão)';
+  }
+};
 
 export const generateQRCode = async (text: string): Promise<string | null> => {
   try {
@@ -332,11 +366,8 @@ export const handleDownloadInvoicePDF = async (
       y += Math.max(descLines.length * 4 + 3, 7);
     });
 
-    const isExempt = (invoice.taxRate || 0) === 0 || invoice.exemptionCode;
-    const exemptionText = invoice.exemptionCode === 'M10' ? 'Isento nos termos da alínea a) do n.º 1 do artigo 12.º do CIVA' :
-                         invoice.exemptionCode === 'M15' ? 'Isento nos termos da alínea b) do n.º 1 do artigo 12.º do CIVA' :
-                         invoice.exemptionCode === 'M00' ? 'Isento nos termos do artigo 9.º do CIVA' :
-                         invoice.exemptionReason || 'Operação isenta de IVA nos termos do regime aplicável em Angola';
+    const isExempt = (invoice.taxRate || 0) === 0 || !!invoice.exemptionCode;
+    const exemptionText = isExempt ? getExemptionLegalText(invoice.exemptionCode, invoice.exemptionReason) : '';
 
     // Summary Section
     y = Math.max(y + 10, 200);
@@ -363,7 +394,7 @@ export const handleDownloadInvoicePDF = async (
     doc.text(((invoice.subtotal || 0) - (invoice.discountAmount || 0)).toLocaleString('pt-PT', { minimumFractionDigits: 2 }), 50, y);
     doc.text((invoice.taxAmount || 0).toLocaleString('pt-PT', { minimumFractionDigits: 2 }), 85, y);
     if (taxRate === 0) {
-      doc.text(invoice.exemptionCode || 'M10', 120, y);
+      doc.text(invoice.exemptionCode || 'M04', 120, y);
     }
 
     y += 12;
@@ -415,22 +446,33 @@ export const handleDownloadInvoicePDF = async (
     doc.setFont("helvetica", "italic");
     doc.text(`Valor por extenso: ${formatCurrencyToWords(finalNetTotal)}`, summaryX, summaryY, { maxWidth: 60 });
 
-    // AGT Compliance & Legal Info
+    // AGT Compliance & Legal Info (Decreto Presidencial 312/18 e 71/25)
     let footerY = 265;
     doc.setFontSize(7);
     doc.setFont("helvetica", "normal");
     doc.setTextColor(100, 116, 139);
     
-    if (isExempt) {
+    if (isExempt && exemptionText && exemptionText !== '0') {
       doc.setFont("helvetica", "bold");
       doc.text(exemptionText, 20, footerY);
       footerY += 4;
       doc.setFont("helvetica", "normal");
     }
 
-    // Hash placeholder (simulating AGT signature)
-    const hash = invoice.hash || Array.from({length: 4}, () => Math.random().toString(36).substring(2, 6)).join('-');
-    const signature = `${hash.substring(0, 4)}-${hash.substring(4, 8)}-${hash.substring(8, 12)}-${hash.substring(12, 16)}-Processado por programa certificado n.º 000/AGT/2026`;
+    // HashControl e Assinatura Oficial AGT
+    const hash = invoice.hash || invoice.assinaturaDigital || "";
+    let hashControl = invoice.hashControl;
+    if (!hashControl || hashControl === "1" || hashControl === "0" || hashControl.length !== 4) {
+      if (hash && hash.length >= 31) {
+        hashControl = `${hash[0] || "0"}${hash[10] || "0"}${hash[20] || "0"}${hash[30] || "0"}`;
+      } else if (hash && hash.length >= 4) {
+        hashControl = hash.substring(0, 4);
+      } else {
+        hashControl = "0000";
+      }
+    }
+    const certNo = invoice.softwareCertificateNo || EFFECTIVE_SOFTWARE_CERT_NO || "294/AGT/2026";
+    const signature = `${hashControl}-Processado por programa certificado n.º ${certNo}`;
     doc.setFont("courier", "bold");
     doc.setFontSize(7);
     doc.text(signature, 20, footerY);

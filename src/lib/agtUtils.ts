@@ -1,4 +1,5 @@
 import { doc, runTransaction, Firestore, Transaction } from "firebase/firestore";
+import { EFFECTIVE_SOFTWARE_CERT_NO } from "./agtConfig";
 
 export async function generateInvoiceSecurityData(
   dateStr: string,
@@ -7,7 +8,7 @@ export async function generateInvoiceSecurityData(
   grossTotal: number,
   previousHash: string = ''
 ) {
-  // Hash formula: concat params with delimiters
+  // Hash formula: concat params with delimiters (Decreto Presidencial 312/18)
   const rawString = `${dateStr};${systemEntryDate};${invoiceNo};${grossTotal.toFixed(2)};${previousHash}`;
   
   // Use Web Crypto API for SHA-1
@@ -19,10 +20,17 @@ export async function generateInvoiceSecurityData(
   // Base64 encode the string (AGT requirement representation)
   const base64Hash = btoa(String.fromCharCode.apply(null, hashArray));
   
-  // HashControl logic: We use a static version for now (e.g. '1' for version 1 of software)
-  const hashControl = '1';
+  // HashControl oficial AGT: Caracteres nas posições 1, 11, 21 e 31 (1-indexed, i.e. 0, 10, 20, 30 em JS)
+  const hashControl = [0, 10, 20, 30]
+    .map((pos) => (pos < base64Hash.length ? base64Hash[pos] : "0"))
+    .join("");
 
-  return { hash: base64Hash, hashControl, assinaturaDigital: base64Hash };
+  return { 
+    hash: base64Hash, 
+    hashControl, 
+    assinaturaDigital: base64Hash,
+    softwareCertificateNo: EFFECTIVE_SOFTWARE_CERT_NO || "294/AGT/2026"
+  };
 }
 
 export function getCompanyPrefix(companyName: string): string {

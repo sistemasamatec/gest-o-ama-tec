@@ -4,8 +4,8 @@ import { db } from "../../../src/firebase.js";
 import { EFFECTIVE_SOFTWARE_CERT_NO, AGT_COMPANY_NIF } from "../../../src/lib/agtConfig.js";
 import { getAgtSigningPrivateKey, getAgtWebhookSecret } from "./secrets.js";
 
-// Standard AGT VAT Exemption Codes in Angola
-export const VALID_EXEMPTION_CODES = ["M00", "M10", "M11", "M12", "M13", "M14", "M15", "M16"];
+// Standard AGT VAT Exemption Codes in Angola (Decreto 312/18 e Regime de Exclusão do CIVA)
+export const VALID_EXEMPTION_CODES = ["M00", "M02", "M04", "M10", "M11", "M12", "M13", "M14", "M15", "M16"];
 
 /**
  * Formula de assinatura digital (Decreto Presidencial 312/18 e atualizações):

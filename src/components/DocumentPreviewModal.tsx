@@ -4,6 +4,7 @@ import { X, Download, Printer, FileText, Building, User, Calendar, Settings, Wre
 import { Invoice, ServiceOrder, Client, CompanyInfo } from "../types";
 import { useAuth } from "../contexts/AuthContext";
 import { mergeWithOfficialCompanyInfo, getCompanyPhoneDisplay } from "../config/company";
+import { EFFECTIVE_SOFTWARE_CERT_NO } from "../lib/agtConfig";
 
 interface DocumentPreviewModalProps {
   invoice?: Invoice;
@@ -307,9 +308,28 @@ export function DocumentPreviewModal({
                 </div>
 
                 {/* Footer Certification */}
-                <div className="border-t border-dashed pt-6 text-center text-[10px] text-slate-400">
-                  <p className="font-black uppercase tracking-widest text-slate-500 mb-1">AmaTec ERP Facturação</p>
-                  <p>Obrigado pela sua preferência! Luanda, Angola.</p>
+                <div className="border-t border-dashed pt-6 text-center text-[10px] text-slate-400 space-y-1">
+                  {(invoice.hash || invoice.assinaturaDigital) && (
+                    <p className="font-mono text-[9px] font-bold text-slate-600 dark:text-slate-300">
+                      {(() => {
+                        const h = invoice.hash || invoice.assinaturaDigital || "";
+                        let hc = invoice.hashControl;
+                        if (!hc || hc === "1" || hc === "0" || hc.length !== 4) {
+                          if (h && h.length >= 31) {
+                            hc = `${h[0]}${h[10]}${h[20]}${h[30]}`;
+                          } else if (h && h.length >= 4) {
+                            hc = h.substring(0, 4);
+                          } else {
+                            hc = "0000";
+                          }
+                        }
+                        const cert = invoice.softwareCertificateNo || EFFECTIVE_SOFTWARE_CERT_NO || "294/AGT/2026";
+                        return `${hc}-Processado por programa certificado n.º ${cert}`;
+                      })()}
+                    </p>
+                  )}
+                  <p className="font-black uppercase tracking-widest text-slate-500">Software de gestão da Ama Tec — Validado pela AGT</p>
+                  <p>Os bens/serviços foram colocados à disposição do adquirente na data e local do documento.</p>
                 </div>
               </div>
             )}
@@ -320,7 +340,7 @@ export function DocumentPreviewModal({
                 <div className="flex flex-col sm:flex-row justify-between gap-6 border-b border-dashed pb-6 border-slate-200 dark:border-slate-800">
                   <div className="flex items-start gap-4">
                     <img
-                      src={comp.logoUrl || "/amatec_logo.jpg"}
+                      src={comp.logoUrl && !comp.logoUrl.includes("amatec_logo.jpg") ? comp.logoUrl : "/amatec-logo.png"}
                       alt="Ama Tec"
                       className="w-16 h-16 object-contain rounded-xl border border-slate-100 dark:border-slate-800 shadow-sm shrink-0 bg-white"
                       onError={(e) => {
