@@ -43,7 +43,10 @@ if (process.env.NODE_ENV !== "production" && isPublishedService) {
   process.exit(1);
 }
 
-const resend = new Resend(process.env.RESEND_API_KEY);
+const getResendClient = () => {
+  const apiKey = process.env.RESEND_API_KEY;
+  return apiKey ? new Resend(apiKey) : null;
+};
 
 async function startServer() {
   const app = express();
@@ -1562,13 +1565,14 @@ async function startServer() {
     
     console.log(`[Email] Sending to ${to}: ${subject}`);
 
-    if (!process.env.RESEND_API_KEY) {
+    const resendClient = getResendClient();
+    if (!resendClient) {
       console.warn("Resend API key not configured. Mocking success.");
       return res.json({ success: true, mock: true });
     }
 
     try {
-      const { data, error } = await resend.emails.send({
+      const { data, error } = await resendClient.emails.send({
         from: "Sistema AmaTec <onboarding@resend.dev>", // replace with your verified domain
         to,
         subject,
@@ -2253,7 +2257,8 @@ Elabore um painel de inteligência de negócio focado em autonomia e rentabilida
       let emailSent = false;
       let emailError = "";
 
-      if (process.env.RESEND_API_KEY && passwordResetLink) {
+      const resendClient = getResendClient();
+      if (resendClient && passwordResetLink) {
         try {
           const host = req.get("host") || "localhost:3000";
           const protocol = req.headers["x-forwarded-proto"] || req.protocol || "http";
@@ -2298,7 +2303,7 @@ Elabore um painel de inteligência de negócio focado em autonomia e rentabilida
             </html>
           `;
 
-          await resend.emails.send({
+          await resendClient.emails.send({
             from: process.env.EMAIL_FROM || "AmaTec 365 <onboarding@resend.dev>",
             to: partnerEmail,
             subject: `Convite de Acesso ao Portal do Parceiro — Ama Tec 365 (${companyName})`,
