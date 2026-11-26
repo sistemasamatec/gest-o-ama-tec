@@ -46,14 +46,14 @@ export const ALL_TABS = [
     icon: <LayoutDashboard size={20} />,
     label: "Início",
     section: "KATUKESA",
-    roles: ["admin", "gerente", "tecnico", "vendedor", "financeiro", "rh"],
+    roles: ["admin", "gerente", "tecnico", "vendedor", "financeiro", "rh", "caixa"],
   },
   {
     id: "geo_attendance",
     icon: <Clock size={20} />,
     label: "Ponto Geo",
     section: "KATUKESA",
-    roles: ["admin", "gerente", "tecnico", "vendedor", "financeiro", "rh"],
+    roles: ["admin", "gerente", "tecnico", "vendedor", "financeiro", "rh", "caixa"],
   },
   {
     id: "crm",
@@ -67,7 +67,7 @@ export const ALL_TABS = [
     icon: <ShoppingCart size={20} />,
     label: "POS / Ponto de Venda",
     section: "KATUKESA",
-    roles: ["admin", "gerente", "tecnico", "vendedor", "financeiro", "rh"],
+    roles: ["admin", "gerente", "tecnico", "vendedor", "financeiro", "rh", "caixa"],
   },
   {
     id: "analytics",
@@ -124,14 +124,14 @@ export const ALL_TABS = [
     icon: <Palmtree size={20} />,
     label: "Minhas Ausências",
     section: "BUKULU",
-    roles: ["admin", "gerente", "tecnico", "vendedor", "financeiro", "rh"],
+    roles: ["admin", "gerente", "tecnico", "vendedor", "financeiro", "rh", "caixa"],
   },
   {
     id: "internal_documents",
     icon: <FileCheck size={20} />,
     label: "Normas Internas",
     section: "BUKULU",
-    roles: ["admin", "gerente", "tecnico", "vendedor", "financeiro", "rh"],
+    roles: ["admin", "gerente", "tecnico", "vendedor", "financeiro", "rh", "caixa"],
   },
   {
     id: "users",
@@ -161,21 +161,21 @@ export const ALL_TABS = [
     icon: <Calendar size={20} />,
     label: "Agendamentos",
     section: "AMA TEC",
-    roles: ["admin", "gerente", "tecnico", "vendedor", "financeiro", "rh"],
+    roles: ["admin", "gerente", "tecnico", "vendedor", "financeiro", "rh", "caixa"],
   },
   {
     id: "bookings",
     icon: <Globe size={20} />,
     label: "Pedidos do Site",
     section: "AMA TEC",
-    roles: ["admin", "gerente", "tecnico", "vendedor", "financeiro", "rh"],
+    roles: ["admin", "gerente", "tecnico", "vendedor", "financeiro", "rh", "caixa"],
   },
   {
     id: "os",
     icon: <ClipboardList size={20} />,
     label: "Ordens de Serviço",
     section: "AMA TEC",
-    roles: ["admin", "gerente", "tecnico", "vendedor", "financeiro", "rh"],
+    roles: ["admin", "gerente", "tecnico", "vendedor", "financeiro", "rh", "caixa"],
   },
   {
     id: "equipment",
@@ -189,28 +189,28 @@ export const ALL_TABS = [
     icon: <Users size={20} />,
     label: "Clientes",
     section: "AMA TEC",
-    roles: ["admin", "gerente", "tecnico", "vendedor", "financeiro", "rh"],
+    roles: ["admin", "gerente", "tecnico", "vendedor", "financeiro", "rh", "caixa"],
   },
   {
     id: "stock",
     icon: <Package size={20} />,
     label: "Stock Comercial / Peças",
     section: "AMA TEC",
-    roles: ["admin", "gerente", "tecnico", "vendedor", "financeiro", "rh"],
+    roles: ["admin", "gerente", "tecnico", "vendedor", "financeiro", "rh", "caixa"],
   },
   {
     id: "internal_inventory",
     icon: <Boxes size={20} />,
     label: "Inventário & Património",
     section: "AMA TEC",
-    roles: ["admin", "gerente", "tecnico", "vendedor", "financeiro", "rh"],
+    roles: ["admin", "gerente", "tecnico", "vendedor", "financeiro", "rh", "caixa"],
   },
   {
     id: "official_documents",
     icon: <FileText size={20} />,
     label: "Documentos Oficiais",
     section: "AMA TEC",
-    roles: ["admin", "gerente", "tecnico", "vendedor", "financeiro", "rh"],
+    roles: ["admin", "gerente", "tecnico", "vendedor", "financeiro", "rh", "caixa"],
   },
 ];
 
@@ -235,8 +235,10 @@ export function Sidebar({
   const { can, role } = usePermission();
   const [isHovered, setIsHovered] = React.useState(false);
 
+  const effectiveRole = (role || "tecnico").trim().toLowerCase();
+
   const tabs = ALL_TABS.filter((tab) => {
-    if (role === "tecnico") {
+    if (effectiveRole === "tecnico") {
       const allowed = [
         "dashboard",
         "geo_attendance",
@@ -255,11 +257,11 @@ export function Sidebar({
     }
 
     if (tab.id === "finance") return can("manage_finance");
-    if (tab.id === "hr") return role === "admin" || role === "gerente" || role === "rh";
-    if (tab.id === "settings") return role === "admin" || role === "gerente";
+    if (tab.id === "hr") return effectiveRole === "admin" || effectiveRole === "gerente" || effectiveRole === "rh";
+    if (tab.id === "settings") return effectiveRole === "admin" || effectiveRole === "gerente";
     if (tab.id === "users") return can("manage_team");
 
-    return tab.roles.includes(role || "tecnico");
+    return tab.roles.includes(effectiveRole);
   });
 
   const isExpanded = isDesktop ? (sidebarOpen || isHovered) : sidebarOpen;

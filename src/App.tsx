@@ -855,13 +855,13 @@ function App() {
     if (!user) return;
     if (!currentUserData) return;
 
-    const role = currentUserData.role || "";
+    const role = (currentUserData.role || "").trim().toLowerCase();
 
     const canReadLeads = ["admin", "gerente", "vendedor"].includes(role);
-    const canReadClients = ["admin", "gerente", "vendedor", "financeiro", "tecnico"].includes(role);
-    const canReadStockAndEquipment = ["admin", "gerente", "tecnico", "vendedor"].includes(role);
-    const canReadOrdersAndSchedules = ["admin", "gerente", "tecnico", "vendedor"].includes(role);
-    const canReadHR = ["admin", "rh"].includes(role);
+    const canReadClients = ["admin", "gerente", "vendedor", "financeiro", "tecnico", "caixa"].includes(role);
+    const canReadStockAndEquipment = ["admin", "gerente", "tecnico", "vendedor", "caixa"].includes(role);
+    const canReadOrdersAndSchedules = ["admin", "gerente", "tecnico", "vendedor", "caixa"].includes(role);
+    const canReadHR = ["admin", "gerente", "rh"].includes(role);
     const canReadFinance = ["admin", "gerente", "financeiro"].includes(role);
     const canReadAdminGerente = ["admin", "gerente"].includes(role);
     const canReadAudit = ["admin"].includes(role);
@@ -961,7 +961,7 @@ function App() {
     }
 
     // 5. Orders, Schedules, Bookings, Equipment, Reports (Gated by activeTab)
-    if (["dashboard", "os", "kanban", "schedules", "bookings", "equipment", "reports", "invoices", "finance", "clients"].includes(activeTab)) {
+    if (["dashboard", "os", "kanban", "schedules", "bookings", "equipment", "reports", "invoices", "finance", "clients", "pos", "analytics", "zone_intelligence", "my_leaves", "official_documents"].includes(activeTab)) {
       if (canReadOrdersAndSchedules) {
         unsubs.push(
           onSnapshot(
@@ -1203,7 +1203,7 @@ function App() {
     }
 
     // 7. Finance, Invoices, POS Shifts, Purchases, Suppliers (Gated by activeTab)
-    if (["dashboard", "finance", "invoices", "pos", "online_purchases", "suppliers", "procurement"].includes(activeTab)) {
+    if (["dashboard", "finance", "invoices", "payroll", "analytics", "pos", "online_purchases", "suppliers", "procurement"].includes(activeTab)) {
       if (canReadFinance) {
         unsubs.push(
           onSnapshot(
@@ -1343,7 +1343,7 @@ function App() {
     }
 
     // 8. Human Resources (Gated by activeTab)
-    if (["rh", "team", "employees", "payroll", "attendance", "leave", "recruitment"].includes(activeTab)) {
+    if (["hr", "rh", "team", "employees", "payroll", "attendance", "leave", "my_leaves", "recruitment", "analytics", "finance", "occupational_health"].includes(activeTab)) {
       if (canReadHR) {
         unsubs.push(
           onSnapshot(
@@ -1442,7 +1442,7 @@ function App() {
     }
 
     // 9. Admin, Audit, Notification Configs, Official Documents (Gated by activeTab)
-    if (["audit", "notifications", "official_docs", "settings", "admin"].includes(activeTab)) {
+    if (["audit", "notifications", "official_documents", "official_docs", "settings", "sync", "admin", "internal_documents"].includes(activeTab)) {
       if (canReadAudit) {
         unsubs.push(
           onSnapshot(
@@ -1480,7 +1480,11 @@ function App() {
               handleAsyncError(error, OperationType.LIST, "notification_configs"),
           )
         );
+      } else {
+        setNotificationConfigs([]);
+      }
 
+      if (canReadOrdersAndSchedules || canReadAdminGerente || canReadHR || canReadFinance) {
         unsubs.push(
           onSnapshot(
             query(collection(db, "official_documents"), orderBy("createdAt", "desc"), limit(100)),
@@ -1495,7 +1499,6 @@ function App() {
           )
         );
       } else {
-        setNotificationConfigs([]);
         setOfficialDocuments([]);
       }
     }
@@ -1506,7 +1509,7 @@ function App() {
   }, [user?.uid, currentUserData?.id, currentUserData?.role, activeTab]);
 
   useEffect(() => {
-    if (!user || currentUserData?.role !== "admin") {
+    if (!user || role !== "admin") {
       setUsers([]);
       return;
     }
@@ -1524,7 +1527,7 @@ function App() {
     );
 
     return () => unsubUsers();
-  }, [user?.uid, currentUserData?.role]);
+  }, [user?.uid, role]);
 
   
   // Fetch Cutoff Settings globally
@@ -4893,7 +4896,7 @@ function App() {
           />
         );
       case "users":
-        if (currentUserData?.role !== "admin")
+        if (role !== "admin")
           return (
             <Dashboard
               equipment={equipment}
@@ -5465,16 +5468,17 @@ function App() {
             if (!tabInfo) return null;
 
             // Apply permission/role filtering
-            if (role === "tecnico") {
-              const allowed = ["dashboard", "geo_attendance", "os", "schedules", "equipment", "stock", "clients"];
+            const effectiveMobileRole = (role || "tecnico").trim().toLowerCase();
+            if (effectiveMobileRole === "tecnico") {
+              const allowed = ["dashboard", "geo_attendance", "os", "schedules", "equipment", "stock", "internal_inventory", "clients", "my_leaves", "internal_documents", "official_documents", "occupational_health"];
               if (!allowed.includes(tabId)) return null;
             }
 
             if (tabId === "finance" && !can("manage_finance")) return null;
-            if (tabId === "hr" && !(role === "admin" || role === "gerente" || role === "rh")) return null;
-            if (tabId === "settings" && !(role === "admin" || role === "gerente")) return null;
+            if (tabId === "hr" && !(effectiveMobileRole === "admin" || effectiveMobileRole === "gerente" || effectiveMobileRole === "rh")) return null;
+            if (tabId === "settings" && !(effectiveMobileRole === "admin" || effectiveMobileRole === "gerente")) return null;
             if (tabId === "users" && !can("manage_team")) return null;
-            if (!tabInfo.roles.includes(role || "tecnico")) return null;
+            if (!tabInfo.roles.includes(effectiveMobileRole)) return null;
 
             return (
               <div

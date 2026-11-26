@@ -132,6 +132,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 }) => {
   const { currentUserData, companyInfo: contextCompanyInfo } = useAuth();
   const [activeTab, setActiveTab] = useState<"geral" | "notifications" | "sync" | "audit" | "negotiation" | "backup" | "web" | "saft">(initialTab as any);
+
+  useEffect(() => {
+    if (initialTab) {
+      setActiveTab(initialTab as any);
+    }
+  }, [initialTab]);
   const [loading, setLoading] = useState(true);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [saving, setSaving] = useState(false);

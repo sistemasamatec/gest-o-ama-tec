@@ -352,6 +352,16 @@ export function FinanceView({
     | "notificacoes"
   >(initialSubTab);
 
+  useEffect(() => {
+    if (initialSubTab) {
+      setActiveSubTab(initialSubTab);
+    }
+  }, [initialSubTab]);
+
+  const normalizedRole = String(currentUserRole || "").trim().toLowerCase();
+  const canViewManagementFinance = ["admin", "gerente", "financeiro"].includes(normalizedRole);
+  const canViewAdminFinanceTools = ["admin", "gerente"].includes(normalizedRole);
+
   const [isInitialLoading, setIsInitialLoading] = useState(true);
 
   // Monitor arrival of real Firestore data to transition smoothly from skeleton
@@ -2181,7 +2191,7 @@ export function FinanceView({
                   icon: Wallet,
                   color: "text-emerald-500",
                 },
-                ...(currentUserRole === "admin" || currentUserRole === "gerente" ? [
+                ...(canViewManagementFinance ? [
                   {
                     id: "reports",
                     label: "Relatórios",
@@ -2206,6 +2216,8 @@ export function FinanceView({
                     icon: Scale,
                     color: "text-cyan-500",
                   },
+                ] : []),
+                ...(canViewAdminFinanceTools ? [
                   {
                     id: "audit",
                     label: "Auditoria",
@@ -2246,7 +2258,7 @@ export function FinanceView({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {(currentUserRole === "admin" || currentUserRole === "gerente") && (
+          {canViewManagementFinance && (
             <div className="md:col-span-2 bg-brand-gradient p-8 rounded-2xl text-white shadow-xl shadow-brand-accent/20 relative overflow-hidden group">
               <div className="relative z-10 flex flex-col h-full justify-between">
                 <div>
@@ -2304,7 +2316,7 @@ export function FinanceView({
             </div>
           )}
 
-          <div className={`bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex flex-col justify-between transition-colors ${(currentUserRole === "admin" || currentUserRole === "gerente") ? '' : 'md:col-span-3'}`}>
+          <div className={`bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex flex-col justify-between transition-colors ${canViewManagementFinance ? '' : 'md:col-span-3'}`}>
             <div className="space-y-4">
               <p className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest hidden sm:block">
                 Ações Rápidas

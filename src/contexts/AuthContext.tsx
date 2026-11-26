@@ -21,6 +21,29 @@ import { AppUser, CompanyInfo } from "../types";
 import { OFFICIAL_COMPANY_INFO, mergeWithOfficialCompanyInfo } from "../config/company";
 
 import { handleFirestoreError, OperationType } from "../firebaseUtils";
+import { normalizeRole } from "../utils/rbac";
+
+const MASTER_ADMIN_EMAIL = "josuefranciscojaime@gmail.com";
+const MASTER_GERENTE_EMAIL = "amatec.electronica@gmail.com";
+
+const getMasterRoleForEmail = (email?: string | null): AppUser["role"] | undefined => {
+  const normalizedEmail = (email || "").trim().toLowerCase();
+  if (normalizedEmail === MASTER_ADMIN_EMAIL) return "admin";
+  if (normalizedEmail === MASTER_GERENTE_EMAIL) return "gerente";
+  return undefined;
+};
+
+const getDefaultNameForEmail = (
+  email?: string | null,
+  displayName?: string | null,
+  role?: AppUser["role"],
+): string => {
+  if (displayName && displayName.trim()) return displayName.trim();
+  if (role === "admin") return "Josué Francisco Jaime";
+  if (role === "gerente") return "Ama Tec";
+  if (email && email.includes("@")) return email.split("@")[0];
+  return "Utilizador Técnico";
+};
 
 let isSigningIn = false;
 let cachedAccessToken: string | null = typeof window !== "undefined" ? localStorage.getItem("google_access_token") : null;
@@ -236,6 +259,27 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     if (!user) return;
 
     let unsubEmpresa: (() => void) | null = null;
+    let cancelled = false;
+
+    const findExistingUserByEmail = async (email: string): Promise<Record<string, any> | null> => {
+      const candidates = Array.from(new Set([email, email.trim().toLowerCase()].filter(Boolean)));
+      for (const candidate of candidates) {
+        try {
+          const q = query(collection(db, "users"), where("email", "==", candidate));
+          const snap = await getDocs(q);
+          const matched = snap.docs.find((d) => {
+            const data = d.data() || {};
+            return normalizeRole(data.role || data.perfil || data.funcao) !== undefined;
+          }) || snap.docs[0];
+          if (matched) {
+            return matched.data() || null;
+          }
+        } catch (queryErr) {
+          console.warn("Could not query existing user by email:", queryErr);
+        }
+      }
+      return null;
+    };
 
     const unsubUser = onSnapshot(
       doc(db, "users", user.uid),
@@ -243,10 +287,20 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         try {
           if (docSnapshot.exists()) {
             const rawData = docSnapshot.data() || {};
+            const emailToCheck = user.email || rawData.email || "";
+            const masterRole = getMasterRoleForEmail(emailToCheck);
+            const rawParsedRole = normalizeRole(rawData.role || rawData.perfil || rawData.funcao);
+            const initialEffectiveRole: AppUser["role"] = masterRole || rawParsedRole || "tecnico";
+
             const userData = {
               id: docSnapshot.id,
+              uid: rawData.uid || user.uid,
               companyId: rawData.companyId || "amatec",
               ...rawData,
+              email: rawData.email || user.email || "",
+              name: rawData.name || getDefaultNameForEmail(emailToCheck, user.displayName, initialEffectiveRole),
+              role: initialEffectiveRole,
+              ...(masterRole === "admin" ? { isSuperAdmin: true } : {}),
             } as AppUser;
 
             if (userData.status === "inactive") {
@@ -260,6 +314,47 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                 "A sua conta está desativada. Contacte o administrador.",
               );
               return;
+            }
+
+            // Sincronizar o documento Firestore para contas master caso esteja desatualizado
+            if (
+              masterRole &&
+              (rawData.role !== masterRole ||
+                !rawData.companyId ||
+                (masterRole === "admin" && rawData.isSuperAdmin !== true))
+            ) {
+              setDoc(
+                doc(db, "users", user.uid),
+                {
+                  uid: user.uid,
+                  email: user.email || rawData.email || "",
+                  name: userData.name,
+                  role: masterRole,
+                  companyId: rawData.companyId || "amatec",
+                  status: rawData.status || "active",
+                  ...(masterRole === "admin" ? { isSuperAdmin: true } : {}),
+                  updatedAt: serverTimestamp(),
+                },
+                { merge: true },
+              ).catch(() => {});
+            }
+
+            // Se o documento existir mas não tiver role (criado por regra self-create), tentar resolver por e-mail
+            if (!masterRole && !rawParsedRole && emailToCheck) {
+              findExistingUserByEmail(emailToCheck).then((existingData) => {
+                if (cancelled || !existingData) return;
+                const matchedRole = normalizeRole(existingData.role || existingData.perfil || existingData.funcao);
+                if (matchedRole && matchedRole !== userData.role) {
+                  const enrichedUser: AppUser = {
+                    ...userData,
+                    role: matchedRole,
+                    name: rawData.name || existingData.name || userData.name,
+                    companyId: rawData.companyId || existingData.companyId || "amatec",
+                  };
+                  localStorage.setItem(`cached_user_${user.uid}`, JSON.stringify(enrichedUser));
+                  setCurrentUserData(enrichedUser);
+                }
+              });
             }
 
             localStorage.setItem(`cached_user_${user.uid}`, JSON.stringify(userData));
@@ -368,28 +463,35 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             console.log("User doc does not exist yet, but user is on invite page. Skipping auto-signout.");
             setAuthLoading(false);
           } else {
-            // Auto-create doc for technical/field user or initialize fallback profile immediately
+            // Auto-create doc for user or initialize profile from email/master lookup before setting state
             (async () => {
-              let userRole = "tecnico";
-              let userName = user.displayName || (user.email ? user.email.split("@")[0] : "Utilizador Técnico");
+              const masterRole = getMasterRoleForEmail(user.email);
+              let userRole: AppUser["role"] = masterRole || "tecnico";
+              let userName = getDefaultNameForEmail(user.email, user.displayName, userRole);
+              let resolvedCompanyId = "amatec";
 
-              if (user.email === "josuefranciscojaime@gmail.com") {
-                userRole = "admin";
-                userName = "Josué Francisco Jaime";
-              } else if (user.email === "amatec.electronica@gmail.com") {
-                userRole = "gerente";
-                userName = "Ama Tec";
+              if (!masterRole && user.email) {
+                const existingData = await findExistingUserByEmail(user.email);
+                if (cancelled) return;
+                if (existingData) {
+                  const matchedRole = normalizeRole(existingData.role || existingData.perfil || existingData.funcao);
+                  if (matchedRole) userRole = matchedRole;
+                  if (existingData.name) userName = existingData.name;
+                  if (existingData.companyId) resolvedCompanyId = existingData.companyId;
+                }
               }
 
-              // Create local profile immediately to prevent UI blocking
+              if (cancelled) return;
+
               const localUser: AppUser = {
                 id: user.uid,
                 uid: user.uid,
                 name: userName,
                 email: user.email || "",
-                role: userRole as any,
-                companyId: "amatec",
+                role: userRole,
+                companyId: resolvedCompanyId,
                 status: "active",
+                ...(masterRole === "admin" ? { isSuperAdmin: true } : {}),
                 createdAt: new Date().toISOString(),
                 updatedAt: new Date().toISOString(),
               };
@@ -422,30 +524,30 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
               setAuthLoading(false);
 
               try {
-                if (user.email && user.email !== "josuefranciscojaime@gmail.com" && user.email !== "amatec.electronica@gmail.com") {
-                  try {
-                    const q = query(collection(db, "users"), where("email", "==", user.email));
-                    const snap = await getDocs(q);
-                    if (!snap.empty) {
-                      const existingData = snap.docs[0].data();
-                      if (existingData.role) userRole = existingData.role;
-                      if (existingData.name) userName = existingData.name;
+                // Contas master (isManagement() == true nas regras) podem escrever role/companyId/isSuperAdmin;
+                // restantes utilizadores criam o próprio documento sem campos restritos conforme firestore.rules:83.
+                const userDocPayload: Record<string, any> = masterRole
+                  ? {
+                      uid: user.uid,
+                      name: userName,
+                      email: user.email || "",
+                      role: userRole,
+                      companyId: resolvedCompanyId,
+                      status: "active",
+                      ...(masterRole === "admin" ? { isSuperAdmin: true } : {}),
+                      createdAt: serverTimestamp(),
+                      updatedAt: serverTimestamp(),
                     }
-                  } catch (queryErr) {
-                    console.warn("Could not query existing user by email, proceeding with default profile:", queryErr);
-                  }
-                }
+                  : {
+                      uid: user.uid,
+                      name: userName,
+                      email: user.email || "",
+                      status: "active",
+                      createdAt: serverTimestamp(),
+                      updatedAt: serverTimestamp(),
+                    };
 
-                await setDoc(doc(db, "users", user.uid), {
-                  uid: user.uid,
-                  name: userName,
-                  email: user.email || "",
-                  role: userRole,
-                  companyId: "amatec",
-                  status: "active",
-                  createdAt: serverTimestamp(),
-                  updatedAt: serverTimestamp(),
-                }, { merge: true });
+                await setDoc(doc(db, "users", user.uid), userDocPayload, { merge: true });
 
                 // Also ensure company doc exists with full default metadata
                 try {
@@ -501,25 +603,35 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         }
 
         // Recover user data from cache or build fallback user profile
+        const masterRole = getMasterRoleForEmail(user.email);
         const cachedUserStr = localStorage.getItem(`cached_user_${user.uid}`);
         let restoredUser: AppUser | null = null;
         if (cachedUserStr) {
           try {
-            restoredUser = JSON.parse(cachedUserStr);
+            const parsed = JSON.parse(cachedUserStr);
+            const cachedRole = normalizeRole(parsed?.role || parsed?.perfil || parsed?.funcao);
+            restoredUser = {
+              ...parsed,
+              role: masterRole || cachedRole || "tecnico",
+              companyId: parsed?.companyId || "amatec",
+              ...(masterRole === "admin" ? { isSuperAdmin: true } : {}),
+            } as AppUser;
           } catch (e) {
             console.warn("Error parsing cached user data:", e);
           }
         }
 
         if (!restoredUser) {
+          const fallbackRole: AppUser["role"] = masterRole || "tecnico";
           restoredUser = {
             id: user.uid,
             uid: user.uid,
-            name: user.displayName || (user.email === "josuefranciscojaime@gmail.com" ? "Josué Jaime" : user.email ? user.email.split("@")[0] : "Utilizador"),
+            name: getDefaultNameForEmail(user.email, user.displayName, fallbackRole),
             email: user.email || "",
-            role: user.email === "josuefranciscojaime@gmail.com" ? "admin" : "tecnico",
+            role: fallbackRole,
             companyId: "amatec",
             status: "active",
+            ...(masterRole === "admin" ? { isSuperAdmin: true } : {}),
             createdAt: new Date().toISOString(),
           } as AppUser;
         }
@@ -530,6 +642,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     );
 
     return () => {
+      cancelled = true;
       unsubUser();
       if (unsubEmpresa) unsubEmpresa();
     };

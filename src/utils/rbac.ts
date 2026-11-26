@@ -18,61 +18,73 @@ export type Action =
   | 'manage_internal_documents'
   | 'admin_all';
 
-export const canManageInternalDocuments = (role?: UserRole): boolean => {
-  return role === 'admin' || role === 'gerente' || role === 'rh';
+export const normalizeRole = (role?: unknown): UserRole | undefined => {
+  if (typeof role !== 'string') return undefined;
+  const cleaned = role.trim().toLowerCase();
+  const valid: UserRole[] = ['admin', 'gerente', 'caixa', 'tecnico', 'vendedor', 'financeiro', 'rh'];
+  return valid.includes(cleaned as UserRole) ? (cleaned as UserRole) : undefined;
+};
+
+export const canManageInternalDocuments = (role?: UserRole | string): boolean => {
+  const r = normalizeRole(role);
+  return r === 'admin' || r === 'gerente' || r === 'rh';
 };
 
 /**
  * Verifica se o utilizador pode emitir faturas normais (FT, FR, Pro forma)
  */
-export const canCreateInvoices = (role?: UserRole): boolean => {
-  return role === 'admin' || role === 'gerente' || role === 'caixa';
+export const canCreateInvoices = (role?: UserRole | string): boolean => {
+  const r = normalizeRole(role);
+  return r === 'admin' || r === 'gerente' || r === 'caixa';
 };
 
 /**
  * Verifica se o utilizador pode autorizar e emitir Notas de Crédito / Débito (retificações)
  */
-export const canIssueCreditNotes = (role?: UserRole): boolean => {
-  return role === 'admin' || role === 'gerente';
+export const canIssueCreditNotes = (role?: UserRole | string): boolean => {
+  const r = normalizeRole(role);
+  return r === 'admin' || r === 'gerente';
 };
 
 export const hasPermission = (user: AppUser | null, action: Action): boolean => {
   if (!user) return false;
-  if (user.role === 'admin') return true;
+  const r = normalizeRole((user as any).role || (user as any).perfil || (user as any).funcao);
+  if (!r) return false;
+  if (r === 'admin') return true;
 
   switch (action) {
     case 'manage_internal_documents':
-      return user.role === 'gerente' || user.role === 'rh';
+      return r === 'gerente' || r === 'rh';
     case 'canRequestOwnLeave':
-      return user.role === 'tecnico' || user.role === 'caixa' || user.role === 'vendedor' || user.role === 'financeiro' || user.role === 'rh' || user.role === 'gerente';
+      return r === 'tecnico' || r === 'caixa' || r === 'vendedor' || r === 'financeiro' || r === 'rh' || r === 'gerente';
     case 'manage_team':
       return false; // apenas admin
     case 'view_dashboard':
-      return user.role === 'gerente';
+      return r === 'gerente';
     case 'manage_finance':
-      return user.role === 'financeiro' || user.role === 'gerente';
+      return r === 'financeiro' || r === 'gerente';
     case 'manage_stock':
       // Apenas Admin, Gerente e Vendedor gerenciam stock (adicionar, editar, apagar, dar entrada/saída direta)
-      return user.role === 'gerente' || user.role === 'vendedor';
+      return r === 'gerente' || r === 'vendedor';
     case 'view_stock':
       return true; // Técnico e Caixa podem consultar stock e produtos
     case 'manage_patrimonio':
       // Técnico NÃO pode criar, editar ou eliminar património
-      return user.role === 'gerente';
+      return r === 'gerente';
     case 'view_patrimonio':
       return true; // Técnico pode consultar património atribuído
     case 'request_material':
-      return user.role === 'tecnico' || user.role === 'gerente' || user.role === 'vendedor'; // Solicitar material ao armazém
+      return r === 'tecnico' || r === 'gerente' || r === 'vendedor'; // Solicitar material ao armazém
     case 'physical_inventory':
-      return user.role === 'tecnico' || user.role === 'gerente'; // Realizar inventário físico
+      return r === 'tecnico' || r === 'gerente'; // Realizar inventário físico
     case 'manage_invoices':
-      return user.role === 'financeiro' || user.role === 'gerente' || user.role === 'vendedor' || user.role === 'caixa';
+      return r === 'financeiro' || r === 'gerente' || r === 'vendedor' || r === 'caixa';
     case 'repair_equipment':
-      return user.role === 'tecnico' || user.role === 'gerente';
+      return r === 'tecnico' || r === 'gerente';
     case 'view_clients_readonly':
-      return user.role === 'tecnico' || user.role === 'gerente' || user.role === 'vendedor' || user.role === 'financeiro' || user.role === 'rh' || user.role === 'caixa';
+      return r === 'tecnico' || r === 'gerente' || r === 'vendedor' || r === 'financeiro' || r === 'rh' || r === 'caixa';
     case 'manage_schedules':
-      return user.role === 'tecnico' || user.role === 'gerente' || user.role === 'vendedor' || user.role === 'financeiro' || user.role === 'rh' || user.role === 'caixa';
+      return r === 'tecnico' || r === 'gerente' || r === 'vendedor' || r === 'financeiro' || r === 'rh' || r === 'caixa';
     case 'admin_all':
       return false;
     default:

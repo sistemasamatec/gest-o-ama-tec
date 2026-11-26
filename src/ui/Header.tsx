@@ -81,27 +81,42 @@ export const Header: React.FC<HeaderProps> = ({
                 darkMode ? "text-white" : "text-slate-900"
               }`}
             >
-              {activeTab === "dashboard"
-                ? "Painel de Controlo"
-                : activeTab === "bookings"
-                  ? "Pedidos do Site (Bookings)"
-                  : activeTab === "clients"
-                    ? "Gestão de Clientes"
-                    : activeTab === "os"
-                      ? "Ordens de Serviço"
-                      : activeTab === "finance"
-                        ? "Gestão Financeira"
-                        : activeTab === "stock"
-                          ? "Inventário & Stock"
-                          : activeTab === "employees"
-                            ? "Gestão de Equipa"
-                            : activeTab === "equipment"
-                              ? "Equipamentos"
-                              : activeTab === "users"
-                                ? "Utilizadores"
-                                : activeTab === "connect"
-                                  ? "AmaTec 365"
-                                  : "Sistema AmaTec"}
+              {(() => {
+                const titles: Record<string, string> = {
+                  dashboard: "Painel de Controlo",
+                  geo_attendance: "Ponto Geo",
+                  crm: "CRM / Vendas",
+                  pos: "POS / Ponto de Venda",
+                  analytics: "Análise Executiva",
+                  zone_intelligence: "Inteligência de Mercado",
+                  settings: "Definições do Sistema",
+                  audit: "Auditoria & Registos",
+                  sync: "Sincronização AGT",
+                  notifications: "Notificações",
+                  finance: "Gestão Financeira",
+                  invoices: "Faturação AGT",
+                  payroll: "Folha Salarial",
+                  procurement: "Gestão de Compras",
+                  hr: "RH Estratégico",
+                  employees: "Gestão de Equipa",
+                  attendance: "Assiduidade",
+                  occupational_health: "Saúde Ocupacional",
+                  my_leaves: "Minhas Ausências",
+                  internal_documents: "Normas Internas",
+                  users: "Utilizadores",
+                  connect: "AmaTec 365",
+                  portal_management: "Portal do Cliente",
+                  schedules: "Agendamentos",
+                  bookings: "Pedidos do Site (Bookings)",
+                  os: "Ordens de Serviço",
+                  equipment: "Equipamentos",
+                  clients: "Gestão de Clientes",
+                  stock: "Stock Comercial / Peças",
+                  internal_inventory: "Inventário & Património",
+                  official_documents: "Documentos Oficiais",
+                };
+                return titles[activeTab] || "Sistema AmaTec";
+              })()}
             </h1>
             <p className="text-[10px] font-black text-brand-accent uppercase tracking-wider">
               Amamos a Electrônica e Tecnologia
@@ -110,8 +125,9 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         <div className="flex items-center gap-3">
-          {(currentUserData?.role === "admin" ||
-            currentUserData?.role === "gerente") &&
+          {["admin", "gerente"].includes(
+            String(currentUserData?.role || "").trim().toLowerCase()
+          ) &&
             branches.length > 0 && (
               <div className="hidden sm:flex items-center">
                 <select

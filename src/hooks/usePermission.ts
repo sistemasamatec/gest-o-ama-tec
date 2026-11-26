@@ -1,5 +1,5 @@
 import { useAuth } from "../contexts/AuthContext";
-import { hasPermission, Action } from "../utils/rbac";
+import { hasPermission, normalizeRole, Action } from "../utils/rbac";
 import { UserRole } from "../types";
 
 export const usePermission = () => {
@@ -9,9 +9,15 @@ export const usePermission = () => {
     return hasPermission(currentUserData, action);
   };
 
+  const normalizedRole = normalizeRole(
+    (currentUserData as any)?.role ||
+      (currentUserData as any)?.perfil ||
+      (currentUserData as any)?.funcao
+  );
+
   return {
     can,
-    role: currentUserData?.role as UserRole | undefined,
+    role: normalizedRole as UserRole | undefined,
     user: currentUserData,
   };
 };
