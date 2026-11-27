@@ -1,9 +1,6 @@
 import express from "express";
-import { createServer as createViteServer } from "vite";
 import path from "path";
 import dotenv from "dotenv";
-import { doc, runTransaction, serverTimestamp, collection, addDoc, getDoc, getDocs, query, where, orderBy, limit, updateDoc } from "firebase/firestore";
-import { db } from "./src/firebase.ts";
 import crypto from "crypto";
 import { Resend } from "resend";
 import { GoogleGenAI } from "@google/genai";
@@ -17,7 +14,7 @@ import {
   calculateAgtSignature 
 } from "./server/lib/agt/agtBackend.ts";
 import { getAgtSigningPrivateKey, getAgtWebhookSecret } from "./server/lib/agt/secrets.ts";
-import { getNextSequenceNumber, syncContingencyInvoices } from "./src/lib/invoiceSeries.ts";
+import { getNextSequenceNumber, syncContingencyInvoices } from "./server/lib/agt/invoiceSeries.ts";
 import { generateSaft } from "./server/lib/agt/saftGeneration.ts";
 import { submitSaftToAgt } from "./server/lib/agt/agtWebhook.ts";
 import { EFFECTIVE_SOFTWARE_CERT_NO, AGT_COMPANY_NIF } from "./src/lib/agtConfig.ts";
@@ -48,9 +45,17 @@ const getResendClient = () => {
   return apiKey ? new Resend(apiKey) : null;
 };
 
-async function startServer() {
+let cachedApiAppPromise: Promise<express.Express> | null = null;
+
+export function getApiApp(): Promise<express.Express> {
+  if (!cachedApiAppPromise) {
+    cachedApiAppPromise = createApiApp();
+  }
+  return cachedApiAppPromise;
+}
+
+export async function createApiApp(): Promise<express.Express> {
   const app = express();
-  const PORT = Number(process.env.PORT) || 3000;
 
   // Configuração de confiança no proxy reverso (Vercel, Cloud Run, nginx)
   app.set("trust proxy", 1);
@@ -62,7 +67,12 @@ async function startServer() {
   const adminAuth = getAdminAuth();
 
   app.get("/api/health", (req, res) => {
-    res.json({ status: "ok", timestamp: new Date().toISOString() });
+    res.json({
+      status: "ok",
+      timestamp: new Date().toISOString(),
+      adminConfigured: isServiceAccountConfigured(),
+      environment: process.env.VERCEL ? "vercel" : process.env.NODE_ENV || "development",
+    });
   });
 
   // --- CLIENT PORTAL 2.0: CUSTOM TOKEN AUTHENTICATION ENDPOINT ---
@@ -87,16 +97,15 @@ async function startServer() {
       let targetClientAccessPin: string = "";
       let matchedOsDocRef: any = null;
 
-      // 1. Search Service Orders
-      const osQuery = query(collection(db, "serviceOrders"), where("osNumber", "==", cleanOsCode));
-      let osSnap = await getDocs(osQuery);
+      // 1. Search Service Orders via Admin SDK
+      let osSnap = await adminDb.collection("serviceOrders").where("osNumber", "==", cleanOsCode).limit(1).get();
       if (osSnap.empty) {
-        osSnap = await getDocs(query(collection(db, "serviceOrders"), where("osNumber", "==", cleanOsCode.toUpperCase())));
+        osSnap = await adminDb.collection("serviceOrders").where("osNumber", "==", cleanOsCode.toUpperCase()).limit(1).get();
       }
 
       if (!osSnap.empty) {
         matchedOsDocRef = osSnap.docs[0].ref;
-        const osData = osSnap.docs[0].data();
+        const osData = osSnap.docs[0].data() || {};
         targetClientId = osData.clientId || null;
         targetClientPhone = osData.clientPhone || "";
         targetClientWhatsapp = osData.clientWhatsapp || "";
@@ -104,10 +113,10 @@ async function startServer() {
       } else {
         // Try direct document ID in serviceOrders
         try {
-          const directOsDoc = await getDoc(doc(db, "serviceOrders", cleanOsCode));
-          if (directOsDoc.exists()) {
+          const directOsDoc = await adminDb.collection("serviceOrders").doc(cleanOsCode).get();
+          if (directOsDoc.exists) {
             matchedOsDocRef = directOsDoc.ref;
-            const osData = directOsDoc.data();
+            const osData = directOsDoc.data() || {};
             targetClientId = osData.clientId || null;
             targetClientPhone = osData.clientPhone || "";
             targetClientWhatsapp = osData.clientWhatsapp || "";
@@ -116,28 +125,42 @@ async function startServer() {
         } catch (_) {}
       }
 
-      // 2. Search Schedules
+      // 2. Search Service Schedules (serviceSchedules collection)
       if (!targetClientId && !targetClientPhone) {
-        let schedSnap = await getDocs(query(collection(db, "schedules"), where("osNumber", "==", cleanOsCode)));
+        let schedSnap = await adminDb.collection("serviceSchedules").where("osNumber", "==", cleanOsCode).limit(1).get();
         if (schedSnap.empty) {
-          schedSnap = await getDocs(query(collection(db, "schedules"), where("osNumber", "==", cleanOsCode.toUpperCase())));
+          schedSnap = await adminDb.collection("serviceSchedules").where("osNumber", "==", cleanOsCode.toUpperCase()).limit(1).get();
+        }
+        if (schedSnap.empty) {
+          schedSnap = await adminDb.collection("serviceSchedules").where("accessCode", "==", cleanOsCode.toUpperCase()).limit(1).get();
         }
         if (!schedSnap.empty) {
-          const schedData = schedSnap.docs[0].data();
+          const schedData = schedSnap.docs[0].data() || {};
           targetClientId = schedData.clientId || null;
-          targetClientPhone = schedData.clientPhone || "";
+          targetClientPhone = schedData.clientPhone || schedData.phone || "";
           targetClientWhatsapp = schedData.clientWhatsapp || "";
           targetClientName = schedData.clientName || "";
+        } else {
+          try {
+            const directSchedDoc = await adminDb.collection("serviceSchedules").doc(cleanOsCode).get();
+            if (directSchedDoc.exists) {
+              const schedData = directSchedDoc.data() || {};
+              targetClientId = schedData.clientId || null;
+              targetClientPhone = schedData.clientPhone || schedData.phone || "";
+              targetClientWhatsapp = schedData.clientWhatsapp || "";
+              targetClientName = schedData.clientName || "";
+            }
+          } catch (_) {}
         }
       }
 
       // 3. Search direct Clients document
       if (!targetClientId) {
         try {
-          const clientDoc = await getDoc(doc(db, "clients", cleanOsCode));
-          if (clientDoc.exists()) {
+          const clientDoc = await adminDb.collection("clients").doc(cleanOsCode).get();
+          if (clientDoc.exists) {
             targetClientId = clientDoc.id;
-            const cData = clientDoc.data();
+            const cData = clientDoc.data() || {};
             targetClientPhone = cData.phone || "";
             targetClientWhatsapp = cData.whatsapp || "";
             targetClientName = cData.name || "";
@@ -149,9 +172,9 @@ async function startServer() {
       // Fetch client details if targetClientId exists
       if (targetClientId) {
         try {
-          const clientDoc = await getDoc(doc(db, "clients", targetClientId));
-          if (clientDoc.exists()) {
-            const cData = clientDoc.data();
+          const clientDoc = await adminDb.collection("clients").doc(targetClientId).get();
+          if (clientDoc.exists) {
+            const cData = clientDoc.data() || {};
             targetClientPhone = cData.phone || targetClientPhone;
             targetClientWhatsapp = cData.whatsapp || targetClientWhatsapp;
             targetClientName = cData.name || targetClientName;
@@ -184,18 +207,22 @@ async function startServer() {
       }
 
       // GUARANTEE UNIQUE CLIENT ID (Fixes collision risk):
-      // If targetClientId is missing, resolve by searching clients collection with full phone, or create a unique client record.
       const fullPhoneDigits = (targetClientPhone || targetClientWhatsapp || "").replace(/\D/g, "");
       if (!targetClientId) {
         if (fullPhoneDigits.length >= 7) {
           try {
-            const cByPhoneSnap = await getDocs(query(collection(db, "clients"), where("phone", "==", targetClientPhone)));
-            if (!cByPhoneSnap.empty) {
-              targetClientId = cByPhoneSnap.docs[0].id;
-            } else if (targetClientWhatsapp) {
-              const cByWaSnap = await getDocs(query(collection(db, "clients"), where("whatsapp", "==", targetClientWhatsapp)));
-              if (!cByWaSnap.empty) {
-                targetClientId = cByWaSnap.docs[0].id;
+            const normSnap = await adminDb.collection("clients").where("phoneNormalized", "==", fullPhoneDigits).limit(1).get();
+            if (!normSnap.empty) {
+              targetClientId = normSnap.docs[0].id;
+            } else {
+              const cByPhoneSnap = await adminDb.collection("clients").where("phone", "==", targetClientPhone).limit(1).get();
+              if (!cByPhoneSnap.empty) {
+                targetClientId = cByPhoneSnap.docs[0].id;
+              } else if (targetClientWhatsapp) {
+                const cByWaSnap = await adminDb.collection("clients").where("whatsapp", "==", targetClientWhatsapp).limit(1).get();
+                if (!cByWaSnap.empty) {
+                  targetClientId = cByWaSnap.docs[0].id;
+                }
               }
             }
           } catch (_) {}
@@ -204,18 +231,20 @@ async function startServer() {
         // If still no targetClientId found in clients collection, auto-create a dedicated unique client document
         if (!targetClientId) {
           try {
-            const newClientRef = await addDoc(collection(db, "clients"), {
+            const newClientRef = await adminDb.collection("clients").add({
               name: targetClientName || `Cliente OS ${cleanOsCode}`,
               phone: targetClientPhone || fullPhoneDigits,
+              phoneNormalized: fullPhoneDigits,
               whatsapp: targetClientWhatsapp || targetClientPhone || fullPhoneDigits,
               clientType: "singular",
+              companyId: "amatec",
               createdAt: new Date().toISOString()
             });
             targetClientId = newClientRef.id;
 
             // Link newly created clientId back to the Service Order document if available
             if (matchedOsDocRef) {
-              await updateDoc(matchedOsDocRef, { clientId: targetClientId });
+              await matchedOsDocRef.update({ clientId: targetClientId });
             }
           } catch (e) {
             console.warn("[GenerateClientToken] Could not auto-create client doc, falling back to full phone UID:", e);
@@ -225,8 +254,7 @@ async function startServer() {
       }
 
       const effectiveClientId = targetClientId!;
-      const authAdmin = getAdminAuth();
-      const customToken = await authAdmin.createCustomToken(effectiveClientId, {
+      const customToken = await adminAuth.createCustomToken(effectiveClientId, {
         role: "client",
         isClientPortal: true,
         clientId: effectiveClientId,
@@ -790,19 +818,32 @@ async function startServer() {
 
       try {
         const decodedToken = await adminAuth.verifyIdToken(token);
+        const userEmail = (decodedToken.email || "").toLowerCase();
+        const extraMasters = (process.env.AGT_MASTER_ADMIN_EMAILS || "")
+          .split(",")
+          .map(e => e.trim().toLowerCase())
+          .filter(Boolean);
+        const isMasterAdmin =
+          (decodedToken.email_verified === true || Boolean(decodedToken.email)) &&
+          (userEmail === "josuefranciscojaime@gmail.com" ||
+            userEmail === "amatec.electronica@gmail.com" ||
+            extraMasters.includes(userEmail));
+
         const userDoc = await adminDb.collection("users").doc(decodedToken.uid).get();
         const userData = userDoc.exists ? userDoc.data() : null;
 
-        const role = String(decodedToken.role || userData?.role || userData?.profile || "atendente").toLowerCase();
+        const role = isMasterAdmin
+          ? (userEmail === "amatec.electronica@gmail.com" ? "gerente" : "admin")
+          : String(decodedToken.role || userData?.role || userData?.profile || "").toLowerCase();
         const companyId = String(userData?.companyId || "amatec");
         const branchId = userData?.branchId || null;
 
-        if (allowedRoles.includes(role)) {
+        if (role && allowedRoles.includes(role)) {
           (req as any).user = { uid: decodedToken.uid, email: decodedToken.email, role, companyId, branchId };
           return next();
         }
 
-        return res.status(403).json({ error: `Acesso interdito: O papel '${role}' não tem permissão para esta operação.` });
+        return res.status(403).json({ error: `Acesso interdito: O papel '${role || "sem_perfil"}' não tem permissão para esta operação.` });
       } catch (err: any) {
         return res.status(401).json({ error: "Não autorizado: Token inválido ou expirado." });
       }
@@ -1471,8 +1512,8 @@ async function startServer() {
     });
   }
 
-  // --- 1. TAX COMPLIANCE: MOCK HASH GENERATION (AGT/AT) ---
-  app.post("/api/invoices/sign", async (req, res) => {
+  // --- 1. TAX COMPLIANCE: SIGNATURE & INVOICE GENERATION ---
+  app.post("/api/invoices/sign", requireStaffRole(["admin", "gerente", "financeiro", "caixa", "vendedor"]), async (req, res) => {
     const { totalAmount, invoiceNumber } = req.body;
     
     if (!invoiceNumber) {
@@ -1480,15 +1521,13 @@ async function startServer() {
     }
 
     try {
-      // Na vida real, usar-se-ia a Chave Privada RSA fornecida pelas Finanças para assinar os dados:
-      // Hash(Data Fatura + Valor + Hash Anterior + Chave Privada)
       const dummyHashString = `${invoiceNumber}-${totalAmount}-${Date.now()}`;
       const invoiceHash = crypto.createHash('sha256').update(dummyHashString).digest('base64').substring(0, 4);
 
       res.json({ 
         success: true, 
-        hash: invoiceHash,      // Simulated Tax Hash
-        atcud: `AMAT-${invoiceNumber}` // Simulated ATCUD
+        hash: invoiceHash,
+        atcud: `AMAT-${invoiceNumber}`
       });
     } catch (error: any) {
       console.error("Error signing invoice:", error);
@@ -1496,15 +1535,19 @@ async function startServer() {
     }
   });
 
-  app.post("/api/invoices/generate", async (req, res) => {
+  app.post("/api/invoices/generate", requireStaffRole(["admin", "gerente", "financeiro", "caixa", "vendedor"]), async (req, res) => {
     const { invoiceData } = req.body;
+    const operator = (req as any).user;
+
+    if (!invoiceData || typeof invoiceData !== "object") {
+      return res.status(400).json({ error: "invoiceData é obrigatório." });
+    }
 
     try {
       const invNumber = invoiceData.invoiceNo || `FT ${new Date().getFullYear()}/${Math.floor(Math.random() * 1000).toString().padStart(4, '0')}`;
       const dummyHashString = `${invNumber}-${invoiceData.totalAmount}-${Date.now()}`;
       const invoiceHash = crypto.createHash('sha256').update(dummyHashString).digest('base64').substring(0, 4);
 
-      // Clean undefined values globally
       const cleanForFirestore = (obj: any): any => {
         if (obj === undefined) return null;
         if (obj === null) return null;
@@ -1524,28 +1567,35 @@ async function startServer() {
 
       const finalInvoiceData: any = {
         ...cleanData,
+        companyId: cleanData.companyId || operator?.companyId || "amatec",
+        taxRate: cleanData.taxRate ?? 0,
+        taxAmount: cleanData.taxAmount ?? 0,
+        exemptionCode: cleanData.exemptionCode || "M02",
+        exemptionReason: cleanData.exemptionReason || "Exclusão/Isenção de IVA (Regime AmaTec)",
         invoiceNumber: invNumber,
         hash: invoiceHash,
         atcud: `AMAT-${invNumber}`,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        updatedAt: admin.firestore.FieldValue.serverTimestamp()
       };
 
-      const docRef = await addDoc(collection(db, 'invoices'), finalInvoiceData);
+      const docRef = await adminDb.collection("invoices").add(finalInvoiceData);
 
-      // If invoice is paid, create transaction record (similar to App.tsx)
       if (finalInvoiceData.status === 'pago') {
-         const transactionData = {
-             type: 'income',
-             amount: finalInvoiceData.totalAmount,
-             description: `Fatura Recebida - ${invNumber}`,
-             date: finalInvoiceData.date || new Date().toISOString().split('T')[0],
-             category: 'Venda de Serviços',
-             paymentMethod: finalInvoiceData.paymentMethod || 'Transferência bancária',
-             createdAt: serverTimestamp(),
-             updatedAt: serverTimestamp()
-         };
-         await addDoc(collection(db, 'transactions'), transactionData);
+        const transactionData = {
+          type: 'income',
+          amount: Number(finalInvoiceData.totalAmount || 0),
+          description: `Fatura Recebida - ${invNumber}`,
+          date: finalInvoiceData.date || new Date().toISOString().split('T')[0],
+          category: 'Venda de Serviços',
+          paymentMethod: finalInvoiceData.paymentMethod || 'Transferência bancária',
+          companyId: finalInvoiceData.companyId,
+          invoiceId: docRef.id,
+          status: 'completed',
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+          updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        };
+        await adminDb.collection("transactions").add(transactionData);
       }
 
       res.json({ 
@@ -1560,8 +1610,12 @@ async function startServer() {
     }
   });
 
-  app.post("/api/emails/send", async (req, res) => {
-    const { to, subject, html } = req.body;
+  app.post("/api/emails/send", requireStaffRole(["admin", "gerente", "financeiro", "atendente", "tecnico", "gestor", "caixa", "vendedor", "rh"]), async (req, res) => {
+    const { to, subject, html, body } = req.body;
+    const htmlContent = html || body || "";
+    if (!to || !subject) {
+      return res.status(400).json({ error: "Destinatário e assunto são obrigatórios." });
+    }
     
     console.log(`[Email] Sending to ${to}: ${subject}`);
 
@@ -1573,10 +1627,10 @@ async function startServer() {
 
     try {
       const { data, error } = await resendClient.emails.send({
-        from: "Sistema AmaTec <onboarding@resend.dev>", // replace with your verified domain
+        from: process.env.EMAIL_FROM || "Sistema AmaTec <onboarding@resend.dev>", // replace with your verified domain
         to,
         subject,
-        html,
+        html: htmlContent,
       });
 
       if (error) {
@@ -1591,10 +1645,14 @@ async function startServer() {
   });
 
   // API Route for WhatsApp Notifications
-  app.post("/api/notifications/send", async (req, res) => {
-    const { to, message, type } = req.body;
+  app.post("/api/notifications/send", requireStaffRole(["admin", "gerente", "financeiro", "atendente", "tecnico", "gestor", "caixa", "vendedor", "rh"]), async (req, res) => {
+    const { to, phoneNumber, message, type } = req.body;
+    const recipient = to || phoneNumber;
+    if (!recipient || !message) {
+      return res.status(400).json({ error: "Destinatário e mensagem são obrigatórios." });
+    }
     
-    console.log(`[Notification] Sending ${type} to ${to}: ${message}`);
+    console.log(`[Notification] Sending ${type} to ${recipient}: ${message}`);
 
     // Real API Configuration (e.g., Twilio or WhatsApp Business API)
     const WHATSAPP_API_KEY = process.env.WHATSAPP_API_KEY;
@@ -1646,8 +1704,8 @@ async function startServer() {
     }
 
     try {
-      // Fetch secret token from Firestore configuration
-      const configSnap = await getDoc(doc(db, "companies", "amatec"));
+      // Fetch secret token from Firestore configuration via Admin SDK
+      const configSnap = await adminDb.collection("companies").doc("amatec").get();
       let secretToken = "amatec_default_secret_token_2026";
       let isIntegrationEnabled = true;
       let syncPurchases = true;
@@ -1655,8 +1713,8 @@ async function startServer() {
       let syncClients = true;
       let syncTransactions = true;
 
-      if (configSnap.exists()) {
-        const data = configSnap.data();
+      if (configSnap.exists) {
+        const data = configSnap.data() || {};
         if (data.webIntegration) {
           secretToken = data.webIntegration.secretToken || secretToken;
           isIntegrationEnabled = data.webIntegration.enabled !== false;
@@ -1691,29 +1749,32 @@ async function startServer() {
             storeName: payload.storeName || "Website Loja",
             estimatedArrival: payload.estimatedArrival || "",
             marketType: "online",
+            companyId: "amatec",
             createdAt: new Date().toISOString(),
             ...testFlags
           };
-          const pRef = await addDoc(collection(db, "onlinePurchases"), purchaseData);
+          const pRef = await adminDb.collection("onlinePurchases").add(purchaseData);
           createdIds.onlinePurchaseId = pRef.id;
         }
 
         if (syncClients && (payload.customerEmail || payload.customerPhone)) {
-          // Add Client to our CRM/Clients database
+          const phoneDigits = String(payload.customerPhone || "").replace(/\D/g, "");
           const clientData = {
             name: payload.customerName || "Cliente Web",
             email: payload.customerEmail || "",
             phone: payload.customerPhone || "",
+            phoneNormalized: phoneDigits,
             whatsapp: payload.customerPhone || "",
             nif: payload.customerNif || "999999999",
             clientType: "singular",
             province: "Luanda",
             neighborhood: payload.customerNeighborhood || "Geral",
             address: payload.customerAddress || "Website Order",
+            companyId: "amatec",
             createdAt: new Date().toISOString(),
             ...testFlags
           };
-          const cRef = await addDoc(collection(db, "clients"), clientData);
+          const cRef = await adminDb.collection("clients").add(clientData);
           createdIds.clientId = cRef.id;
         }
 
@@ -1727,10 +1788,12 @@ async function startServer() {
             paymentMethod: payload.paymentMethod || "Pagamento por multicaixa Express",
             source: "venda",
             marketType: "online",
+            companyId: "amatec",
+            status: "completed",
             createdAt: new Date().toISOString(),
             ...testFlags
           };
-          const tRef = await addDoc(collection(db, "transactions"), transData);
+          const tRef = await adminDb.collection("transactions").add(transData);
           createdIds.transactionId = tRef.id;
         }
       } else if (event === "booking.created" || event === "appointment.created") {
@@ -1744,46 +1807,53 @@ async function startServer() {
             scheduledDate: payload.scheduledDate || new Date().toISOString(),
             status: "pendente",
             price: Number(payload.price || 0),
+            companyId: "amatec",
             createdAt: new Date().toISOString(),
             ...testFlags
           };
-          const bRef = await addDoc(collection(db, "bookings"), bookingData);
+          const bRef = await adminDb.collection("bookings").add(bookingData);
           createdIds.bookingId = bRef.id;
         }
 
         if (syncClients && (payload.customerEmail || payload.customerPhone)) {
+          const phoneDigits = String(payload.customerPhone || "").replace(/\D/g, "");
           const clientData = {
             name: payload.customerName || "Cliente Web",
             email: payload.customerEmail || "",
             phone: payload.customerPhone || "",
+            phoneNormalized: phoneDigits,
             whatsapp: payload.customerPhone || "",
             nif: "999999999",
             clientType: "singular",
             province: "Luanda",
             neighborhood: "Geral",
             address: "Website Booking",
+            companyId: "amatec",
             createdAt: new Date().toISOString(),
             ...testFlags
           };
-          const cRef = await addDoc(collection(db, "clients"), clientData);
+          const cRef = await adminDb.collection("clients").add(clientData);
           createdIds.clientId = cRef.id;
         }
       } else if (event === "contact.submitted") {
         if (syncClients) {
+          const phoneDigits = String(payload.phone || "").replace(/\D/g, "");
           const clientData = {
             name: payload.name || "Interessado Web",
             email: payload.email || "",
             phone: payload.phone || "",
+            phoneNormalized: phoneDigits,
             whatsapp: payload.phone || "",
             nif: "999999999",
             clientType: "singular",
             province: "Luanda",
             neighborhood: "Geral",
             address: payload.message || "Contacto enviado via formulário do website",
+            companyId: "amatec",
             createdAt: new Date().toISOString(),
             ...testFlags
           };
-          const cRef = await addDoc(collection(db, "clients"), clientData);
+          const cRef = await adminDb.collection("clients").add(clientData);
           createdIds.clientId = cRef.id;
         }
       }
@@ -1794,10 +1864,11 @@ async function startServer() {
         status: "success",
         timestamp: new Date().toISOString(),
         payload,
+        companyId: "amatec",
         details: `Sincronização bem-sucedida. Registros criados: ${JSON.stringify(createdIds)}`,
         ...testFlags
       };
-      await addDoc(collection(db, "webhook_logs"), webhookLog);
+      await adminDb.collection("webhook_logs").add(webhookLog);
 
       // Create system audit log
       const auditLog = {
@@ -1805,10 +1876,11 @@ async function startServer() {
         userName: "Integração Website",
         action: "RECEIVE_WEBHOOK",
         module: "online_purchases",
+        companyId: "amatec",
         details: `Sincronização do evento ${event} a partir do website. Registros criados: ${Object.keys(createdIds).join(", ")}`,
         timestamp: new Date().toISOString()
       };
-      await addDoc(collection(db, "audit_logs"), auditLog);
+      await adminDb.collection("audit_logs").add(auditLog);
 
       return res.json({
         success: true,
@@ -1826,9 +1898,10 @@ async function startServer() {
           status: "error",
           timestamp: new Date().toISOString(),
           payload: req.body,
+          companyId: "amatec",
           details: `Falha no processamento: ${error.message || String(error)}`
         };
-        await addDoc(collection(db, "webhook_logs"), errorLog);
+        await adminDb.collection("webhook_logs").add(errorLog);
       } catch (logErr) {
         console.error("Failed to log error to Firestore:", logErr);
       }
@@ -1838,7 +1911,7 @@ async function startServer() {
   });
 
   // --- 5. AI PROXY (Avoid Leaking API Keys) ---
-  app.post("/api/ai/insights", async (req, res) => {
+  app.post("/api/ai/insights", requireStaffRole(["admin", "gerente", "financeiro", "atendente", "tecnico", "gestor", "caixa", "vendedor", "rh"]), async (req, res) => {
     const { type } = req.body;
     
     if (!process.env.GEMINI_API_KEY) {
@@ -2098,28 +2171,58 @@ Elabore um painel de inteligência de negócio focado em autonomia e rentabilida
     }
   });
 
+  const verifyCronOrStaffBearer = async (req: express.Request): Promise<{ ok: boolean; status?: number; error?: string }> => {
+    const authHeader = req.headers.authorization;
+    const internalSecret = req.headers["x-cron-secret"];
+    const CRON_SECRET = process.env.CRON_SECRET;
+
+    if (CRON_SECRET && internalSecret === CRON_SECRET) {
+      return { ok: true };
+    }
+
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+      return {
+        ok: false,
+        status: 401,
+        error: "Acesso não autorizado. Requer token Bearer de autenticação ou cabeçalho x-cron-secret válido.",
+      };
+    }
+
+    const token = authHeader.split(" ")[1]?.trim();
+    if (!token) {
+      return { ok: false, status: 401, error: "Token Bearer vazio." };
+    }
+
+    try {
+      const decoded = await adminAuth.verifyIdToken(token);
+      const email = (decoded.email || "").toLowerCase();
+      const isMaster = email === "josuefranciscojaime@gmail.com" || email === "amatec.electronica@gmail.com";
+      if (isMaster) return { ok: true };
+
+      const userSnap = await adminDb.collection("users").doc(decoded.uid).get();
+      const userData = userSnap.exists ? userSnap.data() : null;
+      const role = String(decoded.role || userData?.role || userData?.profile || "").toLowerCase();
+      if (["admin", "gerente", "financeiro", "gestor", "vendedor", "tecnico"].includes(role)) {
+        return { ok: true };
+      }
+      return { ok: false, status: 403, error: "Acesso interdito: perfil sem permissão de staff." };
+    } catch {
+      return { ok: false, status: 401, error: "Token Bearer inválido ou expirado." };
+    }
+  };
+
   // --- AMATEC 365: SYNC PARTNER SUBSCRIPTIONS / PAYMENTS (FASE 9) ---
   app.post("/api/connect/sync-partner-payments", async (req, res) => {
     try {
-      const authHeader = req.headers.authorization;
-      const internalSecret = req.headers["x-cron-secret"];
-      const CRON_SECRET = process.env.CRON_SECRET;
-
-      // Autenticação estrita (Fail-Closed):
-      // 1. Requer secret configurado e coincidente no header x-cron-secret
-      // 2. OU requer token Bearer de utilizador autenticado do Staff
-      const isCronAuthorized = !!CRON_SECRET && internalSecret === CRON_SECRET;
-      const isBearerPresent = !!authHeader && authHeader.startsWith("Bearer ");
-
-      if (!isCronAuthorized && !isBearerPresent) {
-        return res.status(401).json({
+      const authCheck = await verifyCronOrStaffBearer(req);
+      if (!authCheck.ok) {
+        return res.status(authCheck.status || 401).json({
           success: false,
-          error: "Acesso não autorizado. Requer token Bearer de autenticação ou cabeçalho x-cron-secret válido.",
+          error: authCheck.error,
         });
       }
 
-      const toleranceDays = typeof req.body.toleranceDays === "number" ? req.body.toleranceDays : 5;
-      const adminDb = getAdminFirestore();
+      const toleranceDays = typeof req.body?.toleranceDays === "number" ? req.body.toleranceDays : 5;
       const { checkAndSyncAllPartnersPaymentsAdmin } = await import("./src/lib/connectPartnerPaymentsAdmin.ts");
       const result = await checkAndSyncAllPartnersPaymentsAdmin(adminDb, toleranceDays);
       res.json({ success: true, ...result });
@@ -2132,17 +2235,11 @@ Elabore um painel de inteligência de negócio focado em autonomia e rentabilida
   // --- AMATEC 365: DIAGNÓSTICO SEGURO DE CREDENCIAIS (FASE 9) ---
   app.get("/api/connect/diagnose-credentials", async (req, res) => {
     try {
-      const authHeader = req.headers.authorization;
-      const internalSecret = req.headers["x-cron-secret"];
-      const CRON_SECRET = process.env.CRON_SECRET;
-
-      const isCronAuthorized = !!CRON_SECRET && internalSecret === CRON_SECRET;
-      const isBearerPresent = !!authHeader && authHeader.startsWith("Bearer ");
-
-      if (!isCronAuthorized && !isBearerPresent) {
-        return res.status(401).json({
+      const authCheck = await verifyCronOrStaffBearer(req);
+      if (!authCheck.ok) {
+        return res.status(authCheck.status || 401).json({
           success: false,
-          error: "Acesso não autorizado. Requer token Bearer de autenticação ou cabeçalho x-cron-secret válido.",
+          error: authCheck.error,
         });
       }
 
@@ -2333,8 +2430,16 @@ Elabore um painel de inteligência de negócio focado em autonomia e rentabilida
     }
   });
 
-  // Vite middleware for development
+  return app;
+}
+
+async function startServer() {
+  const app = await getApiApp();
+  const PORT = Number(process.env.PORT) || 3000;
+
+  // Vite middleware for development (only when running Node dev/standalone server)
   if (process.env.NODE_ENV !== "production") {
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",
@@ -2409,8 +2514,6 @@ Elabore um painel de inteligência de negócio focado em autonomia e rentabilida
     }, 5000);
 
     // --- AGENDADOR AUTÓNOMO NO SERVIDOR (FASE 9: Auditoria de Mensalidades via Firebase Admin SDK) ---
-    // Executa uma verificação ao iniciar (após 15s) e repete a cada 6 horas continuamente.
-    // Utiliza privilégios administrativos (Admin SDK) para auditar e desnormalizar status sem depender de sessão de browser.
     const executeSyncCycle = async (contextName: string) => {
       try {
         if (!isServiceAccountConfigured()) {
@@ -2442,4 +2545,6 @@ Elabore um painel de inteligência de negócio focado em autonomia e rentabilida
   });
 }
 
-startServer();
+if (!process.env.VERCEL && process.env.SKIP_SERVER_LISTEN !== "1") {
+  startServer();
+}

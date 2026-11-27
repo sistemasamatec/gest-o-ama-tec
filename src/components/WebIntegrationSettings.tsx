@@ -128,7 +128,7 @@ export function WebIntegrationSettings({
   // Webhook URL
   const webhookUrl = typeof window !== "undefined"
     ? `${window.location.origin}/api/webhooks/orders`
-    : "https://seu-erp.amatec.ao/api/webhooks/orders";
+    : "https://gest-o-ama-tec.vercel.app/api/webhooks/orders";
 
   // Preset payload templates
   const templates = {

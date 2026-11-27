@@ -2,6 +2,7 @@ import { generateSAFT, downloadSAFT } from './saftExport';
 import * as XLSX from 'xlsx';
 import { Employee, Payroll, Invoice, CompanyInfo } from '../types';
 import { calculateIrt, PAYROLL_CONSTANTS } from '../constants/payrollRules';
+import { auth } from '../firebase';
 
 export const safeOpen = (url: string, target: string = '_blank') => {
   const a = document.createElement("a");
@@ -304,9 +305,13 @@ export const formatNotificationMessage = (
 
 export const sendEmailNotification = async (to: string, subject: string, html: string) => {
   try {
+    const token = auth.currentUser ? await auth.currentUser.getIdToken() : null;
     const res = await fetch('/api/emails/send', {
        method: 'POST',
-       headers: { 'Content-Type': 'application/json' },
+       headers: {
+         'Content-Type': 'application/json',
+         ...(token ? { Authorization: `Bearer ${token}` } : {}),
+       },
        body: JSON.stringify({ to, subject, html })
     });
     const data = await res.json();

@@ -1,5 +1,6 @@
 import { db } from "../db";
 import { getInvoiceNextSequence } from "../agtUtils";
+import { auth } from "../../firebase";
 
 export interface OfflineInvoice {
   id: string;
@@ -15,9 +16,13 @@ export class AgtInvoiceClient {
     failed: number;
     normalizedInvoices: Array<{ contingencyId: string; newInvoiceNo: string }>;
   }> {
+    const token = auth.currentUser ? await auth.currentUser.getIdToken() : null;
     const response = await fetch("/api/agt/offline/sync-contingency", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
       body: JSON.stringify({ contingencyInvoiceIds }),
     });
     if (!response.ok) {

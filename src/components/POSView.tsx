@@ -26,8 +26,8 @@ interface POSViewProps {
   companyInfo: CompanyInfo;
   currentUser: any;
   posShifts: POSShift[];
-  onCheckout: (invoiceData: any, cartItems: any[]) => void;
-  onCheckoutOS: (invoiceData: any, osId: string) => void;
+  onCheckout: (invoiceData: any, cartItems: any[]) => Promise<boolean | void> | void;
+  onCheckoutOS: (invoiceData: any, osId: string) => Promise<boolean | void> | void;
   onOpenShift: (data: any) => void;
   onCloseShift: (id: string, data: any) => void;
   loading?: boolean;
@@ -201,9 +201,9 @@ export function POSView({ stock, clients, orders, companyInfo, currentUser, posS
   const availableOS = useMemo(() => {
     return orders.filter(o => 
       o.paymentStatus !== "paid" &&
-      (o.status === "concluido" || o.status === "pronto") &&
-      (o.equipmentName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-       o.clientName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (o.status === "concluido" || o.status === "pronto" || o.status === "entrega") &&
+      ((o.equipmentName || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
+       (o.clientName || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
        o.id.includes(searchTerm))
     );
   }, [orders, searchTerm]);
@@ -247,7 +247,7 @@ export function POSView({ stock, clients, orders, companyInfo, currentUser, posS
     return sub - discountAmount;
   };
 
-  const handleCheckoutSubmit = () => {
+  const handleCheckoutSubmit = async () => {
     if (posMode === "products" && cart.length === 0) return;
     if (posMode === "os" && !selectedOS) return;
     
@@ -256,55 +256,80 @@ export function POSView({ stock, clients, orders, companyInfo, currentUser, posS
 
     if (posMode === "os" && selectedOS) {
       clientId = selectedOS.clientId;
-      clientName = selectedOS.clientName;
+      clientName = selectedOS.clientName || "Consumidor Final";
     } else if (clientId) {
       const c = clients.find(cl => cl.id === clientId);
       if (c) clientName = c.name;
     }
 
+    const subtotal = calculateSubtotal();
+    const total = calculateTotal();
+    const discountAmount = (subtotal * discountRate) / 100;
+
     let items = [];
     if (posMode === "os" && selectedOS) {
       items = [{
-        description: `Serviço de Reparação OS #${selectedOS.id} - ${selectedOS.equipmentName}`,
+        description: `Serviço de Reparação OS #${selectedOS.osNumber || selectedOS.id} - ${selectedOS.equipmentName || ""}`.trim(),
         quantity: 1,
-        unitPrice: calculateSubtotal(),
-        taxRate: 14,
+        unitPrice: subtotal,
+        taxRate: 0,
         discount: 0,
-        total: calculateSubtotal()
+        total: subtotal,
+        exemptionCode: "M02",
+        exemptionReason: "Transmissão de bens e serviços não sujeita a IVA"
       }];
     } else {
       items = cart.map(item => ({
         description: item.name,
         quantity: item.cartQuantity,
         unitPrice: item.sellingPrice,
-        taxRate: 14,
+        taxRate: 0,
         discount: 0,
         total: item.sellingPrice * item.cartQuantity,
-        stockItemId: item.id
+        stockItemId: item.id,
+        exemptionCode: "M02",
+        exemptionReason: "Transmissão de bens e serviços não sujeita a IVA"
       }));
     }
 
     const invoiceData = {
       clientId: clientId || "final_consumer",
       clientName,
-      type: "Fatura-Recibo",
-      subtotal: calculateSubtotal(),
+      type: "Fatura Recibo",
+      invoiceType: "Fatura Recibo",
+      category: posMode === "os" ? "SRV" : "COM",
+      subtotal,
       discount: discountRate,
-      total: calculateTotal(),
+      discountAmount,
+      taxRate: 0,
+      taxAmount: 0,
+      retentionAmount: 0,
+      stampTaxAmount: 0,
+      total,
+      totalAmount: total,
+      netTotal: total,
+      exemptionCode: "M02",
+      exemptionReason: "Transmissão de bens e serviços não sujeita a IVA",
       paymentMethod,
-      items
+      items,
+      ...(posMode === "os" && selectedOS ? { orderId: selectedOS.id } : {})
     };
 
     if (posMode === "os" && selectedOS) {
-      onCheckoutOS(invoiceData, selectedOS.id);
-      setSelectedOS(null);
+      const result = await onCheckoutOS(invoiceData, selectedOS.id);
+      if (result !== false) {
+        setSelectedOS(null);
+        setSelectedClient("");
+        setDiscountRate(0);
+      }
     } else {
-      onCheckout(invoiceData, cart);
-      setCart([]);
+      const result = await onCheckout(invoiceData, cart);
+      if (result !== false) {
+        setCart([]);
+        setSelectedClient("");
+        setDiscountRate(0);
+      }
     }
-    
-    setSelectedClient("");
-    setDiscountRate(0);
   };
 
   const handleOpenShiftSubmit = (e: React.FormEvent) => {

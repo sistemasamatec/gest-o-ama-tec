@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { toast } from "sonner";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Activity,
@@ -717,7 +718,7 @@ export function OccupationalHealthView({ employees, loading: externalLoading }: 
   // SIMULATION ENGINE: Real-time Biometric Measurement Trigger
   const handleRunSimulation = async () => {
     if (!simulationEmployeeId) {
-      alert("Por favor selecione um colaborador para a simulação.");
+      toast.warning("Por favor selecione um colaborador para a simulação.");
       return;
     }
 

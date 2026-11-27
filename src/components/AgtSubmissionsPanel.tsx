@@ -14,6 +14,8 @@ import {
   ShieldCheck,
   Server
 } from "lucide-react";
+import { toast } from "sonner";
+import { auth } from "../firebase";
 
 interface Submission {
   id: string;
@@ -42,9 +44,15 @@ export const AgtSubmissionsPanel: React.FC = () => {
   const [actionId, setActionId] = useState<string | null>(null);
   const [selectedLogs, setSelectedLogs] = useState<string | null>(null);
 
+  const getAuthHeaders = async (): Promise<Record<string, string>> => {
+    const token = auth.currentUser ? await auth.currentUser.getIdToken() : null;
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  };
+
   const fetchSubmissions = async () => {
     try {
-      const response = await fetch("/api/agt/submissions");
+      const headers = await getAuthHeaders();
+      const response = await fetch("/api/agt/submissions", { headers });
       if (response.ok) {
         const data = await response.json();
         setSubmissions(data);
@@ -63,28 +71,51 @@ export const AgtSubmissionsPanel: React.FC = () => {
     return () => clearInterval(interval);
   }, []);
 
+  const handleDownloadXml = async (period: string) => {
+    try {
+      const headers = await getAuthHeaders();
+      const response = await fetch(`/api/agt/saft/${period}/download`, { headers });
+      if (!response.ok) {
+        throw new Error("Falha ao descarregar ficheiro SAF-T XML.");
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `SAFT-${period}.xml`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao descarregar XML.");
+    }
+  };
+
   const handleRetry = async (id: string) => {
     setActionId(id);
     try {
       // Simular atualização de UI local antes do request
       setSubmissions(prev => prev.map(sub => sub.id === id ? { ...sub, status: "TRANSMITTING" as const } : sub));
-      
+      const headers = await getAuthHeaders();
+
       const response = await fetch(`/api/agt/submissions/${id}/retry`, {
-        method: "POST"
+        method: "POST",
+        headers,
       });
-      
+
       const result = await response.json();
-      
-      if (result.success) {
-        // Refresh local list
+
+      if (response.ok && result.success) {
+        toast.success("Transmissão SAF-T concluída com sucesso.");
         await fetchSubmissions();
       } else {
-        alert(`Erro de transmissão: ${result.message}`);
+        toast.error(`Erro de transmissão: ${result.message || result.error || "Falha desconhecida"}`);
         await fetchSubmissions();
       }
     } catch (err) {
       console.error("Falha ao retransmitir:", err);
-      alert("Erro ao conectar com o servidor.");
+      toast.error("Erro ao conectar com o servidor.");
     } finally {
       setActionId(null);
     }
@@ -242,15 +273,14 @@ export const AgtSubmissionsPanel: React.FC = () => {
                               Logs
                             </button>
                           )}
-                          <a
-                            href={`/api/agt/saft/${sub.period}/download`}
-                            target="_blank"
-                            rel="noopener noreferrer"
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadXml(sub.period)}
                             className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-white"
                             title="Descarregar XML"
                           >
                             <Download className="w-4 h-4" />
-                          </a>
+                          </button>
                           <button
                             onClick={() => handleRetry(sub.id)}
                             disabled={sub.status === "TRANSMITTING" || actionId === sub.id}

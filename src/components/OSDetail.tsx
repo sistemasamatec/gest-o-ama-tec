@@ -1,5 +1,6 @@
 import { safeOpen, safeFmt } from '../lib/utils';
 import React, { useState, useEffect } from "react";
+import { toast } from "sonner";
 import {
   ArrowLeft,
   Save,
@@ -220,6 +221,8 @@ export function OSDetail({
       const uName = currentUserData?.name || auth.currentUser?.displayName || auth.currentUser?.email || "Sistema";
       await addDoc(collection(db, "serviceLogs"), {
         serviceOrderId: order.id,
+        clientId: order.clientId || null,
+        companyId: order.companyId || "amatec",
         action: actionText,
         userId: auth.currentUser?.uid || "system",
         userName: uName,
@@ -236,7 +239,7 @@ export function OSDetail({
     const part = stock.find((s) => s.id === selectedPartId);
     if (!part) return;
     if (part.quantity < partQty) {
-      alert("Stock insuficiente!");
+      toast.warning("Stock insuficiente!");
       return;
     }
     setUpdating(true);
@@ -274,7 +277,7 @@ export function OSDetail({
       setPartQty(1);
     } catch (e) {
       console.error(e);
-      alert("Erro ao abater stock");
+      toast.error("Erro ao abater stock");
     } finally {
       setUpdating(false);
     }
@@ -400,7 +403,7 @@ export function OSDetail({
                 await generateThermalTicket(order, client, companyInfo);
               } catch (e) {
                 console.error("Falha ao imprimir talao", e);
-                alert("Erro ao imprimir o talão.");
+                toast.error("Erro ao imprimir o talão.");
               }
             }}
             className="p-2 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700"
@@ -595,8 +598,8 @@ export function OSDetail({
                                              updatedAt: serverTimestamp()
                                          });
                                          await addLog(`Aceitou a proposta de negociação do cliente por Kz ${order.suggestedBudget?.toLocaleString().replace(/,/g, ' ')}`);
-                                         alert("Proposta aceite com sucesso. O preço foi atualizado e a ordem passou a reparação.");
-                                     } catch(e) { console.error(e); alert("Erro ao aceitar proposta."); }
+                                         toast.success("Proposta aceite com sucesso. O preço foi atualizado e a ordem passou a reparação.");
+                                     } catch(e) { console.error(e); toast.error("Erro ao aceitar proposta."); }
                                      finally { setUpdating(false); }
                                  }}
                                  disabled={updating || !canApprove}
@@ -630,10 +633,10 @@ export function OSDetail({
                                              updatedAt: serverTimestamp()
                                          }).then(() => {
                                              addLog(`Enviou nova contraproposta de Kz ${value.toLocaleString().replace(/,/g, ' ')} ao cliente`);
-                                             alert("Nova proposta enviada ao cliente.");
+                                             toast.success("Nova proposta enviada ao cliente.");
                                          }).catch(e => {
                                              console.error(e);
-                                             alert("Erro ao enviar nova proposta.");
+                                             toast.error("Erro ao enviar nova proposta.");
                                          }).finally(() => setUpdating(false));
                                      }
                                  }}
@@ -661,8 +664,8 @@ export function OSDetail({
                                              updatedAt: serverTimestamp()
                                          });
                                          await addLog(`Rejeitou a proposta de negociação do cliente por Kz ${order.suggestedBudget?.toLocaleString().replace(/,/g, ' ')}`);
-                                         alert("Proposta rejeitada. A ordem foi marcada como 'Sem Reparação'.");
-                                     } catch(e) { console.error(e); alert("Erro ao rejeitar proposta."); }
+                                         toast.info("Proposta rejeitada. A ordem foi marcada como 'Sem Reparação'.");
+                                     } catch(e) { console.error(e); toast.error("Erro ao rejeitar proposta."); }
                                      finally { setUpdating(false); }
                                  }}
                                  disabled={updating}
@@ -1227,7 +1230,7 @@ export function OSDetail({
                     const phoneToUse = client.whatsapp || client.phone || "";
                     const cleanPhone = phoneToUse.replace(/\D/g, "");
                     if (!cleanPhone) {
-                      alert("Cliente sem contacto de WhatsApp/Telefone registado.");
+                      toast.warning("Cliente sem contacto de WhatsApp/Telefone registado.");
                       return;
                     }
                     const formattedPhone = cleanPhone.startsWith("244") ? cleanPhone : `244${cleanPhone}`;

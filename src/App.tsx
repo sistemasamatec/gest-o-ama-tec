@@ -237,6 +237,7 @@ import {
   limit,
   serverTimestamp,
   Timestamp,
+  getDoc,
   getDocs,
   disableNetwork,
   enableNetwork,
@@ -1284,8 +1285,40 @@ function App() {
         );
       } else {
         setTransactions([]);
-        setInvoices([]);
         setOnlinePurchases([]);
+        if (activeTab === "pos" && ["caixa", "vendedor"].includes(role)) {
+          unsubs.push(
+            onSnapshot(
+              query(
+                collection(db, "invoices"),
+                orderBy("createdAt", "desc"),
+                limit(100),
+              ),
+              (snapshot) => {
+                setInvoices(
+                  snapshot.docs.map((doc) => {
+                    const data = doc.data();
+                    return {
+                      id: doc.id,
+                      ...data,
+                      date:
+                        data.date instanceof Timestamp
+                          ? data.date.toDate().toISOString().split("T")[0]
+                          : data.date,
+                      dueDate:
+                        data.dueDate instanceof Timestamp
+                          ? data.dueDate.toDate().toISOString().split("T")[0]
+                          : data.dueDate,
+                    } as Invoice;
+                  }),
+                );
+              },
+              (error) => handleAsyncError(error, OperationType.LIST, "invoices"),
+            )
+          );
+        } else {
+          setInvoices([]);
+        }
       }
 
       if (canReadFinance || canReadOrdersAndSchedules || canReadAdminGerente) {
@@ -1533,8 +1566,8 @@ function App() {
   // Fetch Cutoff Settings globally
   useEffect(() => {
     if (!user?.uid) return;
-    
-    const docRef = doc(db, "settings", "treasury_settings");
+    const companyId = currentUserData?.companyId || companyInfo?.companyId || "amatec";
+    const docRef = doc(db, "treasury_settings", `${companyId}_main_cutoff`);
     const unsubscribe = onSnapshot(docRef, (snap) => {
       if (snap.exists()) {
         const data = snap.data();
@@ -1554,7 +1587,7 @@ function App() {
     });
     
     return () => unsubscribe();
-  }, [user?.uid]);
+  }, [user?.uid, currentUserData?.companyId, companyInfo?.companyId]);
 
   // Reconciliação automática de pró-formas desativada para prevenir esgotamento de quota de leituras do Firestore.
   // Pode ser executada manualmente no painel Financeiro > Auditoria, se necessário.
@@ -1776,27 +1809,37 @@ function App() {
         return;
       }
 
-      const newTransaction = {
+      const pm = "Transferência bancária";
+      const targetAccountId = getAccountIdForPaymentMethod(pm);
+      const amountAbs = Math.abs(Number(payroll.netSalary) || 0);
+      const newTransaction: any = {
         type: "expense",
         branchId: currentBranchId,
-        amount: payroll.netSalary,
+        companyId: currentUserData?.companyId || "amatec",
+        amount: -amountAbs,
         date: new Date().toISOString().split("T")[0],
         category: "Salários",
         description: `Pagamento Salário ${payroll.employeeName} - ${payroll.month}`,
+        paymentMethod: pm,
+        accountId: targetAccountId,
         isBankTransfer: true,
-        createdAt: serverTimestamp(),
+        status: "completed",
+        sourceType: "payroll",
+        sourceId: payroll.id,
         userId: auth.currentUser?.uid || "system",
         userName:
           auth.currentUser?.displayName || auth.currentUser?.email || "Sistema",
       };
 
-      const docRef = await addDoc(
-        collection(db, "transactions"),
-        newTransaction,
-      );
+      const txResult = await createIdempotentTransaction(db, newTransaction);
+      if (txResult.created) {
+        await updateFinancialAccountBalance(db, targetAccountId, -amountAbs);
+      }
 
       await updateDoc(doc(db, "payrolls", payroll.id), {
-        transactionId: docRef.id,
+        transactionId: txResult.transactionId,
+        status: "paid",
+        paidAt: serverTimestamp(),
       });
 
       showToast("Pagamento de salário registado com sucesso (despesa criada)!");
@@ -2007,58 +2050,91 @@ function App() {
     }
   };
 
-  const handlePOSCheckout = async (invoiceData: any, cartItems: any[]) => {
+  const handlePOSCheckout = async (invoiceData: any, cartItems: any[]): Promise<boolean> => {
     try {
-      const year = new Date().getFullYear();
-      let lastNumber = 0;
-
-      const invoicesRef = collection(db, "invoices");
-      const q = query(
-        invoicesRef,
-        where("type", "==", invoiceData.type),
-      );
-      // Fallback for document fetching if you don't have indexes
-      const querySnapshot = await getDocs(q);
-      const yearInvoices = querySnapshot.docs
-        .map((d) => d.data())
-        .filter((inv) => safeStringDate(inv.date).startsWith(year.toString()));
-
-      if (yearInvoices.length > 0) {
-        lastNumber = Math.max(
-          ...yearInvoices.map((inv) =>
-            Number((inv.invoiceNumber || "").split("/")[0] || 0),
-          ),
-        );
+      if (!cartItems || cartItems.length === 0) {
+        showToast("Carrinho vazio.", "error");
+        return false;
       }
 
-      const invoiceCode = "FR";
-      const invoiceNumberPrefix = getCompanyPrefix(companyInfo?.name || "");
-      const invoiceNumber = `${invoiceNumberPrefix} ${invoiceCode} ${year}/${String(lastNumber + 1)}`;
+      // 1. Validate stock IDs and available stock BEFORE writing invoice/transaction
+      const resolvedStockUpdates: Array<{ stockRef: any; newQuantity: number }> = [];
+      for (const item of cartItems) {
+        const stockId = item.stockItemId || item.id;
+        if (!stockId) {
+          throw new Error(`Artigo sem identificador de stock: ${item.name || item.description || "desconhecido"}`);
+        }
+        const stockRef = doc(db, "stock", stockId);
+        const stockSnap = await getDoc(stockRef);
+        if (!stockSnap.exists()) {
+          throw new Error(`Artigo "${item.name || item.description || stockId}" não encontrado no stock.`);
+        }
+        const currentQty = Number(stockSnap.data().quantity || 0);
+        const requestedQty = Number(item.cartQuantity || item.quantity || 0);
+        if (requestedQty <= 0 || currentQty < requestedQty) {
+          throw new Error(`Stock insuficiente para "${item.name || item.description || stockId}" (disponível: ${currentQty}).`);
+        }
+        resolvedStockUpdates.push({
+          stockRef,
+          newQuantity: currentQty - requestedQty,
+        });
+      }
 
-      const previousInvoice = yearInvoices
-        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-        .find((i) => (i.invoiceNumber || "").includes(invoiceCode));
+      // 2. Compute safe sequential invoice number (FR)
+      const year = new Date().getFullYear();
+      const invoiceTypeStr = "Fatura Recibo";
+      let seqSourceInvoices = invoices;
+      if (!seqSourceInvoices || seqSourceInvoices.length === 0) {
+        const invSnap = await getDocs(collection(db, "invoices"));
+        seqSourceInvoices = invSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as any);
+      }
+
+      const { invoiceNo } = getInvoiceNextSequence(
+        seqSourceInvoices,
+        invoiceTypeStr,
+        year,
+        currentUserData?.companyName || companyInfo?.name,
+      );
+      const seriesPrefix = invoiceNo.split("/")[0];
+
+      const previousInvoice = [...seqSourceInvoices]
+        .reverse()
+        .find((i) => (i.invoiceNumber || i.invoiceNo || "").startsWith(seriesPrefix));
       const previousHash = previousInvoice?.hash || "";
 
+      const dateStr = new Date().toISOString().split("T")[0];
       const systemEntryDate = new Date().toISOString();
+      const totalAmount = Number(invoiceData.totalAmount ?? invoiceData.total ?? 0);
+
       const securityData = await generateInvoiceSecurityData(
-        new Date().toISOString().split("T")[0],
+        dateStr,
         systemEntryDate,
-        invoiceNumber,
-        invoiceData.total || 0,
+        invoiceNo,
+        totalAmount,
         previousHash,
       );
 
       const newInvoice = {
         ...invoiceData,
         companyId: companyInfo?.companyId || currentUserData?.companyId || "amatec",
-        invoiceNumber: invoiceNumber,
-        date: new Date().toISOString(),
+        type: invoiceTypeStr,
+        invoiceType: invoiceTypeStr,
+        invoiceNumber: invoiceNo,
+        invoiceNo: invoiceNo,
+        numeroSerie: seriesPrefix,
+        hashAnterior: previousHash,
+        date: systemEntryDate,
         systemEntryDate,
-        dueDate: new Date().toISOString(),
+        dueDate: systemEntryDate,
         status: "pago",
+        taxRate: 0,
+        taxAmount: 0,
+        total: totalAmount,
+        totalAmount,
+        netTotal: totalAmount,
         hash: securityData.hash,
         hashControl: securityData.hashControl,
+        softwareCertificateNo: securityData.softwareCertificateNo,
         assinaturaDigital: securityData.assinaturaDigital,
         companyName: companyInfo?.name || "",
         companyNif: companyInfo?.nif || "",
@@ -2067,22 +2143,33 @@ function App() {
         companyEmail: companyInfo?.email || "",
         companyIban: companyInfo?.iban || "",
         companyBankName: companyInfo?.bankName || "",
+        branchId: currentBranchId,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
 
       const invoiceRef = await addDoc(collection(db, "invoices"), newInvoice);
 
-      // Add to transactions with Idempotency & Account Routing
+      // 3. Reduce stock immediately
+      const batch = writeBatch(db);
+      for (const upd of resolvedStockUpdates) {
+        batch.update(upd.stockRef, {
+          quantity: upd.newQuantity,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+
+      // 4. Add to transactions with Idempotency & Account Routing
       const posPaymentId = `pay_pos_${invoiceRef.id}`;
       const targetAccountId = getAccountIdForPaymentMethod(invoiceData.paymentMethod);
 
       await createIdempotentTransaction(db, {
         type: "income",
         category: "Vendas (POS)",
-        description: `Venda Direta - ${invoiceData.clientName}`,
-        amount: invoiceData.total,
-        date: new Date().toISOString().split("T")[0],
+        description: `Venda Direta ${invoiceNo} - ${invoiceData.clientName}`,
+        amount: totalAmount,
+        date: dateStr,
         status: "completed",
         paymentMethod: invoiceData.paymentMethod,
         clientId: invoiceData.clientId,
@@ -2094,76 +2181,85 @@ function App() {
         branchId: currentBranchId,
       });
 
-      // Reduce stock
-      const batch = writeBatch(db);
-      for (const item of cartItems) {
-        const stockRef = doc(db, "stock", item.stockItemId);
-        batch.update(stockRef, {
-          quantity: item.quantity - item.cartQuantity,
-          updatedAt: serverTimestamp()
-        });
-      }
-      await batch.commit();
-
-      showToast("Venda registada com sucesso!", "success");
-    } catch (error) {
+      showToast(`Venda ${invoiceNo} registada com sucesso!`, "success");
+      return true;
+    } catch (error: any) {
       console.error("Erro ao registrar venda:", error);
-      showToast("Erro ao registrar venda.", "error");
+      showToast(error?.message || "Erro ao registrar venda.", "error");
+      return false;
     }
   };
 
-  const handleOSCheckout = async (invoiceData: any, osId: string) => {
+  const handleOSCheckout = async (invoiceData: any, osId: string): Promise<boolean> => {
     try {
-      // 1. Generate Invoice (similar logic to handlePOSCheckout)
-      const year = new Date().getFullYear();
-      let lastNumber = 0;
-
-      const invoicesRef = collection(db, "invoices");
-      const q = query(
-        invoicesRef,
-        where("type", "==", invoiceData.type),
-      );
-      const querySnapshot = await getDocs(q);
-      const yearInvoices = querySnapshot.docs
-        .map((d) => d.data())
-        .filter((inv) => safeStringDate(inv.date).startsWith(year.toString()));
-
-      if (yearInvoices.length > 0) {
-        lastNumber = Math.max(
-          ...yearInvoices.map((inv) =>
-            Number((inv.invoiceNumber || "").split("/")[0] || 0),
-          ),
-        );
+      if (!osId) {
+        showToast("Ordem de Serviço inválida.", "error");
+        return false;
       }
 
-      const invoiceCode = "FR";
-      const invoiceNumberPrefix = getCompanyPrefix(companyInfo?.name || "");
-      const invoiceNumber = `${invoiceNumberPrefix} ${invoiceCode} ${year}/${String(lastNumber + 1)}`;
+      // 1. Verify Service Order exists in "serviceOrders" before creating invoice
+      const osRef = doc(db, "serviceOrders", osId);
+      const osSnap = await getDoc(osRef);
+      if (!osSnap.exists()) {
+        throw new Error("Ordem de serviço não encontrada.");
+      }
 
-      const previousInvoice = yearInvoices
-        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-        .find((i) => (i.invoiceNumber || "").includes(invoiceCode));
+      // 2. Compute safe sequential invoice number (FR)
+      const year = new Date().getFullYear();
+      const invoiceTypeStr = "Fatura Recibo";
+      let seqSourceInvoices = invoices;
+      if (!seqSourceInvoices || seqSourceInvoices.length === 0) {
+        const invSnap = await getDocs(collection(db, "invoices"));
+        seqSourceInvoices = invSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as any);
+      }
+
+      const { invoiceNo } = getInvoiceNextSequence(
+        seqSourceInvoices,
+        invoiceTypeStr,
+        year,
+        currentUserData?.companyName || companyInfo?.name,
+      );
+      const seriesPrefix = invoiceNo.split("/")[0];
+
+      const previousInvoice = [...seqSourceInvoices]
+        .reverse()
+        .find((i) => (i.invoiceNumber || i.invoiceNo || "").startsWith(seriesPrefix));
       const previousHash = previousInvoice?.hash || "";
 
+      const dateStr = new Date().toISOString().split("T")[0];
       const systemEntryDate = new Date().toISOString();
+      const totalAmount = Number(invoiceData.totalAmount ?? invoiceData.total ?? 0);
+
       const securityData = await generateInvoiceSecurityData(
-        new Date().toISOString().split("T")[0],
+        dateStr,
         systemEntryDate,
-        invoiceNumber,
-        invoiceData.total || 0,
+        invoiceNo,
+        totalAmount,
         previousHash,
       );
 
       const newInvoice = {
         ...invoiceData,
         companyId: companyInfo?.companyId || currentUserData?.companyId || "amatec",
-        invoiceNumber: invoiceNumber,
-        date: new Date().toISOString(),
+        orderId: osId,
+        type: invoiceTypeStr,
+        invoiceType: invoiceTypeStr,
+        invoiceNumber: invoiceNo,
+        invoiceNo: invoiceNo,
+        numeroSerie: seriesPrefix,
+        hashAnterior: previousHash,
+        date: systemEntryDate,
         systemEntryDate,
-        dueDate: new Date().toISOString(),
+        dueDate: systemEntryDate,
         status: "pago",
+        taxRate: 0,
+        taxAmount: 0,
+        total: totalAmount,
+        totalAmount,
+        netTotal: totalAmount,
         hash: securityData.hash,
         hashControl: securityData.hashControl,
+        softwareCertificateNo: securityData.softwareCertificateNo,
         assinaturaDigital: securityData.assinaturaDigital,
         companyName: companyInfo?.name || "",
         companyNif: companyInfo?.nif || "",
@@ -2172,22 +2268,33 @@ function App() {
         companyEmail: companyInfo?.email || "",
         companyIban: companyInfo?.iban || "",
         companyBankName: companyInfo?.bankName || "",
+        branchId: currentBranchId,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
 
       const invoiceRef = await addDoc(collection(db, "invoices"), newInvoice);
 
-      // 2. Add Transaction with Idempotency & Account Routing
+      // 3. Mark OS as paid & delivered in "serviceOrders"
+      await updateDoc(osRef, {
+        status: "entrega",
+        paymentStatus: "paid",
+        paymentMethod: invoiceData.paymentMethod,
+        paymentAmount: totalAmount,
+        paymentDate: dateStr,
+        updatedAt: serverTimestamp(),
+      });
+
+      // 4. Add Transaction with Idempotency & Account Routing
       const osPaymentId = `pay_os_${osId}_${invoiceRef.id}`;
       const targetAccountId = getAccountIdForPaymentMethod(invoiceData.paymentMethod);
 
       await createIdempotentTransaction(db, {
         type: "income",
         category: "Serviços (POS)",
-        description: `Cobrança OS #${osId} - ${invoiceData.clientName}`,
-        amount: invoiceData.total,
-        date: new Date().toISOString().split("T")[0],
+        description: `Cobrança OS #${osSnap.data().osNumber || osId} (${invoiceNo}) - ${invoiceData.clientName}`,
+        amount: totalAmount,
+        date: dateStr,
         status: "completed",
         paymentMethod: invoiceData.paymentMethod,
         clientId: invoiceData.clientId,
@@ -2199,18 +2306,12 @@ function App() {
         branchId: currentBranchId,
       });
 
-      // 3. Mark OS as paid & delivered
-      const osRef = doc(db, "orders", osId);
-      await updateDoc(osRef, {
-        status: "entregue",
-        paymentStatus: "paid",
-        updatedAt: serverTimestamp()
-      });
-
-      showToast("OS cobrada com sucesso!", "success");
-    } catch (error) {
+      showToast(`OS cobrada com sucesso (${invoiceNo})!`, "success");
+      return true;
+    } catch (error: any) {
       console.error("Erro ao cobrar OS:", error);
-      showToast("Erro ao cobrar OS.", "error");
+      showToast(error?.message || "Erro ao cobrar OS.", "error");
+      return false;
     }
   };
 
@@ -2464,9 +2565,13 @@ function App() {
             year,
             currentUserData?.companyName || companyInfo?.name,
           );
+          const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : null;
           const response = await fetch("/api/invoices/sign", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: {
+              "Content-Type": "application/json",
+              ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+            },
             body: JSON.stringify({
               totalAmount: data.totalAmount,
               invoiceNumber: invNumber,
@@ -3622,12 +3727,32 @@ function App() {
 
   const handleEditBooking = async (booking: Booking) => {
     try {
-      const { id, ...rest } = booking;
+      const { id } = booking;
       const docRef = doc(db, "bookings", id);
-      await updateDoc(docRef, {
-        ...rest,
+      const allowedUpdates: Record<string, any> = {
         updatedAt: serverTimestamp(),
-      });
+      };
+      const editableFields = [
+        "status",
+        "notes",
+        "price",
+        "scheduledDate",
+        "preferredTime",
+        "assignedTo",
+        "description",
+        "serviceType",
+        "clientName",
+        "clientEmail",
+        "clientPhone",
+        "clientWhatsapp",
+        "source",
+      ] as const;
+      for (const field of editableFields) {
+        if ((booking as any)[field] !== undefined) {
+          allowedUpdates[field] = (booking as any)[field];
+        }
+      }
+      await updateDoc(docRef, allowedUpdates);
       showToast("Pedido de agendamento atualizado com sucesso!", "success");
     } catch (error: any) {
       console.error("Error editing booking:", error);
@@ -6066,9 +6191,12 @@ function App() {
                 previousHash,
               );
 
+              const { id: _dropNoteId, ...notePayload } = note as any;
               const finalNote = {
-                ...note,
+                ...notePayload,
                 ...securityData,
+                type: invoiceTypeStr,
+                invoiceType: invoiceTypeStr,
                 companyId: companyInfo?.companyId || currentUserData?.companyId || "amatec",
                 hashAnterior: previousHash,
                 numeroSerie: invoiceNo.split("/")[0],

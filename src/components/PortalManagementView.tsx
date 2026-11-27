@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { collection, onSnapshot, doc, updateDoc, query, orderBy } from "firebase/firestore";
 import { db } from "../firebase";
+import { toast } from "sonner";
 import { ClientRequest, SupportTicket, ClientRequestStatus, SupportTicketStatus, Employee } from "../types";
 
 interface PortalManagementViewProps {
@@ -161,10 +162,10 @@ export function PortalManagementView({ currentUserData, employees = [] }: Portal
         history: updatedHistory,
       });
 
-      alert("Pedido atualizado com sucesso!");
+      toast.success("Pedido atualizado com sucesso!");
     } catch (err: any) {
       console.error("Erro ao atualizar pedido:", err);
-      alert("Falha ao atualizar pedido: " + err.message);
+      toast.error("Falha ao atualizar pedido: " + err.message);
     } finally {
       setUpdating(false);
     }
@@ -207,10 +208,10 @@ export function PortalManagementView({ currentUserData, employees = [] }: Portal
       });
 
       setTicketReply("");
-      alert("Resposta enviada com sucesso!");
+      toast.success("Resposta enviada com sucesso!");
     } catch (err: any) {
       console.error("Erro ao responder ao ticket:", err);
-      alert("Falha ao responder ao ticket: " + err.message);
+      toast.error("Falha ao responder ao ticket: " + err.message);
     } finally {
       setUpdating(false);
     }

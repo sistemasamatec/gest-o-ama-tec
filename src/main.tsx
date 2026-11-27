@@ -4,6 +4,7 @@ import App from "./App.tsx";
 import "./index.css";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { AuthProvider } from "./contexts/AuthContext";
+import { Toaster } from "sonner";
 
 window.addEventListener("unhandledrejection", (event) => {
   // Ignore benign Firebase offline/polling unhandled rejections that happen internally
@@ -54,6 +55,7 @@ createRoot(document.getElementById("root")!).render(
     <ErrorBoundary>
       <AuthProvider>
         <App />
+        <Toaster richColors position="top-right" />
       </AuthProvider>
     </ErrorBoundary>
   </StrictMode>,

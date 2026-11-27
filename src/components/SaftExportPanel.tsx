@@ -18,20 +18,10 @@ export const SaftExportPanel: React.FC = () => {
     
     try {
       const result = await downloader.downloadSaft(period);
-      
-      // Fetch stats from response or just load again
-      const response = await fetch(`/api/agt/saft/${period}`);
-      const data = await response.json();
-      
-      if (!data.isValid) {
-        setStatus("error");
-        setMessage(`SAF-T inválido: ${data.validationErrors.join(", ")}`);
-        return;
-      }
-      
-      setStats(data.statistics);
+
+      setStats(result.statistics || null);
       downloader.downloadFileToUser(result.xml, result.fileName);
-      
+
       setStatus("success");
       setMessage(`SAF-T exportado com sucesso: ${result.fileName}`);
     } catch (err) {

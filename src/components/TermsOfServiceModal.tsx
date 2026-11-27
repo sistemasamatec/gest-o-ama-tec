@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ShieldCheck, FileText, AlertCircle, X, ChevronDown, ChevronUp } from 'lucide-react';
 import { doc, updateDoc, addDoc, collection, serverTimestamp } from 'firebase/firestore';
+import { toast } from 'sonner';
 import { db } from '../firebase';
 import { Client } from '../types';
 
@@ -46,6 +47,7 @@ const termsContent = [
 export function TermsOfServiceModal({ isOpen, onAccept, clientId, currentVersion }: TermsOfServiceModalProps) {
   const [loading, setLoading] = useState(false);
   const [expandedSection, setExpandedSection] = useState<number | null>(0);
+  const [errorMsg, setErrorMsg] = useState<string>("");
 
   if (!isOpen) return null;
 
@@ -56,6 +58,7 @@ export function TermsOfServiceModal({ isOpen, onAccept, clientId, currentVersion
     }
 
     setLoading(true);
+    setErrorMsg("");
     try {
       // Update client
       await updateDoc(doc(db, "clients", clientId), {
@@ -79,10 +82,13 @@ export function TermsOfServiceModal({ isOpen, onAccept, clientId, currentVersion
         userAgent: navigator.userAgent
       });
 
+      toast.success("Termos de serviço aceites com sucesso.");
       onAccept();
     } catch (error) {
       console.error("Error accepting terms:", error);
-      alert("Ocorreu um erro ao processar. Tente novamente.");
+      const msg = "Ocorreu um erro ao registar a aceitação dos termos. Tente novamente.";
+      setErrorMsg(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -150,6 +156,12 @@ export function TermsOfServiceModal({ isOpen, onAccept, clientId, currentVersion
             </p>
           </div>
         </div>
+
+        {errorMsg && (
+          <div className="mx-6 mb-4 p-3 rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-xs font-bold text-red-600 dark:text-red-400">
+            {errorMsg}
+          </div>
+        )}
 
         <div className="p-6 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end gap-3 shrink-0">
           <button

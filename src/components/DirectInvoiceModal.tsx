@@ -40,18 +40,20 @@ export function DirectInvoiceModal({
     { description: "", quantity: 1, unitPrice: 0, total: 0 },
   ]);
   const [taxRate, setTaxRate] = useState(
-    companyInfo?.taxRegime === "exclusao"
-      ? 0
+    companyInfo?.taxRegime === "geral"
+      ? 14
       : companyInfo?.taxRegime === "simplificado"
         ? 7
-        : 14,
+        : 0,
   );
   const [exemptionReason, setExemptionReason] = useState(
-    companyInfo?.taxRegime === "exclusao" ? "Regime de Não Sujeição" : "",
+    !companyInfo?.taxRegime || companyInfo?.taxRegime === "exclusao"
+      ? "Regime de Não Sujeição"
+      : "",
   );
   const [exemptionCode, setExemptionCode] = useState<
     "M10" | "M15" | "M00" | "M02" | "M04"
-  >(companyInfo?.taxRegime === "exclusao" ? "M02" : "M10");
+  >(!companyInfo?.taxRegime || companyInfo?.taxRegime === "exclusao" ? "M02" : "M10");
   const [discount, setDiscount] = useState(0);
   const [retentionRate, setRetentionRate] = useState(0);
   const [invoiceType, setInvoiceType] = useState<InvoiceType>("Fatura Recibo");

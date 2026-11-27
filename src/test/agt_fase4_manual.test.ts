@@ -109,7 +109,10 @@ async function runFase4Tests() {
     
     assert.strictEqual(result.success, true, "Invoice emission should succeed");
     assert.ok(result.invoice.hash, "Invoice must contain calculated signature hash");
-    assert.strictEqual(result.invoice.hashControl, "1", "Hash control should be structured");
+    assert.ok(
+      typeof result.invoice.hashControl === "string" && result.invoice.hashControl.length === 4,
+      "Hash control should follow the 4-char AGT positions rule"
+    );
     assert.strictEqual(result.offline, false, "Should emit in online mode");
     console.log("🟢 TEST 1 PASSED: Client-side digital signature and gateway webhook validated.\n");
 

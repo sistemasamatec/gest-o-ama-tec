@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { toast } from 'sonner';
 import { useAppStore } from '../store';
 import { OfficialDocument, ServiceOrder, Client, Equipment } from '../types';
 import { FileText, Search, Plus, Filter, FileBadge, Save, PenTool, CheckCircle, Mail, Download, Smartphone } from 'lucide-react';
@@ -236,10 +237,10 @@ Assinatura: ___________________________
         branchId: activeBranchId || null,
         createdAt: serverTimestamp()
       });
-      alert('Documento guardado no histórico.');
+      toast.success('Documento guardado no histórico.');
     } catch(e) {
       console.error(e);
-      alert('Erro ao guardar documento.');
+      toast.error('Erro ao guardar documento.');
     }
     setGenerating(false);
   };

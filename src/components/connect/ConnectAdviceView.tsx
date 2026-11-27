@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { toast } from "sonner";
 import {
   HelpCircle,
   Search,
@@ -127,7 +128,7 @@ export function ConnectAdviceView({ currentUserData }: ConnectAdviceViewProps) {
     const rawPhone = req.clientPhone || "";
     const cleanPhone = rawPhone.replace(/\D/g, "");
     if (!cleanPhone) {
-      alert("Número de telefone do cliente não disponível.");
+      toast.error("Número de telefone do cliente não disponível.");
       return;
     }
 

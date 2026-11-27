@@ -16,6 +16,7 @@ import { motion, AnimatePresence } from "motion/react";
 
 import { collection, doc, setDoc } from "firebase/firestore";
 import { db } from "../firebase";
+import { toast } from "sonner";
 
 export function AuditLogView({ logs, onRestore }: { logs: AuditLog[], onRestore?: (log: AuditLog) => void }) {
   const [search, setSearch] = useState("");
@@ -24,7 +25,7 @@ export function AuditLogView({ logs, onRestore }: { logs: AuditLog[], onRestore?
 
   const handleRestore = async (log: AuditLog) => {
     if (!log.oldValue || !log.oldValue.id) {
-       alert("Não foi possível restaurar: faltam dados do documento.");
+       toast.error("Não foi possível restaurar: faltam dados do documento.");
        return;
     }
     if (onRestore) {

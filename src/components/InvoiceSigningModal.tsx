@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { ShieldCheck, ShieldAlert, WifiOff, Wifi, Loader } from "lucide-react";
+import { auth } from "../firebase";
 
 interface InvoiceSigningModalProps {
   isOpen: boolean;
@@ -30,10 +31,14 @@ export const InvoiceSigningModal: React.FC<InvoiceSigningModalProps> = ({
       const endpoint = isContingency 
         ? "/api/agt/invoices/sign-contingency"
         : "/api/agt/invoice/emit";
-      
+      const token = auth.currentUser ? await auth.currentUser.getIdToken() : null;
+
       const response = await fetch(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({
           invoiceData: {
             ...invoiceData,
@@ -44,8 +49,11 @@ export const InvoiceSigningModal: React.FC<InvoiceSigningModalProps> = ({
           isContingency,
         }),
       });
-      
-      if (!response.ok) throw new Error("Sign failed");
+
+      if (!response.ok) {
+        const errBody = await response.json().catch(() => ({}));
+        throw new Error(errBody.error || "Sign failed");
+      }
       const result = await response.json();
       
       onSuccess(result);

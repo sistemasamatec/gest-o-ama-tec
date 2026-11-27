@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { db, auth } from "../firebase";
 import { collection, query, where, getDocs, doc, getDoc, updateDoc, addDoc, serverTimestamp, limit, onSnapshot, orderBy } from "firebase/firestore";
+import { toast } from "sonner";
 import { Logo } from "./Logo";
 import { TermsOfServiceModal } from "./TermsOfServiceModal";
 import { ServiceOrder, Client, ServiceSchedule, Employee, AuditLog } from "../types";
@@ -401,6 +402,10 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
   };
 
   const fetchTechnician = async (techName: string) => {
+    if (!hasStaffRole) {
+      setTechnicianData({ id: "tech", name: techName, role: "Técnico Especialista" } as Employee);
+      return;
+    }
     try {
       const q = query(collection(db, "employees"), where("name", "==", techName));
       const snap = await getDocs(q);
@@ -416,6 +421,10 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
   };
 
   const fetchLogs = async (targetId: string, targetOs: string) => {
+    if (!hasStaffRole && !auth.currentUser) {
+      setHistoryLogs([]);
+      return;
+    }
     try {
       const q = query(collection(db, "serviceLogs"), where("serviceOrderId", "==", targetId));
       const snap = await getDocs(q);
@@ -728,11 +737,19 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
           }
         }
         if (foundSchedule.technicianId) {
-          try {
-            const techDoc = await getDoc(doc(db, "employees", foundSchedule.technicianId));
-            if (techDoc.exists()) setTechnicianData({ id: techDoc.id, ...techDoc.data() } as Employee);
-          } catch (e) {
-            console.error("Erro ao buscar técnico no agendamento:", e);
+          if (hasStaffRole) {
+            try {
+              const techDoc = await getDoc(doc(db, "employees", foundSchedule.technicianId));
+              if (techDoc.exists()) setTechnicianData({ id: techDoc.id, ...techDoc.data() } as Employee);
+            } catch (e) {
+              console.error("Erro ao buscar técnico no agendamento:", e);
+            }
+          } else {
+            setTechnicianData({
+              id: foundSchedule.technicianId,
+              name: (foundSchedule as any).technicianName || "Técnico Especialista",
+              role: "Técnico Especialista"
+            } as Employee);
           }
         }
         setConfirmDefect(foundSchedule.defect || "");
@@ -818,16 +835,21 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
       await updateDoc(doc(db, "serviceOrders", orderData.id), updatePayload);
       setOrderData(prev => prev ? { ...prev, ...updatePayload } : null);
       
-      await addDoc(collection(db, "audit_logs"), {
-        userId: "system",
-        userName: "Portal Cliente",
-        action: "update",
-        module: "os",
-        details: `Cliente ${approved ? 'APROVOU' : 'REJEITOU'} orçamento no portal (OS ${orderData.osNumber || orderData.id})`,
-        timestamp: new Date().toISOString()
-      });
+      try {
+        await addDoc(collection(db, "audit_logs"), {
+          companyId: orderData.companyId || "amatec",
+          userId: auth.currentUser?.uid || clientData?.id || "portal_client",
+          userName: clientData?.name || "Portal Cliente",
+          action: "update",
+          module: "os",
+          details: `Cliente ${approved ? 'APROVOU' : 'REJEITOU'} orçamento no portal (OS ${orderData.osNumber || orderData.id})`,
+          timestamp: new Date().toISOString()
+        });
+      } catch (eAudit) {
+        console.warn("Audit log notice:", eAudit);
+      }
       
-      alert(approved ? "Orçamento aprovado com sucesso!" : "Orçamento rejeitado.");
+      toast.success(approved ? "Orçamento aprovado com sucesso!" : "Orçamento rejeitado.");
       setPhoneConfirmationAction(null);
       setPhoneDigits("");
     } catch (e: any) {
@@ -835,7 +857,7 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
       if (e?.code === 'permission-denied' || e?.message?.toLowerCase().includes('permission')) {
         setPhoneDigitsError("Os dígitos não coincidem com o número registado. Por favor confirme e tente novamente.");
       } else {
-        alert("Erro ao processar resposta do orçamento.");
+        toast.error("Erro ao processar resposta do orçamento.");
       }
     } finally {
       setLoading(false);
@@ -920,8 +942,9 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
         
         try {
             await addDoc(collection(db, "audit_logs"), {
-                userId: "system",
-                userName: autoApprove ? "Sistema ERP" : "Portal Cliente",
+                companyId: orderData.companyId || "amatec",
+                userId: auth.currentUser?.uid || clientData?.id || "portal_client",
+                userName: autoApprove ? "Sistema ERP" : (clientData?.name || "Portal Cliente"),
                 action: "update",
                 module: "os",
                 details: autoApprove 
@@ -935,6 +958,7 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
 
         try {
             await addDoc(collection(db, "notifications"), {
+                companyId: orderData.companyId || "amatec",
                 title: "Nova proposta de negociação recebida",
                 description: `Cliente ${clientData?.name || 'Cliente'} enviou proposta para OS ${orderData.osNumber || orderData.id}: Kz ${value.toLocaleString()} (Motivo: ${negotiationReason})`,
                 type: "negotiation_proposal",
@@ -958,7 +982,7 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
         setNegotiationValue("");
         setNegotiationReason("");
         setNegotiationError("");
-        alert(autoApprove ? "A sua proposta foi aprovada automaticamente! O orçamento foi aceite." : "Proposta de negociação enviada com sucesso!");
+        toast.success(autoApprove ? "A sua proposta foi aprovada automaticamente! O orçamento foi aceite." : "Proposta de negociação enviada com sucesso!");
         setPhoneConfirmationAction(null);
         setPhoneDigits("");
     } catch (e: any) {
@@ -966,7 +990,7 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
         if (e?.code === 'permission-denied' || e?.message?.toLowerCase().includes('permission')) {
           setPhoneDigitsError("Os dígitos não coincidem com o número registado. Por favor confirme e tente novamente.");
         } else {
-          alert("Erro ao enviar proposta de negociação.");
+          toast.error("Erro ao enviar proposta de negociação.");
         }
     } finally {
         setLoading(false);
@@ -1007,8 +1031,9 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
       
       try {
         await addDoc(collection(db, "audit_logs"), {
-          userId: "system",
-          userName: "Portal Cliente",
+          companyId: orderData.companyId || "amatec",
+          userId: auth.currentUser?.uid || clientData?.id || "portal_client",
+          userName: clientData?.name || "Portal Cliente",
           action: "update",
           module: "os",
           details: `Cliente aceitou contraproposta no valor de Kz ${counterVal.toLocaleString()} (OS ${orderData.osNumber || orderData.id})`,
@@ -1019,10 +1044,10 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
       }
 
       setOrderData(prev => prev ? { ...prev, ...updatePayload } : null);
-      alert("Contraproposta aceite com sucesso! O serviço avançará para reparação.");
+      toast.success("Contraproposta aceite com sucesso! O serviço avançará para reparação.");
     } catch (e: any) {
       console.error(e);
-      alert("Erro ao aceitar contraproposta.");
+      toast.error("Erro ao aceitar contraproposta.");
     } finally {
       setLoading(false);
     }
@@ -1056,8 +1081,9 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
 
       try {
         await addDoc(collection(db, "audit_logs"), {
-          userId: "system",
-          userName: "Portal Cliente",
+          companyId: orderData.companyId || "amatec",
+          userId: auth.currentUser?.uid || clientData?.id || "portal_client",
+          userName: clientData?.name || "Portal Cliente",
           action: "update",
           module: "os",
           details: `Cliente recusou a contraproposta da empresa (OS ${orderData.osNumber || orderData.id})`,
@@ -1068,10 +1094,10 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
       }
 
       setOrderData(prev => prev ? { ...prev, ...updatePayload } : null);
-      alert("Contraproposta recusada. O processo foi atualizado.");
+      toast.success("Contraproposta recusada. O processo foi atualizado.");
     } catch (e: any) {
       console.error(e);
-      alert("Erro ao recusar contraproposta.");
+      toast.error("Erro ao recusar contraproposta.");
     } finally {
       setLoading(false);
     }
@@ -1147,8 +1173,9 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
 
       try {
         await addDoc(collection(db, "audit_logs"), {
-          userId: "system",
-          userName: "Portal Cliente",
+          companyId: orderData.companyId || "amatec",
+          userId: auth.currentUser?.uid || clientData?.id || "portal_client",
+          userName: clientData?.name || "Portal Cliente",
           action: "update",
           module: "os",
           details: `Cliente enviou comprovativo de pagamento no valor de Kz ${amount.toLocaleString()} via ${paymentMethod.toUpperCase()} para OS ${orderData.osNumber || orderData.id}`,
@@ -1160,6 +1187,7 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
 
       try {
         await addDoc(collection(db, "notifications"), {
+          companyId: orderData.companyId || "amatec",
           title: "Novo comprovativo de pagamento recebido",
           description: `Cliente ${clientData?.name || 'Cliente'} enviou comprovativo de Kz ${amount.toLocaleString()} para OS ${orderData.osNumber || orderData.id} via ${paymentMethod.toUpperCase()}`,
           type: "payment_proof",
@@ -1178,7 +1206,7 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
       }
 
       setOrderData(prev => prev ? { ...prev, ...updatePayload } : null);
-      alert("Comprovativo de pagamento enviado com sucesso! A equipa financeira irá validar o pagamento.");
+      toast.success("Comprovativo de pagamento enviado com sucesso! A equipa financeira irá validar o pagamento.");
       setPhoneConfirmationAction(null);
       setPhoneDigits("");
       setPaymentProofFile(null);

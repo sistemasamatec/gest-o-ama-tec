@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from "react";
+import { toast } from "sonner";
 import {
   Plus,
   Search,
@@ -74,7 +75,7 @@ import { BankReconciliation } from "./BankReconciliation";
 import { DREExecutivoView } from "./DREExecutivoView";
 import { OperationalAccountsView } from "./OperationalAccountsView";
 import { reconcileConvertedProformaTransactions } from "../lib/proformaConversion";
-import { db } from "../firebase";
+import { db, auth } from "../firebase";
 import { useAudit } from "../hooks/useAudit";
 import { Card } from "../ui/Card";
 import { Badge } from "../ui/Badge";
@@ -450,13 +451,19 @@ export function FinanceView({
       alertMessage = `[LEMBRETE FISCAL] Atenção: Prazo limite para apuramento e submissão do IVA AGT expira em breve. Configuração de antecedência: ${triggerIvaDays} dias.`;
     }
 
+    const authToken = auth.currentUser ? await auth.currentUser.getIdToken().catch(() => null) : null;
+    const reqHeaders: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+    };
+
     // 1. Send SMS/WhatsApp
     if (notifChannelWhatsapp) {
       newLogs.push({ time: new Date().toLocaleTimeString(), type: "whatsapp", msg: "A enviar notificação WhatsApp/SMS..." });
       try {
         const res = await fetch("/api/notifications/send", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: reqHeaders,
           body: JSON.stringify({
             phoneNumber: "+244923000000",
             message: alertMessage,
@@ -492,7 +499,7 @@ export function FinanceView({
       try {
         const res = await fetch("/api/emails/send", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: reqHeaders,
           body: JSON.stringify({
             to: "josuefranciscojaime@gmail.com",
             subject: `Amatec Alerta: ${alertType.replace("_", " ").toUpperCase()}`,
@@ -722,7 +729,7 @@ export function FinanceView({
     const updated = [...savedFilters, newFilter];
     setSavedFilters(updated);
     localStorage.setItem("amatec_saved_finance_filters", JSON.stringify(updated));
-    alert(`Filtro "${name}" salvo com sucesso!`);
+    toast.success(`Filtro "${name}" salvo com sucesso!`);
   };
 
   const handleApplySavedFilter = (state: any) => {
@@ -2843,7 +2850,7 @@ export function FinanceView({
           payrolls={payrolls}
           currentUser={currentUser}
           currentUserRole={currentUserRole}
-          showToast={showToast || ((msg) => alert(msg))}
+          showToast={showToast || ((msg, type) => (type === "error" ? toast.error(msg) : toast.success(msg)))}
           branchId={branchId}
         />
       ) : activeSubTab === "transactions" ? (
@@ -3367,7 +3374,7 @@ export function FinanceView({
                                   if (reason && reason.trim().length > 0) {
                                     onDeleteInvoice(inv.id, reason.trim());
                                   } else if (reason !== null) {
-                                    alert("O motivo da anulação é obrigatório por exigência fiscal.");
+                                    toast.error("O motivo da anulação é obrigatório por exigência fiscal.");
                                   }
                                 }}
                                 className="p-1.5 bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/40 rounded-lg transition-all shadow-sm"
@@ -4627,7 +4634,7 @@ export function FinanceView({
                           <button 
                             onClick={() => {
                               setSubmittedPeriods(prev => ({ ...prev, [accountingPeriod]: true }));
-                              alert("Apuramento de IVA guardado com sucesso para este período!");
+                              toast.success("Apuramento de IVA guardado com sucesso para este período!");
                               logAction(
                                 "SAVE_TAX_CLEARANCE",
                                 "finance",

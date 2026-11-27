@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { toast } from 'sonner';
 import { motion } from 'motion/react';
 import { Camera, Upload, X, Save, FileText, User, Briefcase, ChevronLeft, Image as ImageIcon } from 'lucide-react';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
@@ -260,7 +261,7 @@ export function EmployeeForm({ employee, employees, users, onSave, onCancel, onE
             <button
               onClick={async () => {
                 await internalSave(false);
-                alert(employee ? "Alterações guardadas com sucesso." : "Registo salvo! Pode continuar a editar a ficha do funcionário.");
+                toast.success(employee ? "Alterações guardadas com sucesso." : "Registo salvo! Pode continuar a editar a ficha do funcionário.");
               }}
               disabled={isSaving || saving}
               className="px-6 py-3 bg-indigo-500 text-white font-bold rounded-xl flex items-center gap-2 hover:bg-indigo-600 transition-colors disabled:opacity-50"

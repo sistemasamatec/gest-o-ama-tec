@@ -268,7 +268,10 @@ export function PublicMarketplacePage({
     if (cart.length === 0) return;
     const msg = generateCartWhatsAppMessage(cart, totalCartValue);
     const waUrl = getWhatsAppVendasLink(msg);
-    window.open(waUrl, "_blank");
+    const popup = window.open(waUrl, "_blank", "noopener,noreferrer");
+    if (!popup) {
+      window.location.href = waUrl;
+    }
     clearCart();
     setIsCartOpen(false);
     showToast("Pedido enviado para o WhatsApp de Vendas!");
@@ -276,7 +279,7 @@ export function PublicMarketplacePage({
 
   // Firestore listener for partners (to resolve plan tiers: Pro vs Básico)
   useEffect(() => {
-    const qPartners = query(collection(db, "connect_partners"));
+    const qPartners = query(collection(db, "connect_partners"), where("status", "==", "ativo"));
     const unsubPartners = onSnapshot(
       qPartners,
       (snapshot) => {
@@ -452,13 +455,13 @@ export function PublicMarketplacePage({
     const shareUrl = getListingShareUrl(listing.id);
     const text = `🛍️ Olha este artigo na Pracinha AmaTec 365:\n📌 *${listing.title}*\n💰 *Preço:* ${formatKzHelper(listing.price)}\n📍 *Local:* ${listing.location || "Luanda"}\n\n👉 *Ver detalhes:* ${shareUrl}`;
     const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
-    window.open(waUrl, "_blank");
+    window.open(waUrl, "_blank", "noopener,noreferrer");
   };
 
   const handleShareFacebook = (listing: ConnectListing) => {
     const shareUrl = getListingShareUrl(listing.id);
     const fbUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`;
-    window.open(fbUrl, "_blank", "width=600,height=500");
+    window.open(fbUrl, "_blank", "width=600,height=500,noopener,noreferrer");
   };
 
   return (

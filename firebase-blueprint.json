@@ -246,6 +246,40 @@
         "deliveryProofUrl": { "type": "string" }
       },
       "required": ["employeeId", "epiName", "quantity", "deliveryDate", "replacementDate", "status"]
+    },
+    "ClientRequest": {
+      "title": "Client Request",
+      "description": "Portal or public service/purchase request",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "clientId": { "type": "string" },
+        "type": { "type": "string" },
+        "status": { "type": "string" }
+      },
+      "required": ["type", "status"]
+    },
+    "SupportTicket": {
+      "title": "Support Ticket",
+      "description": "Customer portal support ticket",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "clientId": { "type": "string" },
+        "ticketNumber": { "type": "string" },
+        "status": { "type": "string" }
+      },
+      "required": ["clientId", "ticketNumber", "status"]
+    },
+    "ConnectRecord": {
+      "title": "Connect Record",
+      "description": "AmaTec 365 Connect partner, campaign, listing, lead, or payout record",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "partnerId": { "type": "string" },
+        "status": { "type": "string" }
+      }
     }
   },
   "firestore": {
@@ -304,6 +338,10 @@
     "serviceOrders/{orderId}": {
       "schema": { "$ref": "#/entities/ServiceOrder" },
       "description": "Tenant service orders"
+    },
+    "serviceLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Service order progress logs"
     },
     "stock/{stockId}": {
       "schema": { "$ref": "#/entities/Stock" },
@@ -384,6 +422,58 @@
     "physical_inventory_sessions/{id}": {
       "schema": { "$ref": "#/entities/Stock" },
       "description": "Sessões de auditoria e contagem de inventário físico"
+    },
+    "client_requests/{id}": {
+      "schema": { "$ref": "#/entities/ClientRequest" },
+      "description": "Pedidos de assistência e compra do portal e site público"
+    },
+    "support_tickets/{id}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Tickets de suporte do Portal do Cliente"
+    },
+    "counters/{id}": {
+      "schema": { "$ref": "#/entities/ConnectRecord" },
+      "description": "Contadores atómicos para tickets"
+    },
+    "terms_acceptances/{id}": {
+      "schema": { "$ref": "#/entities/ClientRequest" },
+      "description": "Registo de aceitação de termos de serviço"
+    },
+    "connect_partners/{id}": {
+      "schema": { "$ref": "#/entities/ConnectRecord" },
+      "description": "Parceiros credenciados AmaTec 365"
+    },
+    "connect_leads/{id}": {
+      "schema": { "$ref": "#/entities/ConnectRecord" },
+      "description": "Leads públicos e atribuídos a parceiros"
+    },
+    "connect_commissions/{id}": {
+      "schema": { "$ref": "#/entities/ConnectRecord" },
+      "description": "Comissões de parceiros"
+    },
+    "connect_payouts/{id}": {
+      "schema": { "$ref": "#/entities/ConnectRecord" },
+      "description": "Pagamentos de comissões a parceiros"
+    },
+    "connect_partner_payments/{id}": {
+      "schema": { "$ref": "#/entities/ConnectRecord" },
+      "description": "Mensalidades e comprovativos de parceiros"
+    },
+    "connect_campaigns/{id}": {
+      "schema": { "$ref": "#/entities/ConnectRecord" },
+      "description": "Campanhas AmaTec 365"
+    },
+    "connect_campaign_events/{id}": {
+      "schema": { "$ref": "#/entities/ConnectRecord" },
+      "description": "Eventos de impressões e cliques em campanhas"
+    },
+    "connect_listings/{id}": {
+      "schema": { "$ref": "#/entities/ConnectRecord" },
+      "description": "Anúncios públicos do marketplace Pracinha"
+    },
+    "connect_advice_requests/{id}": {
+      "schema": { "$ref": "#/entities/ConnectRecord" },
+      "description": "Pedidos de opinião técnica de compra"
     }
   }
 }

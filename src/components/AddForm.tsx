@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
+import { toast } from "sonner";
 import {
   Save,
   X,
@@ -147,8 +148,8 @@ export function AddForm({
 
   const handleImportContact = async () => {
     if (window !== window.top) {
-      alert(
-        "Para importar contactos, por favor abra a aplicação num novo separador (ícone no canto superior). Esta funcionalidade não é suportada em pré-visualização.",
+      toast.info(
+        "Para importar contactos, abra a aplicação num novo separador. Esta funcionalidade não é suportada em pré-visualização.",
       );
       return;
     }
@@ -169,12 +170,12 @@ export function AddForm({
         }
       } catch (ex) {
         console.error("Nao foi possivel importar contato", ex);
-        alert(
+        toast.error(
           "Não foi possível aceder aos contactos. Verifique as permissões.",
         );
       }
     } else {
-      alert(
+      toast.warning(
         "A importação de contactos não é suportada neste navegador/dispositivo.",
       );
     }

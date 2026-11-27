@@ -31,24 +31,54 @@
   </head>
   <body>
     <div id="root"></div>
-    <div id="error-overlay" style="display: none; position: fixed; inset: 0; background: red; color: white; padding: 2rem; z-index: 9999; font-family: monospace; white-space: pre-wrap; overflow: auto;"></div>
+    <div id="error-overlay" style="display: none; position: fixed; bottom: 1rem; right: 1rem; max-width: 28rem; max-height: 55vh; background: #991b1b; color: white; padding: 1rem; border-radius: 0.75rem; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.4); z-index: 9999; font-family: ui-monospace, monospace; font-size: 12px; overflow: auto;">
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.5rem; border-bottom: 1px solid rgba(255,255,255,0.2); padding-bottom: 0.5rem;">
+        <strong>Aviso de Execução</strong>
+        <div style="display: flex; gap: 0.5rem;">
+          <button type="button" onclick="window.location.reload()" style="background: rgba(255,255,255,0.15); color: white; border: none; padding: 0.25rem 0.5rem; border-radius: 0.375rem; cursor: pointer; font-size: 11px;">Recarregar</button>
+          <button type="button" onclick="document.getElementById('error-overlay').style.display='none'; document.getElementById('error-overlay-log').innerText='';" style="background: rgba(0,0,0,0.3); color: white; border: none; padding: 0.25rem 0.5rem; border-radius: 0.375rem; cursor: pointer; font-size: 11px;">Fechar</button>
+        </div>
+      </div>
+      <div id="error-overlay-log" style="white-space: pre-wrap;"></div>
+    </div>
     <script>
-      window.addEventListener('error', function(event) {
-        if (event.filename && event.filename.indexOf('content.js') !== -1) return;
-        const overlay = document.getElementById('error-overlay');
-        overlay.style.display = 'block';
-        overlay.innerText += 'Global Error: ' + event.message + '\nAt: ' + event.filename + ':' + event.lineno + '\n\n';
-      });
-      window.addEventListener('unhandledrejection', function(event) {
-        if (event.reason && event.reason.name === "FirebaseError" && event.reason.code === "unavailable") return;
-        if (!event.reason) return;
-        const msg = event.reason.message || event.reason.toString();
-        if (msg.includes("Missing or insufficient permissions") || msg.includes("Could not reach Cloud Firestore")) return;
-        if (msg.includes("WebSocket") || msg.includes("websocket") || msg.includes("HMR")) return;
-        const overlay = document.getElementById('error-overlay');
-        overlay.style.display = 'block';
-        overlay.innerText += 'Unhandled Promise Rejection: ' + (event.reason.stack || event.reason) + '\n\n';
-      });
+      (function() {
+        var seenErrors = Object.create(null);
+        function isIgnorableError(msg, filename) {
+          if (!msg) return true;
+          if (filename && filename.indexOf('content.js') !== -1) return true;
+          if (msg.indexOf('ResizeObserver loop') !== -1) return true;
+          if (msg === 'Script error.') return true;
+          if (msg.indexOf('AbortError') !== -1) return true;
+          if (msg.indexOf('Missing or insufficient permissions') !== -1) return true;
+          if (msg.indexOf('Could not reach Cloud Firestore') !== -1) return true;
+          if (msg.indexOf('WebSocket') !== -1 || msg.indexOf('websocket') !== -1 || msg.indexOf('HMR') !== -1) return true;
+          if (msg.indexOf('network-request-failed') !== -1) return true;
+          return false;
+        }
+        function showDiagnostic(entry) {
+          if (seenErrors[entry]) return;
+          seenErrors[entry] = true;
+          var overlay = document.getElementById('error-overlay');
+          var log = document.getElementById('error-overlay-log');
+          if (!overlay || !log) return;
+          overlay.style.display = 'block';
+          log.innerText += entry + '\n\n';
+        }
+        window.addEventListener('error', function(event) {
+          var msg = event && event.message ? String(event.message) : '';
+          var file = event && event.filename ? String(event.filename) : '';
+          if (isIgnorableError(msg, file)) return;
+          showDiagnostic('Erro: ' + msg + (file ? '\nEm: ' + file + ':' + event.lineno : ''));
+        });
+        window.addEventListener('unhandledrejection', function(event) {
+          if (!event || !event.reason) return;
+          if (event.reason.name === 'FirebaseError' && event.reason.code === 'unavailable') return;
+          var msg = event.reason.message || String(event.reason);
+          if (isIgnorableError(msg, '')) return;
+          showDiagnostic('Erro Assíncrono: ' + (event.reason.stack || msg));
+        });
+      })();
     </script>
     <script>
       // Register Progressive Web App Service Worker

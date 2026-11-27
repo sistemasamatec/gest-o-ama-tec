@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { StockItem } from '../types';
 import { X } from 'lucide-react';
+import { toast } from 'sonner';
 
 interface StockAdjustModalProps {
   item: StockItem;
@@ -16,11 +17,11 @@ export function StockAdjustModal({ item, onClose, onSave }: StockAdjustModalProp
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (quantity === item.quantity) {
-      alert("A nova quantidade é idêntica à quantidade atual. Altere o valor para ajustar o stock.");
+      toast.warning("A nova quantidade é idêntica à quantidade atual. Altere o valor para ajustar o stock.");
       return;
     }
     if (!reason.trim()) {
-      alert("Por favor, introduza uma razão para o ajuste.");
+      toast.warning("Por favor, introduza uma razão para o ajuste.");
       return;
     }
     
@@ -30,7 +31,7 @@ export function StockAdjustModal({ item, onClose, onSave }: StockAdjustModalProp
       onClose();
     } catch (e) {
       console.error(e);
-      alert("Erro ao salvar ajuste");
+      toast.error("Erro ao salvar ajuste");
     } finally {
       setLoading(false);
     }

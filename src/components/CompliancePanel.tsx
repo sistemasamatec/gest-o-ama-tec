@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { toast } from "sonner";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "../lib/db";
 import { exportAndValidateSAFT } from "../lib/saftDownload";
@@ -209,7 +210,7 @@ export function CompliancePanel() {
 
   const handleValidateXmlText = () => {
     if (!xmlToValidate.trim()) {
-      alert("Por favor, cole o conteúdo XML para validar.");
+      toast.warning("Por favor, cole o conteúdo XML para validar.");
       return;
     }
     const report = validateSaftXmlSchema(xmlToValidate);

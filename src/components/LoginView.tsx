@@ -192,6 +192,7 @@ export function LoginView({ onBackToClientHub }: LoginViewProps) {
           name: techName.trim(),
           email: user.email,
           role: "tecnico",
+          companyId: "amatec",
           status: "active",
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),

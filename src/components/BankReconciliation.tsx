@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { toast } from "sonner";
 // @ts-ignore
 import pdfjsWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import {
@@ -164,7 +165,7 @@ export function BankReconciliation({
           }
 
           if (extractedLines.length === 0) {
-            alert("Não foram encontrados dados compatíveis no ficheiro. A IA necessita de Data, Descrição e Valor (crédito/débito).");
+            toast.warning("Não foram encontrados dados compatíveis no ficheiro. A IA necessita de Data, Descrição e Valor (crédito/débito).");
             setStatementFileName(null);
             setReconciliationStatus("pending");
             return;
@@ -236,7 +237,7 @@ export function BankReconciliation({
          reader.readAsArrayBuffer(file);
        } catch (err) {
          console.error("Failed to load xlsx", err);
-         alert("Não foi possível carregar o módulo Excel.");
+         toast.error("Não foi possível carregar o módulo Excel.");
          setReconciliationStatus("pending");
        }
     } else if (file.name.endsWith('.pdf')) {
@@ -288,11 +289,11 @@ export function BankReconciliation({
          reader.readAsArrayBuffer(file);
        } catch (err) {
          console.error("Failed to load pdfjs", err);
-         alert("Não foi possível carregar o módulo PDF.");
+         toast.error("Não foi possível carregar o módulo PDF.");
          setReconciliationStatus("pending");
        }
     } else {
-       alert("Formato não suportado. Carregue um ficheiro .CSV, .TXT, .XLSX, .XLS ou .PDF.");
+       toast.error("Formato não suportado. Carregue um ficheiro .CSV, .TXT, .XLSX, .XLS ou .PDF.");
        setStatementFileName(null);
        setReconciliationStatus("pending");
     }
@@ -321,14 +322,14 @@ export function BankReconciliation({
 
   const handleSimulateReconciliation = () => {
     if (!statementFileName) {
-      window.alert(
+      toast.warning(
         "Por favor, importe um extrato bancário (Excel, CSV ou PDF) antes de conciliar.",
       );
       return;
     }
 
     if (statementBalance === "") {
-      window.alert(
+      toast.warning(
         "Por favor, introduza o saldo do extrato bancário para prosseguir com a conciliação.",
       );
       return;

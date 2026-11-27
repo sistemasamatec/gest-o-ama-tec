@@ -62,10 +62,13 @@ export function CreditDebitNoteModal({
         totalAmount
       );
 
+      const { id: _originalInvoiceId, ...invoiceBase } = invoice as any;
+
       const note: Invoice = {
-        ...invoice,
-        id: noteNo,
+        ...invoiceBase,
         invoiceNo: noteNo,
+        invoiceNumber: noteNo,
+        type,
         date: dateStr,
         dueDate: dateStr,
         systemEntryDate: systemEntryDate,
@@ -77,8 +80,8 @@ export function CreditDebitNoteModal({
         items,
         invoiceType: type,
         refInvoiceId: invoice.id,
-        refInvoiceNumber: invoice.invoiceNo || invoice.id,
-        relatedInvoiceId: invoice.invoiceNo || invoice.id,
+        refInvoiceNumber: invoice.invoiceNumber || invoice.invoiceNo || invoice.id,
+        relatedInvoiceId: invoice.invoiceNumber || invoice.invoiceNo || invoice.id,
         reason,
         cancellationReason: reason,
         companyId: invoice.companyId,

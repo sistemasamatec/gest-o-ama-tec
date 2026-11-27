@@ -131,7 +131,7 @@ export function ClientDetail({
   const handleWhatsApp = () => {
     const rawPhone = (client.whatsapp || client.phone || "").replace(/[^\d]/g, "");
     if (rawPhone) {
-      window.open(`https://wa.me/${rawPhone}`, "_blank");
+      window.open(`https://wa.me/${rawPhone}`, "_blank", "noopener,noreferrer");
     }
   };
 
@@ -144,7 +144,7 @@ export function ClientDetail({
 
   const handleMaps = () => {
     if (client.address) {
-      window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(client.address)}`, "_blank");
+      window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(client.address)}`, "_blank", "noopener,noreferrer");
     }
   };
 

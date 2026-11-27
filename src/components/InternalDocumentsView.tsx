@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { toast } from 'sonner';
 import {
   FileText,
   CheckCircle2,
@@ -418,7 +419,7 @@ export function InternalDocumentsView({
   // Handle "Li e Aceito" button click
   const handleAcknowledge = async (document: InternalDocument) => {
     if (!currentUserId) {
-      alert('Sessão inválida. Por favor, inicie sessão novamente.');
+      toast.error('Sessão inválida. Por favor, inicie sessão novamente.');
       return;
     }
 

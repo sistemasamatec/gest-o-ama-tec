@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { MessageSquare, Plus, Send, Clock, CheckCircle2, AlertCircle, ArrowLeft, Loader2, Tag, ShieldAlert } from "lucide-react";
 import { db, auth } from "../../firebase";
 import { collection, query, where, onSnapshot, addDoc, doc, updateDoc, runTransaction } from "firebase/firestore";
+import { toast } from "sonner";
 import { SupportTicket, SupportTicketCategory } from "../../types";
 
 interface SupportTicketsViewProps {
@@ -107,7 +108,8 @@ export function SupportTicketsView({ clientId, clientName = "Cliente", onBack }:
       const ticketNumber = await generateTicketNumber();
       const now = new Date().toISOString();
 
-      const newTicketPayload: Omit<SupportTicket, "id"> = {
+      const newTicketPayload: Omit<SupportTicket, "id"> & { companyId: string } = {
+        companyId: "amatec",
         ticketNumber,
         clientId,
         category,
@@ -130,6 +132,7 @@ export function SupportTicketsView({ clientId, clientName = "Cliente", onBack }:
       // Staff notification
       try {
         await addDoc(collection(db, "notifications"), {
+          companyId: "amatec",
           title: `Novo Ticket de Suporte (${ticketNumber})`,
           message: `${clientName} abriu ticket [${CATEGORY_LABELS[category]}]: ${descricao.slice(0, 80)}...`,
           type: "warning",
@@ -176,7 +179,7 @@ export function SupportTicketsView({ clientId, clientName = "Cliente", onBack }:
       setNewMessageText("");
     } catch (err: any) {
       console.error("[SupportTicketsView] Error adding message:", err);
-      alert("Não foi possível enviar a mensagem: " + (err.message || "Erro de permissão"));
+      toast.error("Não foi possível enviar a mensagem: " + (err.message || "Erro de permissão"));
     } finally {
       setSendingMsg(false);
     }

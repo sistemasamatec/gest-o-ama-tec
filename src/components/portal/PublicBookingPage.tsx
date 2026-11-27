@@ -152,7 +152,7 @@ export function PublicBookingPage({ darkMode = false, onBackToApp }: PublicBooki
 
   const handleGetGps = () => {
     if (!navigator.geolocation) {
-      alert("Geolocalização não suportada pelo seu navegador.");
+      setErrorMessage("Geolocalização não suportada pelo seu navegador.");
       return;
     }
     setIsGettingGps(true);
@@ -163,7 +163,7 @@ export function PublicBookingPage({ darkMode = false, onBackToApp }: PublicBooki
       },
       (err) => {
         setIsGettingGps(false);
-        alert("Não foi possível obter a sua localização GPS: " + err.message);
+        setErrorMessage("Não foi possível obter a sua localização GPS: " + err.message);
       },
       { timeout: 10000 }
     );

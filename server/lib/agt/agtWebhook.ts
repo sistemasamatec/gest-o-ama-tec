@@ -1,5 +1,4 @@
-import { doc, updateDoc, addDoc, collection } from "firebase/firestore";
-import { db } from "../../../src/firebase.ts";
+import { getAdminFirestore } from "../../../src/lib/firebaseAdmin.ts";
 import { 
   assertMocksAllowed, 
   getRequiredAgtCredential, 
@@ -173,9 +172,9 @@ export async function submitSaftToAgt(
           statistics: result.statistics
         };
       } else {
-        // Atualiza o documento de submissão no Firestore real
-        const submissionRef = doc(db, "agtSubmissions", submissionId);
-        await updateDoc(submissionRef, {
+        // Atualiza o documento de submissão no Firestore real via Admin SDK
+        const adminDb = getAdminFirestore();
+        await adminDb.collection("agtSubmissions").doc(submissionId).update({
           status: "SUBMITTED",
           receiptId: result.receiptId,
           submittedAt: result.submittedAt,
@@ -207,8 +206,8 @@ export async function submitSaftToAgt(
           responseLogs: `[${timestamp}] API 422 REJECTED: ${result.message}. Erros: ${result.errors?.join(", ")}`
         };
       } else {
-        const submissionRef = doc(db, "agtSubmissions", submissionId);
-        await updateDoc(submissionRef, {
+        const adminDb = getAdminFirestore();
+        await adminDb.collection("agtSubmissions").doc(submissionId).update({
           status: "REJECTED",
           submittedAt: result.submittedAt,
           message: result.message,
@@ -240,8 +239,8 @@ export async function submitSaftToAgt(
       };
     } else {
       try {
-        const submissionRef = doc(db, "agtSubmissions", submissionId);
-        await updateDoc(submissionRef, {
+        const adminDb = getAdminFirestore();
+        await adminDb.collection("agtSubmissions").doc(submissionId).update({
           status: "FAILED_COMMUNICATION",
           submittedAt: result.submittedAt,
           message: result.message,

@@ -539,7 +539,11 @@ export const handleDownloadServiceOrderPDF = async (
     await drawAmaTecLogo(doc, 20, 10, comp, 80);
 
     // Generate QR Code
-    const statusUrl = `https://portal.amatec.ao/status?os=${order.osNumber || order.id}`;
+    const portalBase =
+      typeof window !== "undefined" && window.location?.origin
+        ? window.location.origin
+        : "https://gest-o-ama-tec.vercel.app";
+    const statusUrl = `${portalBase}/portal-cliente/${encodeURIComponent(order.osNumber || order.id)}`;
     const qrData = statusUrl;
     const qrCodeDataUrl = await generateQRCode(qrData);
     if (qrCodeDataUrl) {

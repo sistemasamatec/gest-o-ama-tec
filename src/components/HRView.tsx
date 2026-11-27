@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from "react";
+import { toast } from "sonner";
 import { safeFmt } from "../lib/utils";
 import {
   Users,
@@ -512,7 +513,7 @@ export function HRView({
       const lines = text.split("\n");
       const imported: any[] = [];
       if (lines.length < 2) {
-        alert("O arquivo CSV está vazio.");
+        toast.warning("O arquivo CSV está vazio.");
         return;
       }
       
@@ -554,10 +555,10 @@ export function HRView({
         if (onImportEmployees) {
           await onImportEmployees(imported);
         } else {
-          alert("Importador não disponível.");
+          toast.error("Importador não disponível.");
         }
       } else {
-        alert("Nenhum funcionário válido encontrado no CSV. Certifique-se de que a primeira linha contém cabeçalhos (ex: nome, email, funcao, salario, nif).");
+        toast.warning("Nenhum funcionário válido encontrado no CSV. Certifique-se de que a primeira linha contém cabeçalhos (ex: nome, email, funcao, salario, nif).");
       }
     };
     reader.readAsText(file);
@@ -1295,7 +1296,7 @@ export function HRView({
     const list = payrolls || [];
     const printWindow = window.open("", "_blank");
     if (!printWindow) {
-      alert("Por favor, permita popups para exportar o relatório.");
+      toast.warning("Por favor, permita popups para exportar o relatório.");
       return;
     }
     const totalGross = list.reduce((sum, p) => sum + p.baseSalary, 0);
@@ -1826,7 +1827,7 @@ export function HRView({
                         onClick={() => {
                           const printWindow = window.open("", "_blank");
                           if (!printWindow) {
-                            alert("Por favor, permita popups para exportar o recibo.");
+                            toast.warning("Por favor, permita popups para exportar o recibo.");
                             return;
                           }
                           printWindow.document.write(`
@@ -2887,7 +2888,7 @@ export function HRView({
     let emp = null;
     if (documentEntity === "employee") {
       if (!docEmployeeId) {
-        alert("Selecione um funcionário.");
+        toast.warning("Selecione um funcionário.");
         return;
       }
       emp = employees.find((e) => e.id === docEmployeeId);
@@ -2908,7 +2909,7 @@ export function HRView({
       doc.save(`${fileNameStr}.pdf`);
     } catch (error) {
       console.error("Error generating official document:", error);
-      alert("Ocorreu um erro ao gerar o documento.");
+      toast.error("Ocorreu um erro ao gerar o documento.");
     }
   };
 

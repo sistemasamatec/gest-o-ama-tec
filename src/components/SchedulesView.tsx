@@ -37,6 +37,7 @@ import {
   parseISO 
 } from "date-fns";
 import { ptBR } from "date-fns/locale";
+import { toast } from "sonner";
 import { googleSignIn, getAccessToken } from "../contexts/AuthContext";
 import { createCalendarEvent } from "../lib/googleCalendar";
 import { Card } from "../ui/Card";
@@ -397,7 +398,7 @@ export function SchedulesView({
       if (showToast) {
         showToast("Agendamento adicionado ao Google Calendar com sucesso!", "success");
       } else {
-        alert("Agendamento adicionado ao Google Calendar com sucesso!");
+        toast.success("Agendamento adicionado ao Google Calendar com sucesso!");
       }
     } catch (error: any) {
       console.error("[Google Calendar Sync] Error during manual synchronization:", error);
@@ -423,7 +424,7 @@ export function SchedulesView({
               if (showToast) {
                 showToast("Agendamento sincronizado com sucesso após nova autenticação!", "success");
               } else {
-                alert("Agendamento sincronizado com sucesso após nova autenticação!");
+                toast.success("Agendamento sincronizado com sucesso após nova autenticação!");
               }
               return;
             }
@@ -431,7 +432,7 @@ export function SchedulesView({
             if (showToast) {
               showToast(`Falha ao reautenticar: ${reauthError.message || reauthError}`, "error");
             } else {
-              alert(`Falha ao reautenticar: ${reauthError.message || reauthError}`);
+              toast.error(`Falha ao reautenticar: ${reauthError.message || reauthError}`);
             }
             return;
           }
@@ -441,7 +442,7 @@ export function SchedulesView({
       if (showToast) {
         showToast(`Erro ao sincronizar: ${error.message || error}`, "error");
       } else {
-        alert(`Erro ao sincronizar: ${error.message || error}`);
+        toast.error(`Erro ao sincronizar: ${error.message || error}`);
       }
     } finally {
       setSyncing(null);

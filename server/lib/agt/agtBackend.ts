@@ -1,8 +1,7 @@
 import crypto from "crypto";
-import { doc, getDoc, collection, addDoc, getDocs, query, where, orderBy, limit, updateDoc, serverTimestamp } from "firebase/firestore";
-import { db } from "../../../src/firebase.js";
-import { EFFECTIVE_SOFTWARE_CERT_NO, AGT_COMPANY_NIF } from "../../../src/lib/agtConfig.js";
-import { getAgtSigningPrivateKey, getAgtWebhookSecret } from "./secrets.js";
+import { getAdminFirestore } from "../../../src/lib/firebaseAdmin.ts";
+import { EFFECTIVE_SOFTWARE_CERT_NO, AGT_COMPANY_NIF } from "../../../src/lib/agtConfig.ts";
+import { getAgtSigningPrivateKey, getAgtWebhookSecret } from "./secrets.ts";
 
 // Standard AGT VAT Exemption Codes in Angola (Decreto 312/18 e Regime de Exclusão do CIVA)
 export const VALID_EXEMPTION_CODES = ["M00", "M02", "M04", "M10", "M11", "M12", "M13", "M14", "M15", "M16"];
@@ -91,15 +90,14 @@ export function validateVatExemption(invoiceData: any): void {
  */
 export async function getPreviousInvoiceHash(companyId: string, invoiceType: string): Promise<string> {
   try {
-    const invoicesRef = collection(db, "invoices");
-    const q = query(
-      invoicesRef,
-      where("companyId", "==", companyId),
-      where("invoiceType", "==", invoiceType),
-      orderBy("createdAt", "desc"),
-      limit(1)
-    );
-    const snap = await getDocs(q);
+    const adminDb = getAdminFirestore();
+    const snap = await adminDb
+      .collection("invoices")
+      .where("companyId", "==", companyId)
+      .where("invoiceType", "==", invoiceType)
+      .orderBy("createdAt", "desc")
+      .limit(1)
+      .get();
     if (!snap.empty) {
       const prevInvoice = snap.docs[0].data();
       return prevInvoice.hash || "";
@@ -151,6 +149,7 @@ export async function emitCertifiedInvoice(invoiceData: any, privateKey?: string
 
   const certifiedData = {
     ...invoiceData,
+    companyId,
     invoiceNumber: invoiceNo,
     invoiceNo,
     hash,
@@ -163,8 +162,9 @@ export async function emitCertifiedInvoice(invoiceData: any, privateKey?: string
     createdAt: new Date().toISOString()
   };
 
-  // 7. Save certified invoice to Firestore
-  const docRef = await addDoc(collection(db, "invoices"), certifiedData);
+  // 7. Save certified invoice to Firestore via Admin SDK
+  const adminDb = getAdminFirestore();
+  const docRef = await adminDb.collection("invoices").add(certifiedData);
 
   return {
     success: true,
@@ -196,8 +196,9 @@ export async function transmitInvoiceToAgt(invoice: any): Promise<any> {
     softwareCertificateNo: invoice.softwareCertificateNo || EFFECTIVE_SOFTWARE_CERT_NO
   };
 
-  // Log webhook attempt to Firestore
-  const logRef = await addDoc(collection(db, "agt_webhook_transmissions"), {
+  // Log webhook attempt to Firestore via Admin SDK
+  const adminDb = getAdminFirestore();
+  const logRef = await adminDb.collection("agt_webhook_transmissions").add({
     invoiceNo: payload.invoiceNo,
     payload,
     status: "transmitted",

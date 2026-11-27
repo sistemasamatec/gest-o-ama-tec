@@ -1,3 +1,5 @@
+import { auth } from "../firebase";
+
 export interface DiagnosticParams {
   description: string;
   equipmentType?: string;
@@ -8,6 +10,19 @@ export interface DiagnosticParams {
   orderId?: string;
 }
 
+async function getAuthHeaders(): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  try {
+    const token = auth.currentUser ? await auth.currentUser.getIdToken() : null;
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+  } catch (err) {
+    console.warn("Não foi possível obter o token de autenticação para IA:", err);
+  }
+  return headers;
+}
+
 export const generateTechnicianDiagnostics = async (
   input: string | DiagnosticParams
 ) => {
@@ -16,9 +31,10 @@ export const generateTechnicianDiagnostics = async (
       ? { type: "diagnostics", description: input } 
       : { type: "diagnostics", ...input };
 
+    const headers = await getAuthHeaders();
     const response = await fetch("/api/ai/insights", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify(payload),
     });
     if (!response.ok) {
@@ -39,9 +55,10 @@ export const generateFinancialAnalysis = async (transactions: any[], invoices: a
     const recentTransactions = transactions.slice(0, 150);
     const recentInvoices = invoices.slice(0, 150);
 
+    const headers = await getAuthHeaders();
     const response = await fetch("/api/ai/insights", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({ type: "financial", transactions: recentTransactions, invoices: recentInvoices, stats }),
     });
     if (!response.ok) {
@@ -58,9 +75,10 @@ export const generateFinancialAnalysis = async (transactions: any[], invoices: a
 
 export const generateHRAnalysis = async (employeeName: string, role: string, evaluations: any[], absences: number) => {
   try {
+    const headers = await getAuthHeaders();
     const response = await fetch("/api/ai/insights", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({ type: "hr", employeeName, role, evaluations, absences }),
     });
     if (!response.ok) {
@@ -77,9 +95,10 @@ export const generateHRAnalysis = async (employeeName: string, role: string, eva
 
 export const generateManagerInsights = async (dashboardData: any) => {
   try {
+    const headers = await getAuthHeaders();
     const response = await fetch("/api/ai/insights", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({ type: "manager", dashboardData }),
     });
     if (!response.ok) {

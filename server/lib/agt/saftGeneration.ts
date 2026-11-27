@@ -2,8 +2,7 @@ import { create } from "xmlbuilder2";
 import { XMLValidator } from "fast-xml-parser";
 import fs from "fs";
 import path from "path";
-import { collection, getDocs, query, where, orderBy } from "firebase/firestore";
-import { db } from "../../../src/firebase";
+import { getAdminFirestore } from "../../../src/lib/firebaseAdmin.ts";
 import crypto from "crypto";
 
 export interface SaftGenerationInput {
@@ -46,12 +45,10 @@ export async function generateSaft(
     clients = (global as any).mockFirestore.clients || [];
     products = (global as any).mockFirestore.products || [];
   } else {
-    // 1. Fetch all invoices for the period
-    // To keep it simple and handle various date formats, we fetch all and filter in memory
-    // or query if possible. Since we want to be robust:
-    const invoicesSnapshot = await getDocs(collection(db, "invoices"));
+    const adminDb = getAdminFirestore();
+    const invoicesSnapshot = await adminDb.collection("invoices").get();
     const allInvoices = invoicesSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }) as any);
-    
+
     // Filter by period YYYY-MM
     invoices = allInvoices.filter((inv: any) => {
       const invDate = inv.date || inv.invoiceDate || inv.createdAt;
@@ -60,12 +57,12 @@ export async function generateSaft(
     });
 
     // 2. Fetch clients
-    const clientsSnapshot = await getDocs(collection(db, "clients"));
+    const clientsSnapshot = await adminDb.collection("clients").get();
     clients = clientsSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }) as any);
-    
+
     // 3. Fetch products
     try {
-      const productsSnapshot = await getDocs(collection(db, "products"));
+      const productsSnapshot = await adminDb.collection("products").get();
       products = productsSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }) as any);
     } catch (err) {
       console.warn("No products collection found, using default list:", err);

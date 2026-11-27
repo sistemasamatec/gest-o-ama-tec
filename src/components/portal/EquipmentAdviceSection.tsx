@@ -79,27 +79,20 @@ export function EquipmentAdviceSection({
     if (initialPhone && !phone) setPhone(initialPhone);
   }, [initialName, initialPhone]);
 
-  // Carregar pedidos anteriores se tiver clientId ou telefone
+  // Carregar pedidos anteriores apenas se houver sessão/clientId autenticado
   useEffect(() => {
     const activeClientId = clientId || auth.currentUser?.uid;
-    if (!activeClientId && !phone) {
+    if (!activeClientId || !auth.currentUser) {
       setMyRequests([]);
+      setLoadingHistory(false);
       return;
     }
 
     setLoadingHistory(true);
-    let q;
-    if (activeClientId) {
-      q = query(
-        collection(db, "connect_advice_requests"),
-        where("clientId", "==", activeClientId)
-      );
-    } else {
-      q = query(
-        collection(db, "connect_advice_requests"),
-        where("clientPhone", "==", phone.trim())
-      );
-    }
+    const q = query(
+      collection(db, "connect_advice_requests"),
+      where("clientId", "==", activeClientId)
+    );
 
     const unsubscribe = onSnapshot(
       q,

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { toast } from "sonner";
 import {
   MapPin,
   ShieldCheck,
@@ -374,12 +375,12 @@ export function MarketZoneIntelligenceView({
   const handleCreateZone = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newZoneName.trim()) {
-      alert("Por favor introduza o nome da zona.");
+      toast.warning("Por favor introduza o nome da zona.");
       return;
     }
 
     if (!auth.currentUser) {
-      alert("Sessão não autenticada. Aguarde a autenticação do sistema.");
+      toast.error("Sessão não autenticada. Aguarde a autenticação do sistema.");
       return;
     }
 
@@ -398,17 +399,17 @@ export function MarketZoneIntelligenceView({
       setIsCreatingZone(false);
       setNewZoneName("");
       setSelectedZoneId(docRef.id);
-      alert("Zona criada com sucesso!");
+      toast.success("Zona criada com sucesso!");
     } catch (err: any) {
       console.error("[ZoneIntelligence] Error creating zone:", err);
-      alert(`Erro ao criar zona: ${err.message || err}`);
+      toast.error(`Erro ao criar zona: ${err.message || err}`);
     }
   };
 
   // Delete Zone handler
   const handleDeleteZone = async (zoneId: string) => {
     if (!auth.currentUser) {
-      alert("Sessão não autenticada.");
+      toast.error("Sessão não autenticada.");
       return;
     }
     if (!window.confirm("Tem a certeza que deseja eliminar esta zona?")) return;
@@ -417,10 +418,10 @@ export function MarketZoneIntelligenceView({
       if (selectedZoneId === zoneId) {
         setSelectedZoneId(null);
       }
-      alert("Zona eliminada com sucesso!");
+      toast.success("Zona eliminada com sucesso!");
     } catch (err: any) {
       console.error("[ZoneIntelligence] Error deleting zone:", err);
-      alert(`Erro ao eliminar zona: ${err.message || err}`);
+      toast.error(`Erro ao eliminar zona: ${err.message || err}`);
     }
   };
 
@@ -475,10 +476,10 @@ export function MarketZoneIntelligenceView({
         });
       }
 
-      alert(`10 Ordens de Serviço simuladas adicionadas com sucesso à zona "${currentZone.name}"! O relatório anonimizado deve agora estar desbloqueado.`);
+      toast.success(`10 Ordens de Serviço simuladas adicionadas à zona "${currentZone.name}".`);
     } catch (err: any) {
       console.error("[ZoneIntelligence] Error generating simulated OS:", err);
-      alert(`Erro ao gerar OS simuladas: ${err.message || err}`);
+      toast.error(`Erro ao gerar OS simuladas: ${err.message || err}`);
     } finally {
       setIsSimulatingOS(false);
     }

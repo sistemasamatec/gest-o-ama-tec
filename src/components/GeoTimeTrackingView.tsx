@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { toast } from 'sonner';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Clock, MapPin, Play, Pause, Square, Navigation, AlertCircle, Camera, Check, 
@@ -737,23 +738,23 @@ function TimeTracker({ currentUserData, darkMode, geoConfig }: { currentUserData
         };
         setLocation(currentPos);
       } catch (err: any) {
-        alert("Registo de Entrada cancelado: É obrigatório aceitar a permissão de geolocalização para registar a entrada e iniciar o serviço com rastreio contínuo.");
+        toast.error("Registo de Entrada cancelado: É obrigatório aceitar a permissão de geolocalização para registar a entrada e iniciar o serviço com rastreio contínuo.");
         return;
       }
     }
 
     if (!currentPos) {
-      alert("Aguarde que o sinal de GPS seja estabelecido ou permita o acesso à localização.");
+      toast.warning("Aguarde que o sinal de GPS seja estabelecido ou permita o acesso à localização.");
       return;
     }
 
     if (geoConfig.requirePhoto && !photoFile) {
-      alert("É obrigatório capturar uma fotografia de confirmação (selfie) para registar o ponto.");
+      toast.warning("É obrigatório capturar uma fotografia de confirmação (selfie) para registar o ponto.");
       return;
     }
 
     if (geoConfig.enabled && geoConfig.blockOutside && !isWithinGeofence) {
-      alert(`Registo bloqueado: Encontra-se fora do perímetro autorizado da sede (${Math.round(distance || 0)}m de distância). O raio máximo permitido é de ${geoConfig.radius}m.`);
+      toast.error(`Registo bloqueado: Encontra-se fora do perímetro autorizado da sede (${Math.round(distance || 0)}m de distância). O raio máximo permitido é de ${geoConfig.radius}m.`);
       return;
     }
     
@@ -797,10 +798,10 @@ function TimeTracker({ currentUserData, darkMode, geoConfig }: { currentUserData
         const offlineQueue = JSON.parse(localStorage.getItem('attendance_offline_queue') || '[]');
         offlineQueue.push(record);
         localStorage.setItem('attendance_offline_queue', JSON.stringify(offlineQueue));
-        alert(`Guardado offline: ${actionType.toUpperCase()}. Sincronizará quando houver internet.`);
+        toast.info(`Guardado offline: ${actionType.toUpperCase()}. Sincronizará quando houver internet.`);
       } else {
         await addDoc(collection(db, 'geo_attendance'), record);
-        alert(`Registo Efetuado com Sucesso: ${actionType.toUpperCase()}`);
+        toast.success(`Registo Efetuado com Sucesso: ${actionType.toUpperCase()}`);
       }
 
       if (actionType === 'entrada' && currentPos) {
@@ -824,7 +825,7 @@ function TimeTracker({ currentUserData, darkMode, geoConfig }: { currentUserData
       setPhotoPreview(null);
     } catch (e: any) {
       console.error(e);
-      alert('Erro ao registar ponto: ' + e.message);
+      toast.error('Erro ao registar ponto: ' + e.message);
     } finally {
       setLoadingAction(null);
     }
@@ -1437,17 +1438,17 @@ function GeoConfig({ darkMode, geoConfig }: { darkMode: boolean; geoConfig: GeoC
 
   const handleSave = async () => {
     if (isNaN(formData.lat) || isNaN(formData.lng) || isNaN(formData.radius)) {
-      alert("Latitude, Longitude e Raio devem ser valores numéricos válidos.");
+      toast.warning("Latitude, Longitude e Raio devem ser valores numéricos válidos.");
       return;
     }
 
     setIsSaving(true);
     try {
       await setDoc(doc(db, 'geo_settings', 'config'), formData);
-      alert("Configurações de Geolocalização salvas com sucesso!");
+      toast.success("Configurações de Geolocalização salvas com sucesso!");
     } catch (err: any) {
       console.error(err);
-      alert("Erro ao guardar definições GPS: " + err.message);
+      toast.error("Erro ao guardar definições GPS: " + err.message);
     } finally {
       setIsSaving(false);
     }
