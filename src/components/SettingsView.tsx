@@ -17,7 +17,7 @@ import {
 import { motion } from "motion/react";
 import { CompanyInfo } from "../types";
 import { OFFICIAL_COMPANY_INFO, mergeWithOfficialCompanyInfo } from "../config/company";
-import { db } from "../firebase";
+import { db, auth } from "../firebase";
 import {
   doc,
   getDoc,
@@ -35,6 +35,7 @@ import {
   cleanForFirestore,
 } from "../firebaseUtils";
 import { useAuth } from "../contexts/AuthContext";
+import { useAudit } from "../hooks/useAudit";
 import { BranchSettings } from "./BranchSettings";
 import { SyncPanel } from "./SyncPanel";
 import { NotificationsView } from "./NotificationsView";
@@ -131,6 +132,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   loading: externalLoading,
 }) => {
   const { currentUserData, companyInfo: contextCompanyInfo } = useAuth();
+  const { logAction } = useAudit();
+  // Super admin = flag no perfil OU conta mestre com email verificado (igual ao firestore.rules)
+  const authEmail = (auth.currentUser?.email || "").toLowerCase();
+  const isMasterAdmin =
+    authEmail === "josuefranciscojaime@gmail.com" && auth.currentUser?.emailVerified === true;
+  const isSuperAdmin = currentUserData?.isSuperAdmin === true || isMasterAdmin;
+  const [wipeConfirmText, setWipeConfirmText] = useState("");
   const [activeTab, setActiveTab] = useState<"geral" | "notifications" | "sync" | "audit" | "negotiation" | "backup" | "web" | "saft">(initialTab as any);
 
   useEffect(() => {
@@ -216,11 +224,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const performWipe = async () => {
     if (!confirmWipe) return;
+    if (!isSuperAdmin || wipeConfirmText !== "APAGAR") return;
+
+    // Faturas (imutabilidade fiscal) e trilha de auditoria nunca são apagadas
+    const PROTECTED = ["invoices", "auditLogs", "audit_logs"];
+    const toWipe = confirmWipe.collections.filter((c) => !PROTECTED.includes(c));
 
     setSaving(true);
     try {
       showToast("A apagar dados...");
-      for (const colName of confirmWipe.collections) {
+      await logAction(
+        "WIPE_DATA",
+        "finance",
+        `Super admin apagou as coleções: ${toWipe.join(", ")}`,
+      );
+      for (const colName of toWipe) {
         let q = collection(db, colName) as any;
 
         const snapshot = await getDocs(q);
@@ -231,6 +249,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       }
       showToast(confirmWipe.successMsg, "success");
       setConfirmWipe(null);
+      setWipeConfirmText("");
     } catch (error) {
       console.error(error);
       showToast("Erro ao apagar dados. Tente novamente.", "error");
@@ -243,7 +262,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setConfirmWipe({
       collections: [
         "transactions",
-        "invoices",
         "payrolls",
         "technicalReports",
         "purchaseOrders",
@@ -285,14 +303,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         "equipment",
         "stock",
         "transactions",
-        "invoices",
         "technicalReports",
         "employees",
         "attendance",
         "online_purchases",
         "suppliers",
         "purchaseOrders",
-        "auditLogs",
         "leaveRequests",
         "performanceReviews",
         "candidates",
@@ -697,6 +713,44 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </select>
             </div>
 
+            {(companyInfo.taxRegime || "exclusao") !== "geral" && (
+              <>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">
+                    Código de Isenção por Defeito
+                  </label>
+                  <select
+                    value={companyInfo.defaultExemptionCode || "M02"}
+                    onChange={(e) =>
+                      setCompanyInfo({ ...companyInfo, defaultExemptionCode: e.target.value })
+                    }
+                    className={`w-full px-4 py-3 rounded-xl border ${darkMode ? "bg-slate-800 border-slate-700 text-white" : "bg-slate-50 border-slate-200 text-slate-900"} focus:ring-2 focus:ring-indigo-500 outline-none transition-all font-bold text-sm appearance-none`}
+                  >
+                    <option value="M02">M02 - Transmissão de bens e serviços não sujeita</option>
+                    <option value="M10">M10 - Isenção Artigo 12.º n.º 1 alínea a) do CIVA</option>
+                    <option value="M00">M00 - Isento nos termos do artigo 9.º do CIVA</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">
+                    Motivo de Isenção por Defeito
+                  </label>
+                  <input
+                    type="text"
+                    value={companyInfo.defaultExemptionReason || ""}
+                    placeholder="Regime de Não Sujeição"
+                    onChange={(e) =>
+                      setCompanyInfo({ ...companyInfo, defaultExemptionReason: e.target.value })
+                    }
+                    className={`w-full px-4 py-3 rounded-xl border ${darkMode ? "bg-slate-800 border-slate-700 text-white" : "bg-slate-50 border-slate-200 text-slate-900"} focus:ring-2 focus:ring-indigo-500 outline-none transition-all font-bold text-sm`}
+                  />
+                </div>
+              </>
+            )}
+            <p className="md:col-span-2 text-[10px] text-slate-400 font-bold ml-1">
+              A mudança de regime aplica-se só a documentos novos. Documentos já emitidos mantêm a sua taxa. Confirma a mudança com a AGT antes de alterar.
+            </p>
+
             <div className="space-y-1.5 md:col-span-2">
               <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest pl-1">
                 Provisão Fiscal Automática (%)
@@ -764,7 +818,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </p>
           </div>
         </div>
-        {/* Danger Zone */}
+        {/* Danger Zone — apenas super admin */}
+        {isSuperAdmin && (
         <div
           className={`p-6 rounded-3xl border ${darkMode ? "bg-red-950/20 border-red-900/50" : "bg-red-50/50 border-red-100"} space-y-6 shadow-sm md:col-span-2 relative`}
         >
@@ -789,10 +844,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <p className="text-sm text-slate-600 dark:text-slate-300 mb-6">
                   Esta ação irá apagar os dados correspondentes e não pode ser
                   desfeita. Todos os registos nestas abas voltarão a zero.
+                  As faturas emitidas e o registo de auditoria nunca são apagados.
                 </p>
+                <label className="block text-xs font-bold text-slate-500 mb-1">
+                  Escreva APAGAR para confirmar
+                </label>
+                <input
+                  type="text"
+                  value={wipeConfirmText}
+                  onChange={(e) => setWipeConfirmText(e.target.value)}
+                  autoComplete="off"
+                  className="w-full mb-4 px-3 py-2 rounded-xl border border-red-200 dark:border-red-900/50 bg-white dark:bg-slate-900 text-sm font-bold"
+                />
                 <div className="flex gap-3">
                   <button
-                    onClick={() => setConfirmWipe(null)}
+                    onClick={() => {
+                      setConfirmWipe(null);
+                      setWipeConfirmText("");
+                    }}
                     disabled={saving}
                     className="flex-1 px-4 py-2 bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-700 dark:text-slate-300 dark:hover:bg-slate-600 rounded-xl font-bold transition-colors"
                   >
@@ -800,7 +869,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </button>
                   <button
                     onClick={performWipe}
-                    disabled={saving}
+                    disabled={saving || wipeConfirmText !== "APAGAR"}
                     className="flex-1 px-4 py-2 bg-red-600 text-white hover:bg-red-700 rounded-xl font-bold transition-colors disabled:opacity-50"
                   >
                     {saving ? "A apagar..." : "Sim, Apagar"}
@@ -817,7 +886,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   Repor Dados Financeiros
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                  Apaga transações, faturas, ordens de compra e salários.
+                  Apaga transações, ordens de compra e salários (as faturas emitidas são preservadas).
                 </p>
               </div>
               <button
@@ -893,9 +962,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   Limpar Todos os Dados
                 </p>
                 <p className="text-xs text-red-600/80 dark:text-red-400/80 mt-1">
-                  Apaga absolutamente TUDO no sistema (mantém contas de
-                  utilizadores). Esta ação é destrutiva e deixará o sistema
-                  vazio.
+                  Apaga os dados operacionais, financeiros, de stock e de RH
+                  (mantém contas de utilizadores, faturas emitidas e registo
+                  de auditoria). Esta ação é destrutiva e irreversível.
                 </p>
               </div>
               <button
@@ -909,6 +978,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
         </div>
+        )}
         </div>
       )}
 

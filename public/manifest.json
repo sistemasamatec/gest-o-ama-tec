@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "AmaTec 365 ERP",
-  "short_name": "AmaTec 365",
-  "description": "AmaTec ERP - Gestão Integrada de Eletrónica, Serviços Técnicos e Faturação",
+  "name": "Ama Tec 365 ERP",
+  "short_name": "Ama Tec 365",
+  "description": "Ama Tec ERP - Gestão Integrada de Eletrónica, Serviços Técnicos e Faturação",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

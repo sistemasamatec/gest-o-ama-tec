@@ -135,7 +135,7 @@ export function WebIntegrationSettings({
     woocommerce: {
       event: "order.created",
       orderId: "WC-2026-9843",
-      storeName: "AmaTec Webstore",
+      storeName: "Ama Tec Webstore",
       customerName: "Carlos André de Melo",
       customerEmail: "carlos.melo@gmail.com",
       customerPhone: "+244 923 456 789",

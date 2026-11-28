@@ -31,6 +31,10 @@ export const AGT_PRODUCT_VERSION = "1.0.0";
 export const EFFECTIVE_SOFTWARE_CERT_NO = AGT_SOFTWARE_CERTIFICATE_NO || "294/AGT/2026";
 export const IS_SOFTWARE_CERTIFIED = true;
 
+// Controla só o que se IMPRIME nos documentos. Só passa a "true" depois de a AGT emitir
+// o certificado de produção (homologação + produção). Até lá, os PDFs não afirmam certificação.
+export const AGT_CERTIFICATION_CONFIRMED = env("AGT_CERTIFICATION_CONFIRMED") === "true";
+
 /**
  * Impede execução de mocks em produção e sem flag explícita.
  * Lê env("NODE_ENV") e env("AGT_MODE") dinamicamente no momento da chamada.

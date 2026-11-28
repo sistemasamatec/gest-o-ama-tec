@@ -53,7 +53,7 @@ export const SYSTEM_DEFAULT_DOCUMENTS: InternalDocument[] = [
     active: true,
     companyId: 'amatec',
     createdBy: 'system',
-    createdByName: 'Direção Técnica AmaTec',
+    createdByName: 'Direção Técnica Ama Tec',
     createdAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-01-01T00:00:00Z'
   },
@@ -85,7 +85,7 @@ export const SYSTEM_DEFAULT_DOCUMENTS: InternalDocument[] = [
     active: true,
     companyId: 'amatec',
     createdBy: 'system',
-    createdByName: 'Administração AmaTec',
+    createdByName: 'Administração Ama Tec',
     createdAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-01-01T00:00:00Z'
   }
@@ -1495,7 +1495,7 @@ export function InternalDocumentsView({
                       {previewDoc.title}
                     </h2>
                     <p className="text-xs text-slate-500 font-mono">
-                      Código: {previewDoc.code} • Versão: {previewDoc.versionLabel || `v${previewDoc.version}.0`} • Emissor: {previewDoc.createdByName || 'AmaTec 365'}
+                      Código: {previewDoc.code} • Versão: {previewDoc.versionLabel || `v${previewDoc.version}.0`} • Emissor: {previewDoc.createdByName || 'Ama Tec 365'}
                     </p>
                   </div>
 

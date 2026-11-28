@@ -83,6 +83,7 @@ import { DenseTable } from "../ui/DenseTable";
 import { KpiCard } from "../ui/KpiCard";
 import { PageHeader } from "../ui/PageHeader";
 import { StatusBadge } from "../ui/StatusBadge";
+import { getDefaultVatRate } from "../lib/taxRegime";
 import { ChartCard } from "../ui/ChartCard";
 import { MapContainer, TileLayer, Marker, Popup, Polyline } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
@@ -1025,7 +1026,7 @@ export function FinanceView({
           NIF: client?.nif || "999999999",
           Data: inv.date,
           "Base de Incidência (Kz)": (inv.totalAmount || 0) - (inv.taxAmount || 0),
-          "Taxa (%)": inv.taxRate || 14,
+          "Taxa (%)": inv.taxRate ?? getDefaultVatRate(companyInfo),
           "IVA Liquidado (Kz)": inv.taxAmount || 0,
           "Retenção (6.5%) (Kz)": inv.retentionAmount || 0,
           "Total Fatura (Kz)": inv.totalAmount || 0,
@@ -4669,7 +4670,7 @@ export function FinanceView({
                         {
                           header: "Taxa",
                           accessor: (row: Invoice) => (
-                            <Badge variant="neutral">{(row.taxRate || 14)}%</Badge>
+                            <Badge variant="neutral">{(row.taxRate ?? getDefaultVatRate(companyInfo))}%</Badge>
                           ),
                           sortKey: "taxRate"
                         },

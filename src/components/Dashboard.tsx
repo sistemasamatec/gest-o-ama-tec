@@ -1074,7 +1074,7 @@ export function Dashboard({
 
           <div className="mt-6 pt-4 border-t border-slate-200/60 dark:border-white/10">
             <p className="text-[10px] font-black text-slate-400 dark:text-slate-400 uppercase tracking-widest text-center">
-              Sistema AmaTec Gestão Tec • Angola
+              Sistema Ama Tec Gestão Tec • Angola
             </p>
           </div>
         </div>

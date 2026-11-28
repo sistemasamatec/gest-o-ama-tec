@@ -174,7 +174,7 @@ export function ConnectCommissionsView({ currentUserData }: ConnectCommissionsVi
         </div>
         <h2 className="text-xl font-bold text-slate-900 dark:text-white mb-2">Acesso Restrito — Gestão de Comissões</h2>
         <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
-          O acesso ao painel financeiro de comissões do AmaTec 365 está restrito exclusivamente a utilizadores com perfil de <strong>Administrador</strong> ou <strong>Gerente</strong>.
+          O acesso ao painel financeiro de comissões do Ama Tec 365 está restrito exclusivamente a utilizadores com perfil de <strong>Administrador</strong> ou <strong>Gerente</strong>.
         </p>
       </div>
     );
@@ -206,7 +206,7 @@ export function ConnectCommissionsView({ currentUserData }: ConnectCommissionsVi
         <div className="relative z-10 space-y-2">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-400/30 text-xs font-bold uppercase tracking-wider">
             <FileCheck className="w-3.5 h-3.5" />
-            <span>AmaTec 365 — Acompanhamento Financeiro</span>
+            <span>Ama Tec 365 — Acompanhamento Financeiro</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">Gestão Interna de Comissões</h1>
           <p className="text-sm text-indigo-100/80 max-w-2xl leading-relaxed">

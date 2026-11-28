@@ -416,7 +416,7 @@ export function EquipmentAdviceSection({
           <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 flex items-start gap-3 text-slate-600 dark:text-slate-300 text-xs">
             <Info size={18} className="text-amber-500 shrink-0 mt-0.5" />
             <p className="leading-relaxed">
-              <strong>Nota de Consultoria:</strong> Este serviço é uma orientação técnica preventiva. A AmaTec 365 não comercializa diretamente o equipamento que indicar neste formulário, mas sim oferece uma opinião qualificada de engenharia para evitar compras inadequadas.
+              <strong>Nota de Consultoria:</strong> Este serviço é uma orientação técnica preventiva. A Ama Tec 365 não comercializa diretamente o equipamento que indicar neste formulário, mas sim oferece uma opinião qualificada de engenharia para evitar compras inadequadas.
             </p>
           </div>
 
@@ -434,7 +434,7 @@ export function EquipmentAdviceSection({
             ) : (
               <>
                 <Send size={18} />
-                <span>Pedir Opinião da AmaTec</span>
+                <span>Pedir Opinião da Ama Tec</span>
               </>
             )}
           </button>
@@ -463,7 +463,7 @@ export function EquipmentAdviceSection({
         ) : myRequests.length === 0 ? (
           <div className="p-8 text-center text-slate-400 dark:text-slate-500 text-xs space-y-1">
             <p>Ainda não tem pedidos de opinião registados.</p>
-            <p className="text-[11px]">Quando submeter um pedido, o parecer técnico da equipa AmaTec aparecerá aqui.</p>
+            <p className="text-[11px]">Quando submeter um pedido, o parecer técnico da equipa Ama Tec aparecerá aqui.</p>
           </div>
         ) : (
           <div className="space-y-4">
@@ -514,7 +514,7 @@ export function EquipmentAdviceSection({
                   <div className="mt-3 p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/80 space-y-2">
                     <div className="flex items-center gap-2 text-xs font-black text-amber-900 dark:text-amber-300 uppercase tracking-tight">
                       <Sparkles size={14} className="text-amber-500" />
-                      <span>Parecer Técnico AmaTec 365</span>
+                      <span>Parecer Técnico Ama Tec 365</span>
                       {req.staffName && (
                         <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
                           (por {req.staffName})

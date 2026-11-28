@@ -383,7 +383,7 @@ export function OSDetail({
               const statusLabel =
                 STATUS_PIPELINE.find((s) => s.id === currentPipelineStatus)
                   ?.label || "Em Aberto";
-              const defaultMsg = `*Actualização de Serviço - AmaTec*\n\nOlá ${client.name},\nO seu equipamento *${order.equipmentType} (${order.brand} ${order.model})* encontra-se no estado: *${statusLabel}*.\n\nCaso tenha alguma dúvida, contacte-nos.`;
+              const defaultMsg = `*Actualização de Serviço - Ama Tec*\n\nOlá ${client.name},\nO seu equipamento *${order.equipmentType} (${order.brand} ${order.model})* encontra-se no estado: *${statusLabel}*.\n\nCaso tenha alguma dúvida, contacte-nos.`;
               setWhatsAppMessage(defaultMsg);
               setShowWhatsAppModal(true);
             }}
@@ -1112,7 +1112,7 @@ export function OSDetail({
                   <button
                     onClick={() => {
                       const statusLabel = STATUS_PIPELINE.find((s) => s.id === currentPipelineStatus)?.label || "Em Aberto";
-                      setWhatsAppMessage(`*Actualização de Serviço - AmaTec*\n\nOlá ${client.name || 'Cliente'},\nO seu equipamento *${order.equipmentType} (${order.brand} ${order.model})* encontra-se no estado: *${statusLabel}*.\n\nCaso tenha alguma dúvida, contacte-nos.`);
+                      setWhatsAppMessage(`*Actualização de Serviço - Ama Tec*\n\nOlá ${client.name || 'Cliente'},\nO seu equipamento *${order.equipmentType} (${order.brand} ${order.model})* encontra-se no estado: *${statusLabel}*.\n\nCaso tenha alguma dúvida, contacte-nos.`);
                     }}
                     className="p-3 text-left border border-slate-200 dark:border-slate-700 rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-700/40 transition-all"
                   >
@@ -1122,7 +1122,7 @@ export function OSDetail({
 
                   <button
                     onClick={() => {
-                      setWhatsAppMessage(`*Pedido de Aprovação de Orçamento - AmaTec*\n\nOlá ${client.name || 'Cliente'},\nTemos o diagnóstico pronto para o seu equipamento *${order.equipmentType} (${order.brand} ${order.model})*.\n\n*Valor Total do Serviço:* Kz ${(order.total || 0).toLocaleString()}\n\nPor favor, confirme se autoriza a reparação para prosseguirmos.`);
+                      setWhatsAppMessage(`*Pedido de Aprovação de Orçamento - Ama Tec*\n\nOlá ${client.name || 'Cliente'},\nTemos o diagnóstico pronto para o seu equipamento *${order.equipmentType} (${order.brand} ${order.model})*.\n\n*Valor Total do Serviço:* Kz ${(order.total || 0).toLocaleString()}\n\nPor favor, confirme se autoriza a reparação para prosseguirmos.`);
                     }}
                     className="p-3 text-left border border-slate-200 dark:border-slate-700 rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-700/40 transition-all"
                   >
@@ -1132,7 +1132,7 @@ export function OSDetail({
 
                   <button
                     onClick={() => {
-                      setWhatsAppMessage(`*Aviso de Conclusão de Serviço - AmaTec*\n\nOlá ${client.name || 'Cliente'},\nBoas notícias! A reparação do seu equipamento *${order.equipmentType} (${order.brand} ${order.model})* foi concluída com sucesso e encontra-se pronto para levantamento.\n\n*Valor a Liquidar:* Kz ${(order.total || 0).toLocaleString()}\n\nEstamos abertos das 8h às 18h. Até breve!`);
+                      setWhatsAppMessage(`*Aviso de Conclusão de Serviço - Ama Tec*\n\nOlá ${client.name || 'Cliente'},\nBoas notícias! A reparação do seu equipamento *${order.equipmentType} (${order.brand} ${order.model})* foi concluída com sucesso e encontra-se pronto para levantamento.\n\n*Valor a Liquidar:* Kz ${(order.total || 0).toLocaleString()}\n\nEstamos abertos das 8h às 18h. Até breve!`);
                     }}
                     className="p-3 text-left border border-slate-200 dark:border-slate-700 rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-700/40 transition-all"
                   >
@@ -1142,7 +1142,7 @@ export function OSDetail({
 
                   <button
                     onClick={() => {
-                      setWhatsAppMessage(`*Agradecimento & Questionário - AmaTec*\n\nOlá ${client.name || 'Cliente'},\nAgradecemos a preferência na assistência do seu *${order.equipmentType}*.\n\nGostaria de classificar o nosso serviço? A sua opinião é muito importante para nós!\n\nObrigado,\nA Equipa AmaTec.`);
+                      setWhatsAppMessage(`*Agradecimento & Questionário - Ama Tec*\n\nOlá ${client.name || 'Cliente'},\nAgradecemos a preferência na assistência do seu *${order.equipmentType}*.\n\nGostaria de classificar o nosso serviço? A sua opinião é muito importante para nós!\n\nObrigado,\nA Equipa Ama Tec.`);
                     }}
                     className="p-3 text-left border border-slate-200 dark:border-slate-700 rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-700/40 transition-all"
                   >

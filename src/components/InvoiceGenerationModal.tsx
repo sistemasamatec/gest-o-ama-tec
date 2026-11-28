@@ -23,6 +23,7 @@ import { handleDownloadInvoicePDF } from "../lib/pdfUtils";
 import { auth } from "../firebase";
 import { useAppStore } from "../store";
 import { safeFmt } from "../lib/utils";
+import { getDefaultVatRate, getDefaultExemption } from "../lib/taxRegime";
 
 interface InvoiceGenerationModalProps {
   order: ServiceOrder;
@@ -48,18 +49,14 @@ export const InvoiceGenerationModal: React.FC<InvoiceGenerationModalProps> = ({
   const [category, setCategory] = useState<"SRV" | "COM">("SRV");
   const [attendant, setAttendant] = useState("");
   const [taxRate, setTaxRate] = useState(
-    companyInfo?.taxRegime === "exclusao"
-      ? 0
-      : companyInfo?.taxRegime === "simplificado"
-        ? 7
-        : 14,
+    getDefaultVatRate(companyInfo),
   );
   const [exemptionReason, setExemptionReason] = useState(
-    companyInfo?.taxRegime === "exclusao" ? "Regime de Não Sujeição" : "",
+    getDefaultVatRate(companyInfo) === 0 ? getDefaultExemption(companyInfo).reason : "",
   );
   const [exemptionCode, setExemptionCode] = useState<
     "M10" | "M15" | "M00" | "M02" | "M04"
-  >(companyInfo?.taxRegime === "exclusao" ? "M02" : "M10");
+  >((getDefaultExemption(companyInfo).code as any) || "M02");
   const [discountRate, setDiscountRate] = useState(0);
   const [retentionRate, setRetentionRate] = useState(0);
   const [isSaving, setIsSaving] = useState(false);

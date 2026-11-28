@@ -488,7 +488,7 @@ export function ConnectFinanceView({ currentUserData }: ConnectFinanceViewProps)
         </div>
         <h3 className="text-xl font-bold text-slate-900 dark:text-white">Acesso Restrito ao Módulo Financeiro</h3>
         <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
-          O Relatório Financeiro Combinado do AmaTec 365 contém dados confidenciais de receitas e é reservado a Administradores e Gerentes.
+          O Relatório Financeiro Combinado do Ama Tec 365 contém dados confidenciais de receitas e é reservado a Administradores e Gerentes.
         </p>
       </div>
     );
@@ -502,7 +502,7 @@ export function ConnectFinanceView({ currentUserData }: ConnectFinanceViewProps)
           <div>
             <div className="flex items-center gap-2">
               <span className="px-2.5 py-1 rounded-full bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 font-black text-[10px] uppercase tracking-wider border border-cyan-500/20">
-                AmaTec 365 • Visão Consolidada
+                Ama Tec 365 • Visão Consolidada
               </span>
               <span className="text-slate-400 text-xs">•</span>
               <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
@@ -835,7 +835,7 @@ export function ConnectFinanceView({ currentUserData }: ConnectFinanceViewProps)
         </div>
       </div>
 
-      {/* SECÇÃO: LUCRO AMATEC DIRETO (STOCK PRÓPRIO) */}
+      {/* SECÇÃO: LUCRO AMA TEC DIRETO (STOCK PRÓPRIO) */}
       <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm p-6 space-y-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
           <div>
@@ -844,7 +844,7 @@ export function ConnectFinanceView({ currentUserData }: ConnectFinanceViewProps)
                 <DollarSign className="w-5 h-5" />
               </div>
               <h3 className="font-extrabold text-base text-slate-900 dark:text-white">
-                Lucro AmaTec Direto (Stock Próprio)
+                Lucro Ama Tec Direto (Stock Próprio)
               </h3>
               <span className="px-2.5 py-0.5 rounded-full bg-cyan-50 dark:bg-cyan-950 text-cyan-700 dark:text-cyan-300 font-extrabold text-[10px] border border-cyan-500/20">
                 {periodLabel}
@@ -862,7 +862,7 @@ export function ConnectFinanceView({ currentUserData }: ConnectFinanceViewProps)
           </div>
         </div>
 
-        {/* 4 Cards de Métricas de Lucro AmaTec Direto */}
+        {/* 4 Cards de Métricas de Lucro Ama Tec Direto */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {/* Total Investido */}
           <div className="p-4.5 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 flex flex-col justify-between">
@@ -925,7 +925,7 @@ export function ConnectFinanceView({ currentUserData }: ConnectFinanceViewProps)
           <div className="pt-2">
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-extrabold text-slate-700 dark:text-slate-300">
-                Artigos AmaTec Direto Vendidos no Período
+                Artigos Ama Tec Direto Vendidos no Período
               </span>
             </div>
             <div className="overflow-x-auto custom-scrollbar border border-slate-100 dark:border-slate-800 rounded-2xl">
@@ -990,7 +990,7 @@ export function ConnectFinanceView({ currentUserData }: ConnectFinanceViewProps)
           </div>
         ) : (
           <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950/40 border border-dashed border-slate-200 dark:border-slate-800 text-center text-xs text-slate-400">
-            Nenhum artigo AmaTec Direto marcado como "vendido" no período selecionado ({periodLabel}).
+            Nenhum artigo Ama Tec Direto marcado como "vendido" no período selecionado ({periodLabel}).
           </div>
         )}
 
@@ -1080,7 +1080,7 @@ export function ConnectFinanceView({ currentUserData }: ConnectFinanceViewProps)
                   <th className="py-3 px-4 text-right">Mensalidade (MRR)</th>
                   <th className="py-3 px-4 text-right">Comissões Leads</th>
                   <th className="py-3 px-4 text-right">Comissões Artigos</th>
-                  <th className="py-3 px-4 text-right">Total Receita AmaTec</th>
+                  <th className="py-3 px-4 text-right">Total Receita Ama Tec</th>
                   <th className="py-3 px-4 text-center">Avaliação de Rentabilidade</th>
                 </tr>
               </thead>
@@ -1153,7 +1153,7 @@ export function ConnectFinanceView({ currentUserData }: ConnectFinanceViewProps)
                         )}
                       </td>
 
-                      {/* Total Receita AmaTec */}
+                      {/* Total Receita Ama Tec */}
                       <td className="py-4 px-4 text-right font-mono font-black text-sm text-cyan-600 dark:text-cyan-400">
                         {row.totalRealizedRevenue.toLocaleString("pt-AO")} Kz
                       </td>

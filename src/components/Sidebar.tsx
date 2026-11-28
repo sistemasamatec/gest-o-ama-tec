@@ -148,7 +148,7 @@ export const ALL_TABS = [
   {
     id: "connect",
     icon: <Handshake size={20} />,
-    label: "AmaTec 365",
+    label: "Ama Tec 365",
     section: "AMA TEC",
     roles: ["admin", "gerente", "vendedor"],
   },

@@ -206,7 +206,7 @@ Assinatura: ___________________________
   }, [selectedOS, selectedDocType]);
 
   useEffect(() => {
-    QRCode.toDataURL(selectedOSId ? `OS:${selectedOS?.osNumber}` : 'AMATEC')
+    QRCode.toDataURL(selectedOSId ? `OS:${selectedOS?.osNumber}` : 'AMA TEC')
       .then(url => setQrCodeUrl(url))
       .catch(err => console.error(err));
   }, [selectedOSId, docContent]);

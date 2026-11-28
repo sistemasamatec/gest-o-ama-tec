@@ -139,7 +139,7 @@ export function PortalManagementView({ currentUserData, employees = [] }: Portal
 
     try {
       const newStatus = (updateStatus || selectedRequest.status) as ClientRequestStatus;
-      const staffName = assignedStaff || "Equipa AmaTec";
+      const staffName = assignedStaff || "Equipa Ama Tec";
       
       const newHistoryItem = {
         data: new Date().toISOString(),
@@ -178,7 +178,7 @@ export function PortalManagementView({ currentUserData, employees = [] }: Portal
     setUpdating(true);
 
     try {
-      const senderName = currentUserData?.name || "Suporte AmaTec";
+      const senderName = currentUserData?.name || "Suporte Ama Tec";
       const newMsg = {
         id: `msg_${Date.now()}`,
         autor: senderName,
@@ -336,7 +336,7 @@ export function PortalManagementView({ currentUserData, employees = [] }: Portal
               <Globe className="w-3.5 h-3.5" /> Gestão do Portal do Cliente 2.0
             </div>
             <h2 className="text-2xl font-black tracking-tight">
-              Central de Pedidos & Suporte AmaTec
+              Central de Pedidos & Suporte Ama Tec
             </h2>
             <p className="text-xs text-slate-300 mt-1">
               Acompanhe e gira os pedidos de assistência técnica, orçamentos de compra e tickets de clientes em tempo real.
@@ -931,7 +931,7 @@ export function PortalManagementView({ currentUserData, employees = [] }: Portal
                   >
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-slate-900 dark:text-white">
-                        {m.autor || m.senderName || (m.isStaff ? "Equipa AmaTec" : "Cliente")}
+                        {m.autor || m.senderName || (m.isStaff ? "Equipa Ama Tec" : "Cliente")}
                       </span>
                       <span className="text-[10px] text-slate-400">
                         {m.data || m.timestamp ? new Date(m.data || m.timestamp!).toLocaleString("pt-PT") : ""}

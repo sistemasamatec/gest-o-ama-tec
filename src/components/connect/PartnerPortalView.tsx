@@ -430,7 +430,7 @@ export function PartnerPortalView({
         companyId: "amatec",
       });
 
-      setProofSuccess("Comprovativo submetido com sucesso! A equipa financeira da AmaTec irá validar o pagamento em breve.");
+      setProofSuccess("Comprovativo submetido com sucesso! A equipa financeira da Ama Tec irá validar o pagamento em breve.");
       setPaymentFile(null);
       setPaymentFilePreview(null);
       setPaymentNotes("");
@@ -470,7 +470,7 @@ export function PartnerPortalView({
       <div className={`min-h-screen flex items-center justify-center p-6 ${darkMode ? "bg-slate-950 text-white" : "bg-slate-900 text-white"}`}>
         <div className="text-center space-y-4">
           <div className="w-12 h-12 border-4 border-cyan-500 border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-sm text-cyan-400 font-bold">A carregar Portal do Parceiro AmaTec 365...</p>
+          <p className="text-sm text-cyan-400 font-bold">A carregar Portal do Parceiro Ama Tec 365...</p>
         </div>
       </div>
     );
@@ -544,7 +544,7 @@ export function PartnerPortalView({
                 <div className="space-y-1">
                   <p className="font-bold">{partnerError}</p>
                   <p className="text-[11px] text-rose-300/80">
-                    Se já possui credenciamento, contacte a gestão AmaTec para receber o seu link de convite.
+                    Se já possui credenciamento, contacte a gestão Ama Tec para receber o seu link de convite.
                   </p>
                 </div>
               </div>
@@ -1039,7 +1039,7 @@ export function PartnerPortalView({
                       >
                         <div className="space-y-0.5">
                           <p className="font-bold text-slate-800 dark:text-slate-200">
-                            Transferência AmaTec • {(p as any).payoutNumber || p.id?.slice(0, 8)}
+                            Transferência Ama Tec • {(p as any).payoutNumber || p.id?.slice(0, 8)}
                           </p>
                           <p className="text-[11px] text-slate-400">
                             {formatKz(p.amount)} • {(p as any).period || "Comissões"}
@@ -1089,7 +1089,7 @@ export function PartnerPortalView({
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-slate-500 dark:text-slate-400">Titular da Conta:</span>
-                    <span className="font-bold text-slate-900 dark:text-white">AmaTec Eletrónica Lda</span>
+                    <span className="font-bold text-slate-900 dark:text-white">Ama Tec Eletrónica Lda</span>
                   </div>
                   <div className="flex items-center justify-between pt-1 border-t border-slate-200 dark:border-slate-800">
                     <span className="text-slate-500 dark:text-slate-400">IBAN:</span>
@@ -1241,7 +1241,7 @@ export function PartnerPortalView({
             <div className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
               <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
                 <DollarSign className="w-5 h-5 text-emerald-500" />
-                <span>Histórico de Payouts (Transferências da AmaTec)</span>
+                <span>Histórico de Payouts (Transferências da Ama Tec)</span>
               </h3>
 
               {payouts.length === 0 ? (
@@ -1369,7 +1369,7 @@ export function PartnerPortalView({
                   <span>Meus Artigos & Anúncios na Pracinha</span>
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Estes artigos são promovidos na Pracinha Pública da AmaTec 365.
+                  Estes artigos são promovidos na Pracinha Pública da Ama Tec 365.
                 </p>
               </div>
             </div>
@@ -1381,7 +1381,7 @@ export function PartnerPortalView({
                   Ainda não tem artigos publicados
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-                  A equipa de suporte AmaTec pode ajudá-lo a sincronizar o seu catálogo de produtos e serviços para a Pracinha.
+                  A equipa de suporte Ama Tec pode ajudá-lo a sincronizar o seu catálogo de produtos e serviços para a Pracinha.
                 </p>
               </div>
             ) : (
@@ -1476,7 +1476,7 @@ export function PartnerPortalView({
             <div className="p-6 rounded-3xl bg-cyan-500/10 border border-cyan-500/20 space-y-3">
               <h3 className="text-sm font-black text-cyan-900 dark:text-cyan-200 flex items-center gap-2">
                 <HelpCircle className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
-                <span>Gestão de Parcerias AmaTec 365</span>
+                <span>Gestão de Parcerias Ama Tec 365</span>
               </h3>
               <p className="text-xs text-cyan-800 dark:text-cyan-300 leading-relaxed">
                 Precisa de atualizar dados cadastrais, alterar o seu plano ou tirar dúvidas sobre comissões?

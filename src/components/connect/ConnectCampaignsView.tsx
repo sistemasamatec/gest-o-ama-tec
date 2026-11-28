@@ -562,7 +562,7 @@ export function ConnectCampaignsView({ currentUserData }: ConnectCampaignsViewPr
                       {/* Parceiro */}
                       <td className="py-3.5 px-4">
                         <div className="font-medium text-slate-800 dark:text-slate-200">
-                          {partner?.companyName || partner?.name || "AmaTec Direto"}
+                          {partner?.companyName || partner?.name || "Ama Tec Direto"}
                         </div>
                         <div className="text-[10px] text-slate-400">
                           {partner?.location ? `${partner.location}, Angola` : "Geral"}
@@ -728,7 +728,7 @@ export function ConnectCampaignsView({ currentUserData }: ConnectCampaignsViewPr
                       onChange={(e) => setFormPartnerId(e.target.value)}
                       className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none"
                     >
-                      <option value="">AmaTec Direto (Próprio)</option>
+                      <option value="">Ama Tec Direto (Próprio)</option>
                       {partners.map((p) => (
                         <option key={p.id} value={p.id}>
                           {p.companyName || p.name} ({p.location || "Angola"})

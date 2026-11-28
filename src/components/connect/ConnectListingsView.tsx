@@ -352,11 +352,11 @@ export function ConnectListingsView({ currentUserData, loading: externalLoading 
     const partner = listing.partnerId ? partners.find((p) => p.id === listing.partnerId) : null;
     const partnerName = listing.partnerName || partner?.companyName || "Parceiro";
     const originText = isDirect
-      ? "🛡️ *Origem:* AmaTec Direto"
+      ? "🛡️ *Origem:* Ama Tec Direto"
       : `🏢 *Origem:* Parceiro Credenciado (${partnerName})`;
     const formattedPrice = Number(listing.price || 0).toLocaleString("pt-AO") + " Kz";
 
-    return `🛍️ *NOVIDADE NA PRACINHA AMATEC 365* 🛍️\n\n📌 *${listing.title}*\n💰 *Preço:* ${formattedPrice}\n🏷️ *Categoria:* ${catLabel}\n📍 *Localização:* ${listing.location || "Luanda"}\n${originText}\n\n👉 *Veja fotos e detalhes completos:* \n${publicUrl}\n\n📲 Para comprar ou obter informações, contacte a nossa equipa comercial!`;
+    return `🛍️ *NOVIDADE NA PRACINHA AMA TEC 365* 🛍️\n\n📌 *${listing.title}*\n💰 *Preço:* ${formattedPrice}\n🏷️ *Categoria:* ${catLabel}\n📍 *Localização:* ${listing.location || "Luanda"}\n${originText}\n\n👉 *Veja fotos e detalhes completos:* \n${publicUrl}\n\n📲 Para comprar ou obter informações, contacte a nossa equipa comercial!`;
   };
 
   const handleCopyChannelText = (listing: ConnectListing) => {
@@ -396,8 +396,8 @@ export function ConnectListingsView({ currentUserData, loading: externalLoading 
   const [formDescription, setFormDescription] = useState("");
   const [formCategory, setFormCategory] = useState<ConnectListingCategory>("laptops");
   const [formPrice, setFormPrice] = useState("");
-  const [formCostPrice, setFormCostPrice] = useState(""); // Preço de custo (apenas AmaTec Direto)
-  const [formDesiredMargin, setFormDesiredMargin] = useState("30"); // Margem desejada % (apenas AmaTec Direto)
+  const [formCostPrice, setFormCostPrice] = useState(""); // Preço de custo (apenas Ama Tec Direto)
+  const [formDesiredMargin, setFormDesiredMargin] = useState("30"); // Margem desejada % (apenas Ama Tec Direto)
   const [formLocation, setFormLocation] = useState("Luanda");
   const [formStatus, setFormStatus] = useState<ConnectListingStatus>("ativo");
   const [formListingType, setFormListingType] = useState<"amatec" | "partner">("amatec"); // Distinção clara
@@ -705,7 +705,7 @@ export function ConnectListingsView({ currentUserData, loading: externalLoading 
         } else {
           // Anúncio direto da AmaTec
           resolvedPartnerId = null;
-          resolvedPartnerName = "AmaTec Direto";
+          resolvedPartnerName = "Ama Tec Direto";
         }
       } else {
         // Para utilizador parceiro: estritamente o seu próprio UID
@@ -791,7 +791,7 @@ export function ConnectListingsView({ currentUserData, loading: externalLoading 
             showToast(`Comissão de venda de ${commAmount.toLocaleString("pt-AO")} Kz registada para ${commissionData.partnerName}!`);
           } else {
             const profitStr = computedProfit !== undefined ? ` (Lucro apurado: ${computedProfit.toLocaleString("pt-AO")} Kz)` : "";
-            showToast(`Anúncio AmaTec Direto marcado como vendido${profitStr}.`);
+            showToast(`Anúncio Ama Tec Direto marcado como vendido${profitStr}.`);
           }
         }
       } else {
@@ -835,7 +835,7 @@ export function ConnectListingsView({ currentUserData, loading: externalLoading 
             showToast(`Comissão de venda de ${commAmount.toLocaleString("pt-AO")} Kz registada para ${commissionData.partnerName}!`);
           } else {
             const profitStr = computedProfit !== undefined ? ` (Lucro apurado: ${computedProfit.toLocaleString("pt-AO")} Kz)` : "";
-            showToast(`Anúncio AmaTec Direto registado como vendido${profitStr}.`);
+            showToast(`Anúncio Ama Tec Direto registado como vendido${profitStr}.`);
           }
         }
       }
@@ -943,7 +943,7 @@ export function ConnectListingsView({ currentUserData, loading: externalLoading 
             );
           }
 
-          showToast(`Anúncio AmaTec Direto marcado como vendido! Lucro apurado: ${profitAmount.toLocaleString("pt-AO")} Kz.`);
+          showToast(`Anúncio Ama Tec Direto marcado como vendido! Lucro apurado: ${profitAmount.toLocaleString("pt-AO")} Kz.`);
         }
       } else {
         await updateDoc(docRef, {
@@ -1088,7 +1088,7 @@ export function ConnectListingsView({ currentUserData, loading: externalLoading 
             </div>
             <p className="text-xs text-slate-300 mt-1 max-w-xl leading-relaxed">
               Gestão de equipamentos de informática, hardware, redes, sistemas solares e artigos
-              comercializados no ecossistema AmaTec 365.
+              comercializados no ecossistema Ama Tec 365.
             </p>
           </div>
         </div>
@@ -1138,11 +1138,11 @@ export function ConnectListingsView({ currentUserData, loading: externalLoading 
           </div>
         </div>
 
-        {/* Card: Venda Direta AmaTec */}
+        {/* Card: Venda Direta Ama Tec */}
         <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between">
           <div>
             <div className="flex items-center gap-1.5">
-              <p className="text-[10px] font-bold text-cyan-600 dark:text-cyan-400 uppercase tracking-wider">AmaTec Direto</p>
+              <p className="text-[10px] font-bold text-cyan-600 dark:text-cyan-400 uppercase tracking-wider">Ama Tec Direto</p>
               <span className="text-[9px] px-1.5 py-0.2 rounded-md bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 font-extrabold">{stats.amatecCount}</span>
             </div>
             <p className="text-sm font-black text-slate-900 dark:text-white mt-1 truncate max-w-[130px]">
@@ -1222,7 +1222,7 @@ export function ConnectListingsView({ currentUserData, loading: externalLoading 
                 className="px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white text-xs font-bold focus:outline-none max-w-[210px] truncate"
               >
                 <option value="todos">Todos os Fornecedores</option>
-                <option value="amatec_direto">🏪 Vendas Diretas AmaTec (Sem parceiro)</option>
+                <option value="amatec_direto">🏪 Vendas Diretas Ama Tec (Sem parceiro)</option>
                 <option value="todos_parceiros">🤝 Apenas Artigos de Parceiros</option>
                 {partners.length > 0 && (
                   <optgroup label="Parceiros Específicos">
@@ -1369,7 +1369,7 @@ export function ConnectListingsView({ currentUserData, loading: externalLoading 
                     <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-900/80 text-cyan-300 border border-cyan-500/30 text-[10px] font-black backdrop-blur-md">
                       <Building2 className="w-3 h-3" />
                       <span className="truncate max-w-[120px]">
-                        {listing.partnerName || (listing.partnerId ? "Parceiro" : "AmaTec")}
+                        {listing.partnerName || (listing.partnerId ? "Parceiro" : "Ama Tec")}
                       </span>
                     </span>
                   </div>
@@ -1401,7 +1401,7 @@ export function ConnectListingsView({ currentUserData, loading: externalLoading 
                       {listing.description}
                     </p>
 
-                    {/* Staff Badge: Lucro & Custo para AmaTec Direto (Lido da coleção isolada connect_listings_costs) */}
+                    {/* Staff Badge: Lucro & Custo para Ama Tec Direto (Lido da coleção isolada connect_listings_costs) */}
                     {isStaffUser && (!listing.partnerId || listing.partnerId.trim() === "") && (() => {
                       const costDoc = listingCosts[listing.id];
                       const cost = costDoc?.costPrice;
@@ -1668,7 +1668,7 @@ export function ConnectListingsView({ currentUserData, loading: externalLoading 
                       >
                         <div className="flex items-center gap-2 font-bold text-xs">
                           <Building2 className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
-                          <span>Anúncio Oficial AmaTec</span>
+                          <span>Anúncio Oficial Ama Tec</span>
                         </div>
                         <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 leading-snug">
                           Venda direta de stock próprio (sem intermediação de comissão de parceiro).
@@ -1694,7 +1694,7 @@ export function ConnectListingsView({ currentUserData, loading: externalLoading 
                           <span>Em Nome de Parceiro</span>
                         </div>
                         <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 leading-snug">
-                          Artigo fornecido por um parceiro registado no AmaTec 365.
+                          Artigo fornecido por um parceiro registado no Ama Tec 365.
                         </p>
                       </button>
                     </div>
@@ -1724,14 +1724,14 @@ export function ConnectListingsView({ currentUserData, loading: externalLoading 
                       </div>
                     )}
 
-                    {/* Gestão de Custo & Margem (Exclusivo AmaTec Direto) */}
+                    {/* Gestão de Custo & Margem (Exclusivo Ama Tec Direto) */}
                     {formListingType === "amatec" && (
                       <div className="pt-3 border-t border-cyan-500/20 space-y-3">
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-1.5">
                             <DollarSign className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
                             <span className="font-extrabold text-xs text-slate-900 dark:text-white">
-                              Custo & Margem AmaTec Direto
+                              Custo & Margem Ama Tec Direto
                             </span>
                           </div>
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border border-cyan-500/20">
@@ -2102,7 +2102,7 @@ export function ConnectListingsView({ currentUserData, loading: externalLoading 
                       Partilhar Anúncio na Pracinha
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Link público e texto formatado pronto a colar no Canal de WhatsApp da AmaTec.
+                      Link público e texto formatado pronto a colar no Canal de WhatsApp da Ama Tec.
                     </p>
                   </div>
                 </div>

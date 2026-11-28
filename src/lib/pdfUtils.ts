@@ -4,7 +4,7 @@ import autoTable from 'jspdf-autotable';
 import QRCode from 'qrcode';
 import { Invoice, Client, InvoiceItem, TechnicalReport, Payroll, StockItem, CompanyInfo, Transaction, ServiceOrder } from '../types';
 import { mergeWithOfficialCompanyInfo, getCompanyPhoneDisplay } from '../config/company';
-import { EFFECTIVE_SOFTWARE_CERT_NO } from './agtConfig';
+import { EFFECTIVE_SOFTWARE_CERT_NO, AGT_CERTIFICATION_CONFIRMED } from './agtConfig';
 
 /**
  * Mapeamento oficial de motivos legais de isenção de IVA para AGT (Angola)
@@ -472,7 +472,14 @@ export const handleDownloadInvoicePDF = async (
       }
     }
     const certNo = invoice.softwareCertificateNo || EFFECTIVE_SOFTWARE_CERT_NO || "294/AGT/2026";
-    const signature = `${hashControl}-Processado por programa certificado n.º ${certNo}`;
+    // Sem hash real (hash vazio/curto) o documento NÃO está assinado: não pode afirmar-se certificado
+    const isProformaDoc = invoice.invoiceType === 'Pro forma';
+    const hasRealHash = hash.length >= 4;
+    const signature = hasRealHash || isProformaDoc
+      ? (AGT_CERTIFICATION_CONFIRMED
+          ? `${hashControl}-Processado por programa certificado n.º ${certNo}`
+          : `${hashControl}-Software Ama Tec Gestão Tec - em processo de certificação AGT`)
+      : "SEM ASSINATURA DIGITAL - documento não válido como fatura";
     doc.setFont("courier", "bold");
     doc.setFontSize(7);
     doc.text(signature, 20, footerY);
@@ -491,7 +498,12 @@ export const handleDownloadInvoicePDF = async (
     doc.text(`Impresso em: ${new Date().toLocaleString('pt-PT')}`, 20, 288);
     
     doc.setFont("helvetica", "bold");
-    doc.text("Software de gestão da Ama Tec - Validado pela AGT", 105, 280, { align: "center" });
+    doc.text(
+      AGT_CERTIFICATION_CONFIRMED && (hasRealHash || isProformaDoc)
+        ? "Software de gestão da Ama Tec - Validado pela AGT"
+        : "Software de gestão da Ama Tec",
+      105, 280, { align: "center" },
+    );
     
     doc.setFont("helvetica", "normal");
     const isProforma = invoice.invoiceType === 'Pro forma';

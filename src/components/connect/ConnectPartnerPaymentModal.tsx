@@ -157,7 +157,7 @@ export function ConnectPartnerPaymentModal({
 
       const dueTimestamp = Timestamp.fromDate(new Date(`${dueDateStr}T23:59:59`));
       const now = Timestamp.now();
-      const staffIdentifier = currentUserData?.name || currentUserData?.email || "Staff AmaTec";
+      const staffIdentifier = currentUserData?.name || currentUserData?.email || "Staff Ama Tec";
 
       if (existingPayment?.id) {
         // Atualização de pagamento existente

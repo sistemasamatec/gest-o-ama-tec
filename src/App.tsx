@@ -1127,7 +1127,7 @@ function App() {
 
         unsubs.push(
           onSnapshot(
-            query(collection(db, "stock_transfers"), orderBy("createdAt", "desc")),
+            query(collection(db, "stock_transfers"), orderBy("createdAt", "desc"), limit(200)),
             (snapshot) => {
               setStockTransfers(
                 snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as any),
@@ -1324,7 +1324,7 @@ function App() {
       if (canReadFinance || canReadOrdersAndSchedules || canReadAdminGerente) {
         unsubs.push(
           onSnapshot(
-            query(collection(db, "pos_shifts"), orderBy("createdAt", "desc")),
+            query(collection(db, "pos_shifts"), orderBy("createdAt", "desc"), limit(200)),
             (snapshot) => {
               setPosShifts(
                 snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as any),
@@ -4156,7 +4156,7 @@ function App() {
 
     const invoiceNo = (invoice?.invoiceNumber || invoice?.invoiceNo || `FAT-${(invoice?.id || "").slice(-6).toUpperCase()}`);
     const totalFormatted = (invoice?.totalAmount || invoice?.netTotal || 0).toLocaleString('pt-PT', { minimumFractionDigits: 2 });
-    const message = `*Fatura Emitida - AmaTec*\n\nOlá ${client.name || 'Cliente'},\nSegue a sua fatura *${invoiceNo}* no valor de *${totalFormatted} Kz*.\n\nQualquer dúvida estamos à disposição!`;
+    const message = `*Fatura Emitida - Ama Tec*\n\nOlá ${client.name || 'Cliente'},\nSegue a sua fatura *${invoiceNo}* no valor de *${totalFormatted} Kz*.\n\nQualquer dúvida estamos à disposição!`;
 
     try {
       showToast("A preparar documento PDF para envio...", "info");
@@ -5950,7 +5950,7 @@ function App() {
               const invoiceTypeStr =
                 invoice.type || invoice.invoiceType || "Fatura final";
               const year = new Date().getFullYear();
-              const companyName = currentUserData?.companyName || companyInfo?.name || "AmaTec";
+              const companyName = currentUserData?.companyName || companyInfo?.name || "Ama Tec";
               const companyId = companyInfo?.companyId || currentUserData?.companyId || "amatec";
 
               const osDocRef = doc(db, "serviceOrders", selectedOSForInvoice.order.id);

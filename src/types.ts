@@ -828,6 +828,8 @@ export interface CompanyInfo {
   logoUrl?: string;
   allowNegotiation?: boolean;
   taxRegime?: 'geral' | 'simplificado' | 'exclusao';
+  defaultExemptionCode?: string; // código de isenção por defeito (ex.: M02, M10)
+  defaultExemptionReason?: string; // motivo de isenção por defeito
   taxProvisionPercentage?: number;
   expenseApprovalThreshold?: number;
   targetExpensePercentage?: number;
@@ -1797,7 +1799,7 @@ export const CONNECT_LISTING_CATEGORIES: {
 export interface ConnectListing {
   id: string;
   companyId: string;
-  partnerId?: string | null; // opcional, null se for AmaTec direto
+  partnerId?: string | null; // opcional, null se for Ama Tec direto
   partnerName?: string;
   partnerPaymentStatus?: ConnectPartnerPaymentStatusType; // 'em_dia' | 'atrasado' | 'suspenso' (desnormalizado para performance de regras)
   title: string;

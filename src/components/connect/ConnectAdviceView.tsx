@@ -99,7 +99,7 @@ export function ConnectAdviceView({ currentUserData }: ConnectAdviceViewProps) {
     setSaving(true);
     setSaveError("");
     try {
-      const staffName = currentUserData?.name || auth.currentUser?.email || "Equipa Técnica AmaTec 365";
+      const staffName = currentUserData?.name || auth.currentUser?.email || "Equipa Técnica Ama Tec 365";
       const staffId = auth.currentUser?.uid || "staff";
 
       const docRef = doc(db, "connect_advice_requests", selectedRequest.id);
@@ -135,7 +135,7 @@ export function ConnectAdviceView({ currentUserData }: ConnectAdviceViewProps) {
     const phoneForUrl = cleanPhone.startsWith("244") ? cleanPhone : `244${cleanPhone}`;
     const textToSend = customResponse || req.staffResponse || responseText;
 
-    const message = `Olá *${req.clientName || "Estimado(a) Cliente"}*! 👋\n\nA equipa técnica da *AmaTec 365* analisou o seu pedido de opinião sobre o equipamento:\n\n💻 *Equipamento em Avaliação:* ${req.equipmentOfInterest}\n🎯 *Uso Pretendido:* ${req.intendedUse}\n\n📋 *PARECER TÉCNICO & RECOMENDAÇÃO DA AMATEC:*\n${textToSend}\n\nSe precisar de mais detalhes ou esclarecimentos adicionais, estamos à sua inteira disposição!\n\n_AmaTec 365 — Soluções Tecnológicas & Consultoria de Engenharia_`;
+    const message = `Olá *${req.clientName || "Estimado(a) Cliente"}*! 👋\n\nA equipa técnica da *Ama Tec 365* analisou o seu pedido de opinião sobre o equipamento:\n\n💻 *Equipamento em Avaliação:* ${req.equipmentOfInterest}\n🎯 *Uso Pretendido:* ${req.intendedUse}\n\n📋 *PARECER TÉCNICO & RECOMENDAÇÃO DA AMA TEC:*\n${textToSend}\n\nSe precisar de mais detalhes ou esclarecimentos adicionais, estamos à sua inteira disposição!\n\n_AmaTec 365 — Soluções Tecnológicas & Consultoria de Engenharia_`;
 
     const url = `https://wa.me/${phoneForUrl}?text=${encodeURIComponent(message)}`;
     safeOpen(url, "_blank");
@@ -167,13 +167,13 @@ export function ConnectAdviceView({ currentUserData }: ConnectAdviceViewProps) {
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-xs font-bold text-amber-300 uppercase tracking-wider">
             <HelpCircle size={15} />
-            <span>AmaTec Connect • Consultoria & Pré-Compra</span>
+            <span>Ama Tec Connect • Consultoria & Pré-Compra</span>
           </div>
           <h2 className="text-xl font-black tracking-tight">
             Pedidos de Opinião Técnica de Clientes 💡
           </h2>
           <p className="text-xs text-amber-100/80 max-w-2xl leading-relaxed">
-            Avaliações e consultorias submetidas por clientes no Portal. Este canal serve para aconselhamento técnico de equipamentos externos (não são cotações de venda da AmaTec).
+            Avaliações e consultorias submetidas por clientes no Portal. Este canal serve para aconselhamento técnico de equipamentos externos (não são cotações de venda da Ama Tec).
           </p>
         </div>
 
@@ -396,7 +396,7 @@ export function ConnectAdviceView({ currentUserData }: ConnectAdviceViewProps) {
                     <div className="flex items-center justify-between text-xs font-black text-amber-900 dark:text-amber-300 uppercase tracking-tight">
                       <div className="flex items-center gap-2">
                         <Sparkles size={14} className="text-amber-500" />
-                        <span>Parecer Técnico AmaTec Registado</span>
+                        <span>Parecer Técnico Ama Tec Registado</span>
                         {req.staffName && (
                           <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
                             (por {req.staffName})
@@ -452,7 +452,7 @@ export function ConnectAdviceView({ currentUserData }: ConnectAdviceViewProps) {
             <div className="flex items-start justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-4">
               <div className="space-y-1">
                 <span className="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">
-                  Consultoria AmaTec 365
+                  Consultoria Ama Tec 365
                 </span>
                 <h3 className="text-lg font-black text-slate-900 dark:text-white">
                   Emitir Parecer Técnico de Compra
@@ -540,7 +540,7 @@ export function ConnectAdviceView({ currentUserData }: ConnectAdviceViewProps) {
             <div className="space-y-2">
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
                 <Sparkles size={14} className="text-amber-500" />
-                <span>Parecer Técnico & Recomendações da AmaTec *</span>
+                <span>Parecer Técnico & Recomendações da Ama Tec *</span>
               </label>
               <textarea
                 rows={6}
