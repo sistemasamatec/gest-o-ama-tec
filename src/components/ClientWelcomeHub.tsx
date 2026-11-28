@@ -154,7 +154,7 @@ export function ClientWelcomeHub({
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-base font-bold tracking-tight text-[#EEF3FB] font-['Space_Grotesk']">
-                  AMATEC 365
+                  AMA TEC 365
                 </span>
                 <span className="text-[10px] font-medium font-mono uppercase tracking-wider px-2 py-0.5 rounded-md bg-[#39E7FF]/10 text-[#39E7FF] border border-[#39E7FF]/30">
                   Atendimento

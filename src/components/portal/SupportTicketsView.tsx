@@ -263,7 +263,7 @@ export function SupportTicketsView({ clientId, clientName = "Cliente", onBack }:
                 }`}
               >
                 <span className="text-[10px] text-slate-400 font-semibold mb-1 px-1">
-                  {msg.autor} {msg.isStaff ? "(Suporte AmaTec)" : "(Você)"} •{" "}
+                  {msg.autor} {msg.isStaff ? "(Suporte Ama Tec)" : "(Você)"} •{" "}
                   {new Date(msg.data).toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" })}
                 </span>
                 <div

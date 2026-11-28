@@ -207,8 +207,8 @@ export function UsersList({
     } else {
       const link = `${window.location.origin}/invite/${invite.token}`;
       if (invite.email) {
-        const message = `Olá!\n\nRelembramos que foste convidado para entrar no sistema de gestão AmaTec.\nClica no link abaixo para aceitar o convite e criar a tua conta:\n\n${link}`;
-        const mailtoUrl = `mailto:${invite.email}?subject=${encodeURIComponent("Re-envio: Convite para Sistema ERP AmaTec")}&body=${encodeURIComponent(message)}`;
+        const message = `Olá!\n\nRelembramos que foste convidado para entrar no sistema de gestão Ama Tec.\nClica no link abaixo para aceitar o convite e criar a tua conta:\n\n${link}`;
+        const mailtoUrl = `mailto:${invite.email}?subject=${encodeURIComponent("Re-envio: Convite para Sistema ERP Ama Tec")}&body=${encodeURIComponent(message)}`;
         const a = document.createElement("a");
         a.href = mailtoUrl;
         a.target = "_blank";
@@ -232,7 +232,7 @@ export function UsersList({
     const formattedPhone = `${countryCode}${cleanPhone}`;
 
     if (type === "whatsapp") {
-      const message = `Olá! Relembramos que foste convidado para entrar no sistema de gestão AmaTec. Clica no link para aceitar e criar a tua senha: ${link}`;
+      const message = `Olá! Relembramos que foste convidado para entrar no sistema de gestão Ama Tec. Clica no link para aceitar e criar a tua senha: ${link}`;
       const whatsappUrl = `https://wa.me/${formattedPhone}?text=${encodeURIComponent(message)}`;
       const a = document.createElement("a");
       a.href = whatsappUrl;
@@ -243,7 +243,7 @@ export function UsersList({
       document.body.removeChild(a);
     } else if (type === "sms") {
       const a = document.createElement("a");
-      a.href = `sms:${cleanPhone}?body=${encodeURIComponent(`Convite AmaTec: ${link}`)}`;
+      a.href = `sms:${cleanPhone}?body=${encodeURIComponent(`Convite Ama Tec: ${link}`)}`;
       a.target = "_self";
       document.body.appendChild(a);
       a.click();

@@ -122,7 +122,7 @@ export async function convertProformaToFinalInvoice({
   const year = new Date().getFullYear();
   const currentDate = new Date().toISOString().split("T")[0];
   const systemEntryDate = new Date().toISOString().replace("T", " ").split(".")[0];
-  const companyName = companyInfo?.name || "AmaTec";
+  const companyName = companyInfo?.name || "Ama Tec";
   const companyId = companyInfo?.companyId || user?.companyId || "amatec";
   const userName = user?.displayName || user?.name || user?.email || "Administrador";
   const userUid = user?.uid || "";

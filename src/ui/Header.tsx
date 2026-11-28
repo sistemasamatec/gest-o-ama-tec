@@ -106,7 +106,7 @@ export const Header: React.FC<HeaderProps> = ({
                   my_leaves: "Minhas Ausências",
                   internal_documents: "Normas Internas",
                   users: "Utilizadores",
-                  connect: "AmaTec 365",
+                  connect: "Ama Tec 365",
                   portal_management: "Portal do Cliente",
                   schedules: "Agendamentos",
                   bookings: "Pedidos do Site (Bookings)",
@@ -117,7 +117,7 @@ export const Header: React.FC<HeaderProps> = ({
                   internal_inventory: "Inventário & Património",
                   official_documents: "Documentos Oficiais",
                 };
-                return titles[activeTab] || "Sistema AmaTec";
+                return titles[activeTab] || "Sistema Ama Tec";
               })()}
             </h1>
             <p className="text-[10px] font-black text-brand-accent uppercase tracking-wider truncate">

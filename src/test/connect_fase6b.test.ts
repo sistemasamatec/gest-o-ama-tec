@@ -8,7 +8,7 @@ import {
 } from "../types.ts";
 
 console.log("================================================================================");
-console.log("   TESTES DE VALIDAÇÃO — FASE 6b: PRACINHA AMATEC 365 & LINKS DE PARTILHA");
+console.log("   TESTES DE VALIDAÇÃO — FASE 6b: PRACINHA AMA TEC 365 & LINKS DE PARTILHA");
 console.log("================================================================================\n");
 
 // 1. Gera link público único por artigo com prefixo canónico /#/mercado/{listingId}
@@ -91,9 +91,9 @@ console.log("===================================================================
   const catLabel = CONNECT_LISTING_CATEGORIES.find((c) => c.id === listing.category)?.label || listing.category;
   const formattedPrice = Number(listing.price).toLocaleString("pt-AO") + " Kz";
 
-  const channelPost = `🛍️ *NOVIDADE NA PRACINHA AMATEC 365* 🛍️\n\n📌 *${listing.title}*\n💰 *Preço:* ${formattedPrice}\n🏷️ *Categoria:* ${catLabel}\n📍 *Localização:* ${listing.location}\n🏢 *Origem:* Parceiro Credenciado (${listing.partnerName})\n\n👉 *Veja fotos e detalhes completos:* \n${publicUrl}\n\n📲 Para comprar ou obter informações, contacte a nossa equipa comercial!`;
+  const channelPost = `🛍️ *NOVIDADE NA PRACINHA AMA TEC 365* 🛍️\n\n📌 *${listing.title}*\n💰 *Preço:* ${formattedPrice}\n🏷️ *Categoria:* ${catLabel}\n📍 *Localização:* ${listing.location}\n🏢 *Origem:* Parceiro Credenciado (${listing.partnerName})\n\n👉 *Veja fotos e detalhes completos:* \n${publicUrl}\n\n📲 Para comprar ou obter informações, contacte a nossa equipa comercial!`;
 
-  assert.ok(channelPost.includes("PRACINHA AMATEC 365"));
+  assert.ok(channelPost.includes("PRACINHA AMA TEC 365"));
   assert.ok(channelPost.includes("Switch Cisco Gigabit 24 Portas PoE+"));
   assert.ok(channelPost.includes(formattedPrice));
   assert.ok(channelPost.includes("Parceiro Credenciado (Alpha Soluções Tech)"));

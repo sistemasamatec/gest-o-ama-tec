@@ -136,14 +136,14 @@ export function generateListingWhatsAppMessage(
 ): string {
   const isDirect = !listing.partnerId;
   const originText = isDirect
-    ? "AmaTec 365 (Venda Direta)"
+    ? "Ama Tec 365 (Venda Direta)"
     : partner?.planTier === "pro"
-      ? `Parceiro Pro Credenciado (${listing.partnerName || partner?.companyName || "Parceiro AmaTec"})`
-      : `Parceiro Credenciado (${listing.partnerName || partner?.companyName || "Parceiro AmaTec"})`;
+      ? `Parceiro Pro Credenciado (${listing.partnerName || partner?.companyName || "Parceiro Ama Tec"})`
+      : `Parceiro Credenciado (${listing.partnerName || partner?.companyName || "Parceiro Ama Tec"})`;
 
   const shareUrl = getListingShareUrl(listing.id);
 
-  return `Olá! Vi o anúncio na Pracinha AmaTec 365:
+  return `Olá! Vi o anúncio na Pracinha Ama Tec 365:
 📌 *${listing.title}*
 💰 *Preço:* ${formatKzHelper(listing.price)}
 🏷️ *Categoria:* ${categoryLabel || listing.category}
@@ -174,7 +174,7 @@ export function generateCartWhatsAppMessage(
     })
     .join("\n\n");
 
-  return `Olá! Gostaria de finalizar a encomenda dos seguintes artigos da Pracinha AmaTec 365:
+  return `Olá! Gostaria de finalizar a encomenda dos seguintes artigos da Pracinha Ama Tec 365:
 
 🛒 *RESUMO DO PEDIDO NO CARRINHO:*
 ------------------------------------------------
@@ -453,7 +453,7 @@ export function PublicMarketplacePage({
 
   const handleShareWhatsApp = (listing: ConnectListing) => {
     const shareUrl = getListingShareUrl(listing.id);
-    const text = `🛍️ Olha este artigo na Pracinha AmaTec 365:\n📌 *${listing.title}*\n💰 *Preço:* ${formatKzHelper(listing.price)}\n📍 *Local:* ${listing.location || "Luanda"}\n\n👉 *Ver detalhes:* ${shareUrl}`;
+    const text = `🛍️ Olha este artigo na Pracinha Ama Tec 365:\n📌 *${listing.title}*\n💰 *Preço:* ${formatKzHelper(listing.price)}\n📍 *Local:* ${listing.location || "Luanda"}\n\n👉 *Ver detalhes:* ${shareUrl}`;
     const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
     window.open(waUrl, "_blank", "noopener,noreferrer");
   };
@@ -505,7 +505,7 @@ export function PublicMarketplacePage({
 
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-600 text-white shadow-xs">
               <ShoppingBag size={14} />
-              <span>Pracinha AmaTec 365</span>
+              <span>Pracinha Ama Tec 365</span>
             </span>
 
             {/* Cart Header Button */}
@@ -531,14 +531,14 @@ export function PublicMarketplacePage({
           <div className="relative z-10 space-y-3">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold bg-blue-500/20 text-blue-300 border border-blue-400/30">
               <Sparkles size={14} />
-              <span>Pracinha AmaTec 365 — Catálogo Oficial</span>
+              <span>Pracinha Ama Tec 365 — Catálogo Oficial</span>
             </div>
             <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white">
               Equipamentos, Tecnologia & Oportunidades
             </h1>
             <p className="text-sm sm:text-base text-slate-300 max-w-2xl leading-relaxed">
               Encontre computadores, servidores, componentes, eletrodomésticos, ferramentas e utilidades com garantia de qualidade{" "}
-              <strong className="text-white">AmaTec Direto</strong> ou da nossa rede de parceiros credenciados.
+              <strong className="text-white">Ama Tec Direto</strong> ou da nossa rede de parceiros credenciados.
             </p>
             <div className="flex flex-wrap items-center gap-3 pt-1 text-xs">
               <span className="text-blue-300 font-medium">Uma necessidade. Uma solução.</span>
@@ -715,7 +715,7 @@ export function PublicMarketplacePage({
                         {isDirect ? (
                           <span className="px-2 py-0.5 rounded-lg text-[10px] font-extrabold bg-blue-600 text-white shadow-xs flex items-center gap-1">
                             <ShieldCheck size={11} />
-                            <span>AmaTec Direto</span>
+                            <span>Ama Tec Direto</span>
                           </span>
                         ) : isProPartner ? (
                           <span className="px-2 py-0.5 rounded-lg text-[10px] font-extrabold bg-amber-500 text-slate-950 shadow-xs flex items-center gap-1">
@@ -743,7 +743,7 @@ export function PublicMarketplacePage({
                       <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 font-medium">
                         <span className="truncate max-w-[140px]">
                           {isDirect
-                            ? "Venda Direta AmaTec"
+                            ? "Venda Direta Ama Tec"
                             : item.partnerName || partner?.companyName || "Parceiro Credenciado"}
                         </span>
                         {item.location && (
@@ -838,7 +838,7 @@ export function PublicMarketplacePage({
                     {!selectedListing.partnerId ? (
                       <span className="px-2.5 py-1 rounded-lg text-xs font-extrabold bg-blue-100 text-blue-800 dark:bg-blue-900/50 dark:text-blue-300 border border-blue-200 dark:border-blue-800 flex items-center gap-1">
                         <ShieldCheck size={13} />
-                        <span>AmaTec Direto</span>
+                        <span>Ama Tec Direto</span>
                       </span>
                     ) : partnersMap[selectedListing.partnerId]?.planTier === "pro" ? (
                       <span className="px-2.5 py-1 rounded-lg text-xs font-extrabold bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-300 border border-amber-300 dark:border-amber-700 flex items-center gap-1">
@@ -1005,10 +1005,10 @@ export function PublicMarketplacePage({
                     <ShieldCheck size={20} className="text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
                     <div className="text-xs text-slate-600 dark:text-slate-300 space-y-0.5">
                       <p className="font-bold text-slate-900 dark:text-white">
-                        Garantia e Suporte AmaTec 365
+                        Garantia e Suporte Ama Tec 365
                       </p>
                       <p>
-                        Todos os artigos da Pracinha AmaTec 365 passam por validação técnica para garantir a conformidade dos equipamentos e suporte na faturação.
+                        Todos os artigos da Pracinha Ama Tec 365 passam por validação técnica para garantir a conformidade dos equipamentos e suporte na faturação.
                       </p>
                     </div>
                   </div>
@@ -1141,7 +1141,7 @@ export function PublicMarketplacePage({
                           O seu carrinho está vazio
                         </p>
                         <p className="text-xs text-slate-500 max-w-xs mx-auto">
-                          Explore os artigos da Pracinha AmaTec 365 e adicione produtos para encomendar.
+                          Explore os artigos da Pracinha Ama Tec 365 e adicione produtos para encomendar.
                         </p>
                       </div>
                       <button

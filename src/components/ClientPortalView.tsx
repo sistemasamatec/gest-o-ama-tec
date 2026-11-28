@@ -1764,13 +1764,13 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
                         </div>
                     </div>
 
-                    {/* Partner Forwarding Info — AmaTec 365 (Client View) */}
+                    {/* Partner Forwarding Info — Ama Tec 365 (Client View) */}
                     {((orderData && ((orderData as any).assignedPartnerId || (orderData as any).assignedPartnerName)) || (scheduleData && ((scheduleData as any).assignedPartnerId || (scheduleData as any).assignedPartnerName))) && (
                         <div className="bg-gradient-to-r from-indigo-50 to-blue-50 dark:from-indigo-950/40 dark:to-blue-950/40 p-6 rounded-[24px] shadow-sm border border-indigo-200 dark:border-indigo-800/60 space-y-4">
                             <div className="flex items-center justify-between">
                                 <span className="text-xs font-black uppercase tracking-wider text-indigo-800 dark:text-indigo-300 flex items-center gap-2">
                                     <Sparkles size={16} className="text-indigo-500" />
-                                    AmaTec 365 — Encaminhamento a Parceiro Credenciado
+                                    Ama Tec 365 — Encaminhamento a Parceiro Credenciado
                                 </span>
                                 <span className="px-3 py-1 rounded-full text-[10px] font-extrabold uppercase bg-indigo-100 dark:bg-indigo-900/60 text-indigo-800 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-800">
                                     {((orderData || scheduleData)?.status === 'concluido' || (orderData || scheduleData)?.status === 'entrega')
@@ -1788,13 +1788,13 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
                                         Empresa Parceira Responsável
                                     </p>
                                     <p className="text-base font-black text-slate-900 dark:text-white">
-                                        {((orderData as any)?.assignedPartnerName || (scheduleData as any)?.assignedPartnerName || "Parceiro Credenciado Certificado AmaTec")}
+                                        {((orderData as any)?.assignedPartnerName || (scheduleData as any)?.assignedPartnerName || "Parceiro Credenciado Certificado Ama Tec")}
                                     </p>
                                 </div>
                             </div>
 
                             <p className="text-xs text-indigo-700 dark:text-indigo-300 leading-relaxed font-medium">
-                                ℹ Este processo foi atribuído a um parceiro certificado da rede <strong>AmaTec 365</strong>. O parceiro é responsável pela execução direta do serviço sob os padrões de qualidade e supervisão técnica da AmaTec.
+                                ℹ Este processo foi atribuído a um parceiro certificado da rede <strong>Ama Tec 365</strong>. O parceiro é responsável pela execução direta do serviço sob os padrões de qualidade e supervisão técnica da Ama Tec.
                             </p>
                         </div>
                     )}

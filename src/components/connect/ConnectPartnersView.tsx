@@ -466,9 +466,9 @@ export function ConnectPartnersView({ currentUserData }: ConnectPartnersViewProp
         <div className="w-16 h-16 bg-amber-500/10 text-amber-500 rounded-2xl flex items-center justify-center mx-auto mb-4 border border-amber-500/20">
           <ShieldAlert className="w-8 h-8" />
         </div>
-        <h2 className="text-xl font-bold text-slate-900 dark:text-white mb-2">Acesso Restrito — AmaTec 365</h2>
+        <h2 className="text-xl font-bold text-slate-900 dark:text-white mb-2">Acesso Restrito — Ama Tec 365</h2>
         <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-          A gestão de Parceiros do AmaTec 365 está restrita a utilizadores com perfil de <strong>Admin</strong>, <strong>Gerente</strong> ou <strong>Vendedor</strong>.
+          A gestão de Parceiros do Ama Tec 365 está restrita a utilizadores com perfil de <strong>Admin</strong>, <strong>Gerente</strong> ou <strong>Vendedor</strong>.
         </p>
       </div>
     );
@@ -502,7 +502,7 @@ export function ConnectPartnersView({ currentUserData }: ConnectPartnersViewProp
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-400/30 text-xs font-bold uppercase tracking-wider">
               <Handshake className="w-3.5 h-3.5" />
-              <span>AmaTec 365 — Ecossistema de Parceiros & Planos</span>
+              <span>Ama Tec 365 — Ecossistema de Parceiros & Planos</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">Rede de Parceiros Credenciados</h1>
             <p className="text-sm text-cyan-100/80 max-w-2xl leading-relaxed">
@@ -756,7 +756,7 @@ export function ConnectPartnersView({ currentUserData }: ConnectPartnersViewProp
             <p className="text-xs max-w-sm mx-auto">
               {searchQuery || statusFilter !== "todos" || categoryFilter !== "todas" || planFilter !== "todos"
                 ? "Tente ajustar os termos de pesquisa ou limpar os filtros aplicados."
-                : "Registe o primeiro parceiro externo para iniciar a rede AmaTec 365."}
+                : "Registe o primeiro parceiro externo para iniciar a rede Ama Tec 365."}
             </p>
             {!searchQuery && statusFilter === "todos" && categoryFilter === "todas" && (
               <button
@@ -1163,7 +1163,7 @@ export function ConnectPartnersView({ currentUserData }: ConnectPartnersViewProp
                   </div>
                   <div>
                     <h3 className="font-bold text-base">
-                      {editingPartner ? "Editar Parceiro & Plano AmaTec 365" : "Registar Novo Parceiro AmaTec 365"}
+                      {editingPartner ? "Editar Parceiro & Plano Ama Tec 365" : "Registar Novo Parceiro Ama Tec 365"}
                     </h3>
                     <p className="text-xs text-slate-400 mt-0.5">
                       {editingPartner
@@ -1186,7 +1186,7 @@ export function ConnectPartnersView({ currentUserData }: ConnectPartnersViewProp
                 {/* 1. SELEÇÃO DO PLANO DE ADESÃO (BÁSICO VS PRO) */}
                 <div>
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">
-                    Nível do Plano de Adesão (AmaTec 365) <span className="text-red-500">*</span>
+                    Nível do Plano de Adesão (Ama Tec 365) <span className="text-red-500">*</span>
                   </label>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {/* Cartão Plano Básico */}

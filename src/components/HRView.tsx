@@ -474,7 +474,7 @@ export function HRView({
 
     if (type === "onboarding") {
       channel = "Email";
-      message = "Seja bem-vindo à AmaTec! As suas credenciais e link de onboarding de funcionário foram gerados e enviados.";
+      message = "Seja bem-vindo à Ama Tec! As suas credenciais e link de onboarding de funcionário foram gerados e enviados.";
       target = "Admissão Recente (Manuel)";
     } else if (type === "payroll") {
       channel = "Push";
@@ -482,7 +482,7 @@ export function HRView({
       target = "Todos os Colaboradores";
     } else if (type === "birthday") {
       channel = "SMS";
-      message = "A família AmaTec deseja-lhe um feliz aniversário e um ano repleto de sucessos pessoais e profissionais!";
+      message = "A família Ama Tec deseja-lhe um feliz aniversário e um ano repleto de sucessos pessoais e profissionais!";
       target = "Aniversariante do Dia";
     } else if (type === "expiration") {
       channel = "Email";
@@ -787,7 +787,7 @@ export function HRView({
         const t6 = performance.now();
         let pdfPagesMock = "";
         for (let i = 0; i < 100; i++) {
-          pdfPagesMock += `Página ${i}: Relatório de Recursos Humanos AmaTec 2026. Auditoria Laboral e de Conformidade.\n`;
+          pdfPagesMock += `Página ${i}: Relatório de Recursos Humanos Ama Tec 2026. Auditoria Laboral e de Conformidade.\n`;
         }
         const t7 = performance.now();
         const pdfExportTimeMs = t7 - t6;
@@ -1307,7 +1307,7 @@ export function HRView({
     printWindow.document.write(`
       <html>
         <head>
-          <title>Folha de Salário Consolidada - AmaTec</title>
+          <title>Folha de Salário Consolidada - Ama Tec</title>
           <style>
             body { font-family: 'Inter', sans-serif; padding: 40px; color: #1e293b; line-height: 1.5; }
             .header { text-align: center; border-bottom: 2px solid #e2e8f0; padding-bottom: 20px; margin-bottom: 30px; }
@@ -1322,7 +1322,7 @@ export function HRView({
         </head>
         <body>
           <div class="header">
-            <div class="company">AMATEC, LDA</div>
+            <div class="company">AMA TEC, LDA</div>
             <div class="title">Folha de Salário Geral Consolidada</div>
             <div style="font-size: 12px; color: #94a3b8; margin-top: 5px;">Data de Geração: ${new Date().toLocaleDateString()}</div>
           </div>
@@ -1359,7 +1359,7 @@ export function HRView({
             </tbody>
           </table>
           <div class="footer">
-            AmaTec ERP - Relatório de Geração de Vencimentos em conformidade com o MAPTSS de Angola.
+            Ama Tec ERP - Relatório de Geração de Vencimentos em conformidade com o MAPTSS de Angola.
           </div>
           <script>
             window.onload = function() { window.print(); }
@@ -1813,7 +1813,7 @@ export function HRView({
                           printWindow.document.write(`
                             <html>
                               <head>
-                                <title>Recibo de Salário Simulado - AmaTec</title>
+                                <title>Recibo de Salário Simulado - Ama Tec</title>
                                 <style>
                                   body { font-family: 'Inter', sans-serif; padding: 40px; color: #1e293b; line-height: 1.5; }
                                   .header { text-align: center; border-bottom: 2px solid #e2e8f0; padding-bottom: 20px; margin-bottom: 30px; }
@@ -1834,14 +1834,14 @@ export function HRView({
                               </head>
                               <body>
                                 <div class="header">
-                                  <div class="company">AMATEC, LDA</div>
+                                  <div class="company">AMA TEC, LDA</div>
                                   <div class="title">Recibo de Vencimento Simulado (AGT 2026)</div>
                                   <div style="font-size: 12px; color: #94a3b8; margin-top: 5px;">Data de Emissão: \${new Date().toLocaleDateString()}</div>
                                 </div>
                                 <div class="grid">
                                   <div class="box">
                                     <div class="box-title">Entidade Emitente</div>
-                                    <div class="value">AmaTec, Lda</div>
+                                    <div class="value">Ama Tec, Lda</div>
                                     <div style="font-size: 12px; color: #64748b;">Luanda, Angola</div>
                                   </div>
                                   <div class="box">
@@ -1904,7 +1904,7 @@ export function HRView({
                                   <strong>Nota Fiscal / Tributária:</strong> Esta simulação foi calculada nos termos do Código do IRT de Angola (AGT 2026). O Subsídio de Alimentação e o Subsídio de Transporte gozam de isenção de tributação até ao teto legal de Kz 30,000 cada, sendo o excedente sujeito a tributação integrada com o salário base.
                                 </div>
                                 <div class="footer">
-                                  AmaTec ERP - Gestão Integrada e Conformidade Fiscal AGT Angola. Documento gerado para fins informativos.
+                                  Ama Tec ERP - Gestão Integrada e Conformidade Fiscal AGT Angola. Documento gerado para fins informativos.
                                 </div>
                                 <script>
                                   window.onload = function() { window.print(); }

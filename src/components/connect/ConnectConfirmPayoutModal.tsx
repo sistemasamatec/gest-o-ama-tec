@@ -108,7 +108,7 @@ export function ConnectConfirmPayoutModal({
         currentUserData?.name ||
         currentUserData?.email ||
         currentUserData?.uid ||
-        "Staff AmaTec";
+        "Staff Ama Tec";
 
       // Atualiza o documento de payout
       const payoutRef = doc(db, "connect_payouts", payout.id);

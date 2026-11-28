@@ -63,12 +63,12 @@ export function InviteModal({ onClose, showToast }: InviteModalProps) {
         const countryCode = cleanPhone.startsWith("244") ? "" : "244";
         const formattedPhone = `${countryCode}${cleanPhone}`;
 
-        const message = `Olá! Foste convidado para entrar no sistema de gestão AmaTec. Clica no link para aceitar e criar a tua senha: ${link}`;
+        const message = `Olá! Foste convidado para entrar no sistema de gestão Ama Tec. Clica no link para aceitar e criar a tua senha: ${link}`;
         const whatsappUrl = `https://wa.me/${formattedPhone}?text=${encodeURIComponent(message)}`;
         safeOpen(whatsappUrl, "_blank");
       } else if (email) {
-        const message = `Olá!\n\nFoste convidado para entrar no sistema de gestão AmaTec.\nClica no link abaixo para aceitar o convite e criar a tua conta:\n\n${link}`;
-        const mailtoUrl = `mailto:${email}?subject=${encodeURIComponent("Convite para Sistema ERP AmaTec")}&body=${encodeURIComponent(message)}`;
+        const message = `Olá!\n\nFoste convidado para entrar no sistema de gestão Ama Tec.\nClica no link abaixo para aceitar o convite e criar a tua conta:\n\n${link}`;
+        const mailtoUrl = `mailto:${email}?subject=${encodeURIComponent("Convite para Sistema ERP Ama Tec")}&body=${encodeURIComponent(message)}`;
         safeOpen(mailtoUrl, "_blank");
       }
     } catch (err) {
@@ -225,7 +225,7 @@ export function InviteModal({ onClose, showToast }: InviteModalProps) {
                         ? ""
                         : "244";
                       const formattedPhone = `${countryCode}${cleanPhone}`;
-                      const message = `Olá! Foste convidado para entrar no sistema de gestão AmaTec. Clica no link para aceitar e criar a tua senha: ${generatedLink}`;
+                      const message = `Olá! Foste convidado para entrar no sistema de gestão Ama Tec. Clica no link para aceitar e criar a tua senha: ${generatedLink}`;
                       safeOpen(
                         `https://wa.me/${formattedPhone}?text=${encodeURIComponent(message)}`,
                         "_blank",
@@ -240,7 +240,7 @@ export function InviteModal({ onClose, showToast }: InviteModalProps) {
                       const cleanPhone = phone.replace(/\D/g, "");
                       // SMS links are tricky with body on some devices, but standard format is sms:{phone}?body={encodedString}
                       // Some iOS devices need sms:{phone}&body={encodedString} but modern ones resolve it.
-                      const message = `Convite AmaTec: ${generatedLink}`;
+                      const message = `Convite Ama Tec: ${generatedLink}`;
                       safeOpen(
                         `sms:${cleanPhone}?body=${encodeURIComponent(message)}`,
                         "_self",

@@ -291,7 +291,7 @@ export function LoginView({ onBackToClientHub }: LoginViewProps) {
         <div className="flex flex-col items-center mb-6">
           <Logo size="large" className="shadow-xl shadow-cyan-500/20" />
           <h1 className="mt-3 text-2xl font-black uppercase tracking-tight text-center text-slate-900 dark:text-white">
-            AmaTec 365
+            Ama Tec 365
           </h1>
           <div className="flex items-center gap-1.5 mt-1 px-3 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[11px] font-bold">
             <Lock size={12} className="text-blue-600 dark:text-blue-400" />
@@ -392,7 +392,7 @@ export function LoginView({ onBackToClientHub }: LoginViewProps) {
             </button>
 
             <p className="text-[11px] text-slate-400 dark:text-slate-500 text-center leading-relaxed">
-              Utilize a sua conta Google corporativa autorizada pela AmaTec.
+              Utilize a sua conta Google corporativa autorizada pela Ama Tec.
             </p>
           </div>
         )}

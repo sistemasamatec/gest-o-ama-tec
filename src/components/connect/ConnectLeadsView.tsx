@@ -320,7 +320,7 @@ export function ConnectLeadsView({ currentUserData }: ConnectLeadsViewProps) {
         </div>
         <h2 className="text-xl font-bold text-slate-900 dark:text-white mb-2">Acesso Restrito — Encaminhamento de Leads</h2>
         <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-          O módulo de Leads do AmaTec 365 está disponível apenas para Admin, Gerente e Vendedor.
+          O módulo de Leads do Ama Tec 365 está disponível apenas para Admin, Gerente e Vendedor.
         </p>
       </div>
     );
@@ -353,11 +353,11 @@ export function ConnectLeadsView({ currentUserData }: ConnectLeadsViewProps) {
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-400/30 text-xs font-bold uppercase tracking-wider">
               <Target className="w-3.5 h-3.5" />
-              <span>AmaTec 365 — Encaminhamento de Oportunidades</span>
+              <span>Ama Tec 365 — Encaminhamento de Oportunidades</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">Oportunidades & Leads para Parceiros</h1>
             <p className="text-sm text-cyan-100/80 max-w-2xl leading-relaxed">
-              Registe e atribua pedidos do site público e portal do cliente aos parceiros credenciados. O encaminhamento gera automaticamente a comissão devida à AmaTec.
+              Registe e atribua pedidos do site público e portal do cliente aos parceiros credenciados. O encaminhamento gera automaticamente a comissão devida à Ama Tec.
             </p>
           </div>
 
@@ -422,7 +422,7 @@ export function ConnectLeadsView({ currentUserData }: ConnectLeadsViewProps) {
         {loading ? (
           <div className="p-12 text-center text-slate-400">
             <RefreshCw className="w-8 h-8 animate-spin mx-auto mb-3 text-cyan-500" />
-            <p className="text-xs font-semibold">A carregar leads do AmaTec 365...</p>
+            <p className="text-xs font-semibold">A carregar leads do Ama Tec 365...</p>
           </div>
         ) : filteredLeads.length === 0 ? (
           <div className="p-12 text-center text-slate-400 space-y-3">
@@ -774,7 +774,7 @@ export function ConnectLeadsView({ currentUserData }: ConnectLeadsViewProps) {
                       return (
                         <>
                           <div className="flex items-center justify-between font-bold text-indigo-700 dark:text-indigo-300 text-xs">
-                            <span>Comissão Estimada Devida à AmaTec ({rate}%):</span>
+                            <span>Comissão Estimada Devida à Ama Tec ({rate}%):</span>
                             <span className="text-sm font-black">{comm.toLocaleString("pt-AO")} Kz</span>
                           </div>
                           <p className="text-[10px] text-slate-500 dark:text-slate-400">

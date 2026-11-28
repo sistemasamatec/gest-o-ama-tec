@@ -511,7 +511,7 @@ export function DocumentPreviewModal({
 
                 {/* Footer Certification */}
                 <div className="border-t border-dashed pt-6 text-center text-[10px] text-slate-400">
-                  <p className="font-black uppercase tracking-widest text-slate-500 mb-1">AmaTec Assistência Técnica</p>
+                  <p className="font-black uppercase tracking-widest text-slate-500 mb-1">Ama Tec Assistência Técnica</p>
                   <p>Documento de registo interno e de cliente. Obrigado!</p>
                 </div>
               </div>

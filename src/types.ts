@@ -1799,7 +1799,7 @@ export const CONNECT_LISTING_CATEGORIES: {
 export interface ConnectListing {
   id: string;
   companyId: string;
-  partnerId?: string | null; // opcional, null se for AmaTec direto
+  partnerId?: string | null; // opcional, null se for Ama Tec direto
   partnerName?: string;
   partnerPaymentStatus?: ConnectPartnerPaymentStatusType; // 'em_dia' | 'atrasado' | 'suspenso' (desnormalizado para performance de regras)
   title: string;

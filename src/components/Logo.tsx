@@ -10,7 +10,7 @@ export interface LogoProps {
 export function Logo({
   size = "small",
   className = "",
-  alt = "AmaTec Logo",
+  alt = "Ama Tec Logo",
   showLink = false,
 }: LogoProps) {
   const [imageFailed, setImageFailed] = useState(false);
@@ -91,7 +91,7 @@ export function Logo({
 
   if (showLink) {
     return (
-      <a href="/" className="inline-flex items-center justify-center shrink-0" title="AmaTec">
+      <a href="/" className="inline-flex items-center justify-center shrink-0" title="Ama Tec">
         {imageElement}
       </a>
     );
