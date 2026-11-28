@@ -189,9 +189,9 @@ export function ClientWelcomeHub({
         {/* Hero Section */}
         <section className="text-center max-w-3xl mx-auto mb-10 sm:mb-14 flex flex-col items-center">
           <motion.div
-            initial={{ opacity: 0, y: 14 }}
+            initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.05 }}
+            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
             className="inline-flex items-center gap-2 text-[11px] font-mono tracking-[0.14em] uppercase text-[#1FB8CC] mb-4"
           >
             <span className="w-1.5 h-1.5 rounded-full bg-[#39E7FF] animate-amatec-pulse-dot" />
@@ -199,10 +199,10 @@ export function ClientWelcomeHub({
           </motion.div>
 
           <motion.h1
-            initial={{ opacity: 0, y: 14 }}
+            initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.12 }}
-            className="text-3xl sm:text-4xl md:text-5xl lg:text-[46px] font-bold tracking-tight text-[#EEF3FB] leading-[1.12] mb-4 font-['Space_Grotesk'] max-w-[18ch]"
+            transition={{ duration: 0.26, delay: 0.04, ease: [0.16, 1, 0.3, 1] }}
+            className="text-3xl sm:text-4xl md:text-5xl lg:text-[46px] font-bold tracking-tight text-[#EEF3FB] leading-[1.12] mb-4 font-['Space_Grotesk'] max-w-[18ch] [text-wrap:balance]"
           >
             Como podemos{" "}
             <span className="bg-gradient-to-r from-[#39E7FF] via-[#7CF2FF] to-[#4C7CFF] bg-clip-text text-transparent">
@@ -212,9 +212,9 @@ export function ClientWelcomeHub({
           </motion.h1>
 
           <motion.p
-            initial={{ opacity: 0, y: 14 }}
+            initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.2 }}
+            transition={{ duration: 0.26, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
             className="text-sm sm:text-base text-[#AAB6CC] leading-relaxed max-w-2xl mb-8"
           >
             Consulte o estado da sua Ordem de Serviço, explore a nossa pracinha de
@@ -224,9 +224,9 @@ export function ClientWelcomeHub({
 
           {/* Signature Radar Button CTA */}
           <motion.div
-            initial={{ opacity: 0, y: 14 }}
+            initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.3 }}
+            transition={{ duration: 0.26, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
             className="relative inline-flex mb-3 group"
           >
             {/* Animated Radar Pulse Rings */}
@@ -239,7 +239,7 @@ export function ClientWelcomeHub({
               id="hero-portal-primary-btn"
               type="button"
               onClick={() => navigateTo("#/portal")}
-              className="relative z-10 inline-flex items-center gap-2.5 px-8 py-4 rounded-full font-semibold text-base text-[#04121a] bg-gradient-to-r from-[#39E7FF] via-[#7CF2FF] to-[#4C7CFF] bg-[length:200%_100%] shadow-[0_14px_34px_-12px_rgba(57,231,255,0.65),inset_0_2px_0_rgba(255,255,255,0.35)] hover:shadow-[0_20px_42px_-12px_rgba(57,231,255,0.8),inset_0_2px_0_rgba(255,255,255,0.4)] hover:-translate-y-1 hover:scale-[1.015] active:translate-y-0 active:scale-[0.99] transition-all duration-300 font-['Space_Grotesk'] cursor-pointer"
+              className="relative z-10 inline-flex items-center gap-2.5 px-8 py-4 rounded-full font-semibold text-base text-[#04121a] bg-gradient-to-r from-[#39E7FF] via-[#7CF2FF] to-[#4C7CFF] bg-[length:200%_100%] shadow-[0_14px_34px_-12px_rgba(57,231,255,0.65),inset_0_2px_0_rgba(255,255,255,0.35)] hover:shadow-[0_20px_42px_-12px_rgba(57,231,255,0.85),inset_0_2px_0_rgba(255,255,255,0.45)] hover:-translate-y-1 hover:scale-[1.02] active:translate-y-0 active:scale-[0.98] transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] font-['Space_Grotesk'] cursor-pointer"
             >
               <span>Aceder ao Portal</span>
               <ArrowRight
@@ -250,9 +250,9 @@ export function ClientWelcomeHub({
           </motion.div>
 
           <motion.div
-            initial={{ opacity: 0, y: 14 }}
+            initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.38 }}
+            transition={{ duration: 0.24, delay: 0.16, ease: [0.16, 1, 0.3, 1] }}
             className="text-xs text-[#6B788F] font-normal"
           >
             Acesso rápido com os 4 últimos dígitos do seu contacto — sem senha
@@ -267,12 +267,12 @@ export function ClientWelcomeHub({
         >
           {/* Card 1: Portal do Cliente */}
           <motion.div
-            initial={{ opacity: 0, y: 18 }}
+            initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.42 }}
+            transition={{ duration: 0.25, delay: 0.14, ease: [0.16, 1, 0.3, 1] }}
             onMouseMove={handleCardMouseMove}
             onClick={() => navigateTo("#/portal")}
-            className="group cursor-pointer relative overflow-hidden rounded-2xl p-6 sm:p-7 border border-[rgba(148,168,204,0.14)] bg-gradient-to-b from-[#121D33] to-[#0E1729] hover:border-[rgba(148,168,204,0.35)] hover:-translate-y-1.5 hover:shadow-[0_22px_44px_-22px_rgba(0,0,0,0.7)] transition-all duration-300 flex flex-col justify-between"
+            className="group cursor-pointer relative overflow-hidden rounded-2xl p-6 sm:p-7 border border-[rgba(148,168,204,0.14)] bg-gradient-to-b from-[#121D33] to-[#0E1729] hover:border-[#39E7FF]/45 hover:-translate-y-1.5 hover:shadow-[0_22px_44px_-22px_rgba(57,231,255,0.28)] transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] flex flex-col justify-between"
           >
             {/* Cursor spotlight layer */}
             <div
@@ -314,12 +314,12 @@ export function ClientWelcomeHub({
 
           {/* Card 2: Pracinha Ama Tec 365 */}
           <motion.div
-            initial={{ opacity: 0, y: 18 }}
+            initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.5 }}
+            transition={{ duration: 0.25, delay: 0.18, ease: [0.16, 1, 0.3, 1] }}
             onMouseMove={handleCardMouseMove}
             onClick={() => navigateTo("#/mercado")}
-            className="group cursor-pointer relative overflow-hidden rounded-2xl p-6 sm:p-7 border border-[rgba(57,231,255,0.25)] bg-gradient-to-b from-[#121D33] to-[#0E1729] hover:border-[#39E7FF]/50 hover:-translate-y-1.5 hover:shadow-[0_22px_44px_-22px_rgba(0,0,0,0.7)] transition-all duration-300 flex flex-col justify-between"
+            className="group cursor-pointer relative overflow-hidden rounded-2xl p-6 sm:p-7 border border-[rgba(57,231,255,0.25)] bg-gradient-to-b from-[#121D33] to-[#0E1729] hover:border-[#39E7FF]/60 hover:-translate-y-1.5 hover:shadow-[0_22px_44px_-22px_rgba(57,231,255,0.35)] transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] flex flex-col justify-between"
           >
             {/* Cursor spotlight layer */}
             <div
@@ -361,12 +361,12 @@ export function ClientWelcomeHub({
 
           {/* Card 3: Solicitar Serviços Técnicos */}
           <motion.div
-            initial={{ opacity: 0, y: 18 }}
+            initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.58 }}
+            transition={{ duration: 0.25, delay: 0.22, ease: [0.16, 1, 0.3, 1] }}
             onMouseMove={handleCardMouseMove}
             onClick={() => navigateTo("#/connect-public")}
-            className="group cursor-pointer relative overflow-hidden rounded-2xl p-6 sm:p-7 border border-[rgba(148,168,204,0.14)] bg-gradient-to-b from-[#121D33] to-[#0E1729] hover:border-[rgba(148,168,204,0.35)] hover:-translate-y-1.5 hover:shadow-[0_22px_44px_-22px_rgba(0,0,0,0.7)] transition-all duration-300 flex flex-col justify-between"
+            className="group cursor-pointer relative overflow-hidden rounded-2xl p-6 sm:p-7 border border-[rgba(148,168,204,0.14)] bg-gradient-to-b from-[#121D33] to-[#0E1729] hover:border-[#9C8CFF]/50 hover:-translate-y-1.5 hover:shadow-[0_22px_44px_-22px_rgba(140,120,255,0.28)] transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] flex flex-col justify-between"
           >
             {/* Cursor spotlight layer */}
             <div
@@ -437,7 +437,7 @@ export function ClientWelcomeHub({
               <div
                 key={i}
                 onClick={() => navigateTo("#/portal")}
-                className="p-3 rounded-xl bg-[#121D33]/70 border border-[rgba(148,168,204,0.1)] hover:border-[#39E7FF]/40 cursor-pointer transition-all flex items-center gap-2.5 group"
+                className="p-3 rounded-xl bg-[#121D33]/70 border border-[rgba(148,168,204,0.1)] hover:border-[#39E7FF]/45 hover:-translate-y-0.5 hover:bg-[#16233d] cursor-pointer transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] flex items-center gap-2.5 group"
               >
                 <span className="text-xl p-2 rounded-lg bg-[#0E1729] shrink-0 group-hover:scale-110 transition-transform">
                   {eq.icon}

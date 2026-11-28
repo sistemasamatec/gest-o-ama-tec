@@ -29,16 +29,16 @@ interface CRMViewProps {
 
 export function CRMSkeleton() {
   return (
-    <div className="flex flex-col h-full bg-transparent animate-pulse space-y-6">
+    <div className="flex flex-col h-full bg-transparent space-y-6">
       {/* Header Skeleton */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-2">
         <div className="space-y-2">
-          <div className="h-7 w-48 bg-slate-200 dark:bg-slate-700 rounded-xl" />
-          <div className="h-4 w-64 bg-slate-100 dark:bg-slate-700/60 rounded" />
+          <div className="h-7 w-48 bg-slate-200 dark:bg-slate-700 rounded-xl skeleton-shimmer" />
+          <div className="h-4 w-64 bg-slate-100 dark:bg-slate-700/60 rounded skeleton-shimmer" />
         </div>
         <div className="flex w-full sm:w-auto items-center gap-3">
-          <div className="h-10 w-full sm:w-64 bg-white dark:bg-slate-800 rounded-lg border border-slate-200/60 dark:border-slate-700/60" />
-          <div className="h-10 w-32 bg-slate-200 dark:bg-slate-700 rounded-lg shrink-0" />
+          <div className="h-10 w-full sm:w-64 bg-white dark:bg-slate-800 rounded-lg border border-slate-200/60 dark:border-slate-700/60 skeleton-shimmer" />
+          <div className="h-10 w-32 bg-slate-200 dark:bg-slate-700 rounded-lg shrink-0 skeleton-shimmer" />
         </div>
       </div>
 
@@ -49,10 +49,10 @@ export function CRMSkeleton() {
             key={i}
             className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex items-center gap-4"
           >
-            <div className="w-12 h-12 rounded-xl bg-slate-200 dark:bg-slate-700 shrink-0" />
+            <div className="w-12 h-12 rounded-xl bg-slate-200 dark:bg-slate-700 shrink-0 skeleton-shimmer" />
             <div className="space-y-2 flex-1">
-              <div className="h-3 w-24 bg-slate-100 dark:bg-slate-700/60 rounded" />
-              <div className="h-6 w-36 bg-slate-200 dark:bg-slate-700 rounded-lg" />
+              <div className="h-3 w-24 bg-slate-100 dark:bg-slate-700/60 rounded skeleton-shimmer" />
+              <div className="h-6 w-36 bg-slate-200 dark:bg-slate-700 rounded-lg skeleton-shimmer" />
             </div>
           </div>
         ))}
@@ -66,40 +66,26 @@ export function CRMSkeleton() {
               key={col}
               className="w-[320px] flex flex-col bg-slate-100/50 dark:bg-slate-800/30 rounded-2xl border border-slate-200 dark:border-slate-700/50 overflow-hidden"
             >
-              {/* Column Header */}
               <div className="p-4 border-b border-slate-200 dark:border-slate-700/50 bg-white/50 dark:bg-slate-800/50 backdrop-blur-sm space-y-2">
                 <div className="flex justify-between items-center">
-                  <div className="h-4 w-28 bg-slate-200 dark:bg-slate-700 rounded" />
-                  <div className="h-5 w-6 bg-slate-200 dark:bg-slate-700 rounded-lg" />
+                  <div className="h-4 w-28 bg-slate-200 dark:bg-slate-700 rounded skeleton-shimmer" />
+                  <div className="h-5 w-6 bg-slate-200 dark:bg-slate-700 rounded-lg skeleton-shimmer" />
                 </div>
-                <div className="h-3 w-20 bg-slate-100 dark:bg-slate-700/60 rounded" />
+                <div className="h-3 w-20 bg-slate-100 dark:bg-slate-700/60 rounded skeleton-shimmer" />
               </div>
 
-              {/* Column Cards (dummy cards) */}
               <div className="p-3 space-y-3">
                 {col <= 4 && (
                   <div className="bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm space-y-3">
-                    <div className="flex justify-between items-start">
-                      <div className="space-y-1.5 flex-1">
-                        <div className="h-4 w-32 bg-slate-200 dark:bg-slate-700 rounded" />
-                        <div className="h-3 w-24 bg-slate-100 dark:bg-slate-700/60 rounded" />
-                      </div>
-                      <div className="w-6 h-6 rounded bg-slate-100 dark:bg-slate-700/60" />
+                    <div className="space-y-1.5 flex-1">
+                      <div className="h-4 w-32 bg-slate-200 dark:bg-slate-700 rounded skeleton-shimmer" />
+                      <div className="h-3 w-24 bg-slate-100 dark:bg-slate-700/60 rounded skeleton-shimmer" />
                     </div>
-                    <div className="h-5 w-24 bg-slate-100 dark:bg-slate-700/60 rounded-md" />
+                    <div className="h-5 w-24 bg-slate-100 dark:bg-slate-700/60 rounded-md skeleton-shimmer" />
                     <div className="pt-2 border-t border-slate-100 dark:border-slate-700/60 flex justify-between items-center">
-                      <div className="h-3 w-16 bg-slate-100 dark:bg-slate-700/50 rounded" />
-                      <div className="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-700" />
+                      <div className="h-3 w-16 bg-slate-100 dark:bg-slate-700/50 rounded skeleton-shimmer" />
+                      <div className="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-700 skeleton-shimmer" />
                     </div>
-                  </div>
-                )}
-                {col <= 2 && (
-                  <div className="bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm space-y-3">
-                    <div className="space-y-1.5">
-                      <div className="h-4 w-28 bg-slate-200 dark:bg-slate-700 rounded" />
-                      <div className="h-3 w-20 bg-slate-100 dark:bg-slate-700/60 rounded" />
-                    </div>
-                    <div className="h-5 w-20 bg-slate-100 dark:bg-slate-700/60 rounded-md" />
                   </div>
                 )}
               </div>
@@ -164,10 +150,10 @@ export function CRMView({
       return;
     }
 
-    // Fallback: dismiss skeleton after 1000ms if leads collection is legitimately empty
+    // Fast fallback: dismiss skeleton after 250ms if leads collection is legitimately empty
     const timer = setTimeout(() => {
       setIsInitialLoading(false);
-    }, 1000);
+    }, 250);
 
     return () => clearTimeout(timer);
   }, [leads]);

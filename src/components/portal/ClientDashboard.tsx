@@ -19,24 +19,24 @@ interface ClientDashboardProps {
 
 export function ClientDashboardSkeleton() {
   return (
-    <div className="space-y-6 animate-pulse">
+    <div className="space-y-6">
       {/* Welcome Banner Skeleton */}
       <div className="rounded-3xl bg-gradient-to-r from-slate-900 via-slate-800 to-cyan-950 p-6 sm:p-8 border border-slate-800 space-y-3">
-        <div className="h-6 w-40 bg-cyan-500/20 rounded-full" />
-        <div className="h-8 w-52 bg-slate-700 rounded-xl" />
-        <div className="h-4 w-80 max-w-full bg-slate-700/60 rounded-md" />
+        <div className="h-6 w-40 bg-cyan-500/20 rounded-full skeleton-shimmer" />
+        <div className="h-8 w-52 bg-slate-700 rounded-xl skeleton-shimmer" />
+        <div className="h-4 w-80 max-w-full bg-slate-700/60 rounded-md skeleton-shimmer" />
       </div>
 
       {/* Ama Tec 365 Banner Skeleton */}
       <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-blue-900/40 via-indigo-900/40 to-slate-900 border border-indigo-700/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div className="space-y-2">
-          <div className="h-3.5 w-24 bg-cyan-500/20 rounded" />
-          <div className="h-5 w-64 max-w-full bg-slate-700 rounded" />
-          <div className="h-3 w-80 max-w-full bg-slate-700/60 rounded" />
+          <div className="h-3.5 w-24 bg-cyan-500/20 rounded skeleton-shimmer" />
+          <div className="h-5 w-64 max-w-full bg-slate-700 rounded skeleton-shimmer" />
+          <div className="h-3 w-80 max-w-full bg-slate-700/60 rounded skeleton-shimmer" />
         </div>
         <div className="flex gap-2 w-full sm:w-auto">
-          <div className="h-9 w-36 bg-blue-500/30 rounded-xl flex-1 sm:flex-none" />
-          <div className="h-9 w-32 bg-slate-800 rounded-xl flex-1 sm:flex-none" />
+          <div className="h-9 w-36 bg-blue-500/30 rounded-xl flex-1 sm:flex-none skeleton-shimmer" />
+          <div className="h-9 w-32 bg-slate-800 rounded-xl flex-1 sm:flex-none skeleton-shimmer" />
         </div>
       </div>
 
@@ -48,12 +48,12 @@ export function ClientDashboardSkeleton() {
             className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4 flex flex-col justify-between"
           >
             <div className="flex items-center justify-between">
-              <div className="w-12 h-12 rounded-xl bg-cyan-50 dark:bg-cyan-950/60" />
-              <div className="w-5 h-5 rounded-full bg-slate-100 dark:bg-slate-800" />
+              <div className="w-12 h-12 rounded-xl bg-cyan-50 dark:bg-cyan-950/60 skeleton-shimmer" />
+              <div className="w-5 h-5 rounded-full bg-slate-100 dark:bg-slate-800 skeleton-shimmer" />
             </div>
             <div className="space-y-2">
-              <div className="h-4 w-32 bg-slate-200 dark:bg-slate-700 rounded" />
-              <div className="h-3 w-40 max-w-full bg-slate-100 dark:bg-slate-800 rounded" />
+              <div className="h-4 w-32 bg-slate-200 dark:bg-slate-700 rounded skeleton-shimmer" />
+              <div className="h-3 w-40 max-w-full bg-slate-100 dark:bg-slate-800 rounded skeleton-shimmer" />
             </div>
           </div>
         ))}
@@ -63,10 +63,10 @@ export function ClientDashboardSkeleton() {
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-4">
         <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-2">
-            <div className="w-5 h-5 rounded bg-cyan-500/20" />
-            <div className="h-4 w-48 bg-slate-200 dark:bg-slate-700 rounded" />
+            <div className="w-5 h-5 rounded bg-cyan-500/20 skeleton-shimmer" />
+            <div className="h-4 w-48 bg-slate-200 dark:bg-slate-700 rounded skeleton-shimmer" />
           </div>
-          <div className="h-3 w-28 bg-slate-100 dark:bg-slate-800 rounded" />
+          <div className="h-3 w-28 bg-slate-100 dark:bg-slate-800 rounded skeleton-shimmer" />
         </div>
 
         <div className="space-y-3">
@@ -77,12 +77,12 @@ export function ClientDashboardSkeleton() {
             >
               <div className="space-y-2 flex-1">
                 <div className="flex items-center gap-2">
-                  <div className="h-3.5 w-20 bg-cyan-500/20 rounded" />
-                  <div className="h-3.5 w-36 bg-slate-200 dark:bg-slate-700 rounded" />
+                  <div className="h-3.5 w-20 bg-cyan-500/20 rounded skeleton-shimmer" />
+                  <div className="h-3.5 w-36 bg-slate-200 dark:bg-slate-700 rounded skeleton-shimmer" />
                 </div>
-                <div className="h-3 w-56 max-w-full bg-slate-100 dark:bg-slate-700/60 rounded" />
+                <div className="h-3 w-56 max-w-full bg-slate-100 dark:bg-slate-700/60 rounded skeleton-shimmer" />
               </div>
-              <div className="h-6 w-24 bg-cyan-100 dark:bg-cyan-950 rounded-full" />
+              <div className="h-6 w-24 bg-cyan-100 dark:bg-cyan-950 rounded-full skeleton-shimmer" />
             </div>
           ))}
         </div>

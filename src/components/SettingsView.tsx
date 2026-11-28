@@ -153,7 +153,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   useEffect(() => {
     const timer = setTimeout(() => {
       setIsInitialLoading(false);
-    }, 800);
+    }, 250);
 
     return () => clearTimeout(timer);
   }, []);

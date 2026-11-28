@@ -30,25 +30,25 @@ interface ClientsListProps {
 
 export function ClientsSkeleton() {
   return (
-    <div className="space-y-4 animate-pulse">
+    <div className="space-y-4">
       {/* Header Skeleton */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="h-7 w-28 bg-slate-200 dark:bg-slate-700 rounded-xl" />
-          <div className="h-9 w-24 bg-slate-200 dark:bg-slate-700 rounded-xl" />
-          <div className="h-9 w-9 bg-slate-100 dark:bg-slate-700/60 rounded-xl" />
-          <div className="h-9 w-9 bg-slate-100 dark:bg-slate-700/60 rounded-xl" />
+          <div className="h-7 w-28 bg-slate-200 dark:bg-slate-700 rounded-xl skeleton-shimmer" />
+          <div className="h-9 w-24 bg-slate-200 dark:bg-slate-700 rounded-xl skeleton-shimmer" />
+          <div className="h-9 w-9 bg-slate-100 dark:bg-slate-700/60 rounded-xl skeleton-shimmer" />
+          <div className="h-9 w-9 bg-slate-100 dark:bg-slate-700/60 rounded-xl skeleton-shimmer" />
         </div>
-        <div className="w-full sm:w-64 h-9 bg-slate-100 dark:bg-slate-700/60 rounded-xl" />
+        <div className="w-full sm:w-64 h-9 bg-slate-100 dark:bg-slate-700/60 rounded-xl skeleton-shimmer" />
       </div>
 
       {/* Sorting Controls Skeleton */}
       <div className="flex items-center gap-2 overflow-x-auto pb-2">
-        <div className="h-7 w-20 bg-slate-100 dark:bg-slate-700/60 rounded-lg shrink-0" />
+        <div className="h-7 w-20 bg-slate-100 dark:bg-slate-700/60 rounded-lg shrink-0 skeleton-shimmer" />
         {[1, 2, 3].map((i) => (
           <div
             key={i}
-            className="h-7 w-20 bg-slate-100 dark:bg-slate-700/60 rounded-full shrink-0"
+            className="h-7 w-20 bg-slate-100 dark:bg-slate-700/60 rounded-full shrink-0 skeleton-shimmer"
           />
         ))}
       </div>
@@ -61,19 +61,17 @@ export function ClientsSkeleton() {
             className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex items-center justify-between min-h-[80px] h-full"
           >
             <div className="flex items-center gap-3 min-w-0 flex-1 mr-2">
-              <div className="w-12 h-12 rounded-full bg-slate-200 dark:bg-slate-700 shrink-0" />
+              <div className="w-12 h-12 rounded-full bg-slate-200 dark:bg-slate-700 shrink-0 skeleton-shimmer" />
               <div className="min-w-0 flex-1 space-y-2">
-                <div className="h-4 w-32 bg-slate-200 dark:bg-slate-700 rounded" />
+                <div className="h-4 w-32 bg-slate-200 dark:bg-slate-700 rounded skeleton-shimmer" />
                 <div className="flex items-center gap-3">
-                  <div className="h-2.5 w-16 bg-slate-100 dark:bg-slate-700/60 rounded" />
-                  <div className="h-2.5 w-16 bg-slate-100 dark:bg-slate-700/60 rounded" />
+                  <div className="h-2.5 w-16 bg-slate-100 dark:bg-slate-700/60 rounded skeleton-shimmer" />
+                  <div className="h-2.5 w-16 bg-slate-100 dark:bg-slate-700/60 rounded skeleton-shimmer" />
                 </div>
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              <div className="h-3 w-14 bg-slate-100 dark:bg-slate-700/60 rounded hidden sm:block" />
-              <div className="w-6 h-6 rounded-lg bg-slate-100 dark:bg-slate-700/50" />
-              <div className="w-4 h-4 rounded bg-slate-100 dark:bg-slate-700/40" />
+              <div className="w-6 h-6 rounded-lg bg-slate-100 dark:bg-slate-700/50 skeleton-shimmer" />
             </div>
           </div>
         ))}
@@ -110,10 +108,10 @@ export function ClientsList({
       return;
     }
 
-    // Fallback: dismiss skeleton after 1000ms if Firestore collection is legitimately empty
+    // Fast fallback: dismiss skeleton after 250ms if Firestore collection is legitimately empty
     const timer = setTimeout(() => {
       setIsInitialLoading(false);
-    }, 1000);
+    }, 250);
 
     return () => clearTimeout(timer);
   }, [clients]);

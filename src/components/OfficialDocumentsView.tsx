@@ -134,7 +134,7 @@ export function OfficialDocumentsView({ loading: externalLoading }: OfficialDocu
 
     const timer = setTimeout(() => {
       setIsInitialLoading(false);
-    }, 800);
+    }, 250);
 
     return () => clearTimeout(timer);
   }, [orders, officialDocuments]);

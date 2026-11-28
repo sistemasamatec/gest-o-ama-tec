@@ -14,6 +14,7 @@ import {
   CheckCircle2,
   X,
   ArrowLeft,
+  ArrowRight,
   ShieldCheck,
   Database,
   Cloud,
@@ -199,42 +200,42 @@ interface DashboardProps {
 
 export function DashboardSkeleton() {
   return (
-    <div className="space-y-6 animate-pulse">
+    <div className="space-y-6">
       {/* Title Header Skeleton */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-2">
-          <div className="h-7 w-56 bg-slate-200/80 dark:bg-white/10 rounded-xl" />
-          <div className="h-3.5 w-72 bg-slate-100/80 dark:bg-white/5 rounded-md" />
+          <div className="h-7 w-56 skeleton-shimmer bg-slate-200/80 dark:bg-white/10 rounded-xl" />
+          <div className="h-3.5 w-72 skeleton-shimmer bg-slate-200/60 dark:bg-white/5 rounded-md" />
         </div>
-        <div className="h-10 w-44 bg-slate-200/80 dark:bg-white/10 rounded-xl" />
+        <div className="h-10 w-44 skeleton-shimmer bg-slate-200/80 dark:bg-white/10 rounded-xl" />
       </div>
 
-      {/* Motivational Banner Skeleton */}
+      {/* Motivational Hero Skeleton */}
       <div className="glass-card rounded-3xl p-5 sm:p-6 relative overflow-hidden">
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-center">
           <div className="xl:col-span-5 space-y-3">
-            <div className="h-5 w-36 bg-slate-300/70 dark:bg-white/10 rounded-full" />
+            <div className="h-5 w-36 skeleton-shimmer bg-slate-300/70 dark:bg-white/10 rounded-full" />
             <div className="space-y-2">
-              <div className="h-7 w-4/5 bg-slate-300/70 dark:bg-white/10 rounded-xl" />
-              <div className="h-4 w-3/4 bg-slate-300/50 dark:bg-white/5 rounded-md" />
+              <div className="h-8 w-4/5 skeleton-shimmer bg-slate-300/70 dark:bg-white/10 rounded-xl" />
+              <div className="h-4 w-3/4 skeleton-shimmer bg-slate-300/50 dark:bg-white/5 rounded-md" />
             </div>
           </div>
           <div className="xl:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3.5 w-full">
             <div className="bg-white/60 dark:bg-white/[0.05] rounded-2xl p-4 border border-slate-200/50 dark:border-white/10 space-y-3">
               <div className="flex justify-between items-center">
-                <div className="h-3 w-20 bg-slate-300/70 dark:bg-white/10 rounded" />
-                <div className="h-3 w-8 bg-slate-300/70 dark:bg-white/10 rounded" />
+                <div className="h-3 w-20 skeleton-shimmer bg-slate-300/70 dark:bg-white/10 rounded" />
+                <div className="h-3 w-8 skeleton-shimmer bg-slate-300/70 dark:bg-white/10 rounded" />
               </div>
-              <div className="h-2 w-full bg-slate-300/50 dark:bg-white/10 rounded-full" />
-              <div className="h-3 w-32 bg-slate-300/70 dark:bg-white/10 rounded" />
+              <div className="h-2 w-full skeleton-shimmer bg-slate-300/50 dark:bg-white/10 rounded-full" />
+              <div className="h-3 w-32 skeleton-shimmer bg-slate-300/70 dark:bg-white/10 rounded" />
             </div>
             <div className="bg-white/60 dark:bg-white/[0.05] rounded-2xl p-4 border border-slate-200/50 dark:border-white/10 space-y-3">
               <div className="flex justify-between items-center">
-                <div className="h-3 w-20 bg-slate-300/70 dark:bg-white/10 rounded" />
-                <div className="h-3 w-8 bg-slate-300/70 dark:bg-white/10 rounded" />
+                <div className="h-3 w-20 skeleton-shimmer bg-slate-300/70 dark:bg-white/10 rounded" />
+                <div className="h-3 w-8 skeleton-shimmer bg-slate-300/70 dark:bg-white/10 rounded" />
               </div>
-              <div className="h-2 w-full bg-slate-300/50 dark:bg-white/10 rounded-full" />
-              <div className="h-3 w-32 bg-slate-300/70 dark:bg-white/10 rounded" />
+              <div className="h-2 w-full skeleton-shimmer bg-slate-300/50 dark:bg-white/10 rounded-full" />
+              <div className="h-3 w-32 skeleton-shimmer bg-slate-300/70 dark:bg-white/10 rounded" />
             </div>
           </div>
         </div>
@@ -248,12 +249,12 @@ export function DashboardSkeleton() {
             className="glass-card p-4 rounded-2xl space-y-4"
           >
             <div className="space-y-1.5">
-              <div className="h-3.5 w-28 bg-slate-200/80 dark:bg-white/10 rounded" />
-              <div className="h-2.5 w-40 bg-slate-100/80 dark:bg-white/5 rounded" />
+              <div className="h-3.5 w-28 skeleton-shimmer bg-slate-200/80 dark:bg-white/10 rounded" />
+              <div className="h-2.5 w-40 skeleton-shimmer bg-slate-200/60 dark:bg-white/5 rounded" />
             </div>
             <div className="flex justify-between items-end pt-2">
-              <div className="h-7 w-32 bg-slate-200/80 dark:bg-white/10 rounded-lg" />
-              <div className="h-5 w-16 bg-slate-100/80 dark:bg-white/5 rounded-lg" />
+              <div className="h-7 w-32 skeleton-shimmer bg-slate-200/80 dark:bg-white/10 rounded-lg" />
+              <div className="h-5 w-16 skeleton-shimmer bg-slate-200/60 dark:bg-white/5 rounded-lg" />
             </div>
           </div>
         ))}
@@ -266,10 +267,10 @@ export function DashboardSkeleton() {
             key={i}
             className="glass-card p-5 rounded-2xl flex items-center gap-4"
           >
-            <div className="w-12 h-12 rounded-xl bg-slate-200/80 dark:bg-white/10 shrink-0" />
+            <div className="w-12 h-12 rounded-xl skeleton-shimmer bg-slate-200/80 dark:bg-white/10 shrink-0" />
             <div className="space-y-2 flex-1">
-              <div className="h-4 w-28 bg-slate-200/80 dark:bg-white/10 rounded" />
-              <div className="h-3 w-40 bg-slate-100/80 dark:bg-white/5 rounded" />
+              <div className="h-4 w-28 skeleton-shimmer bg-slate-200/80 dark:bg-white/10 rounded" />
+              <div className="h-3 w-40 skeleton-shimmer bg-slate-200/60 dark:bg-white/5 rounded" />
             </div>
           </div>
         ))}
@@ -284,74 +285,24 @@ export function DashboardSkeleton() {
           >
             <div className="flex items-center justify-between pb-2 border-b border-slate-200/60 dark:border-white/10">
               <div className="space-y-1.5">
-                <div className="h-4 w-36 bg-slate-200/80 dark:bg-white/10 rounded" />
-                <div className="h-2.5 w-52 bg-slate-100/80 dark:bg-white/5 rounded" />
+                <div className="h-4 w-36 skeleton-shimmer bg-slate-200/80 dark:bg-white/10 rounded" />
+                <div className="h-2.5 w-52 skeleton-shimmer bg-slate-200/60 dark:bg-white/5 rounded" />
               </div>
-              <div className="h-7 w-24 bg-slate-100/80 dark:bg-white/5 rounded-xl" />
+              <div className="h-7 w-24 skeleton-shimmer bg-slate-200/60 dark:bg-white/5 rounded-xl" />
             </div>
-            <div className="h-[250px] w-full bg-white/40 dark:bg-white/[0.03] rounded-xl flex items-end justify-between p-6 gap-3">
+            <div className="h-[220px] w-full bg-white/40 dark:bg-white/[0.03] rounded-xl flex items-end justify-between p-6 gap-3">
               {[40, 65, 30, 85, 50, 95, 70].map((h, idx) => (
                 <div key={idx} className="flex-1 flex flex-col items-center gap-2">
                   <div
-                    className="w-full max-w-[28px] bg-slate-200/80 dark:bg-white/10 rounded-t-md"
+                    className="w-full max-w-[28px] skeleton-shimmer bg-slate-200/80 dark:bg-white/10 rounded-t-md"
                     style={{ height: `${h}%` }}
                   />
-                  <div className="h-2.5 w-6 bg-slate-200/80 dark:bg-white/10 rounded" />
+                  <div className="h-2.5 w-6 skeleton-shimmer bg-slate-200/80 dark:bg-white/10 rounded" />
                 </div>
               ))}
             </div>
           </div>
         ))}
-      </div>
-
-      {/* Recent Transactions & System Status Grid Skeleton */}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-        {/* Recent Transactions Skeleton */}
-        <div className="xl:col-span-2 glass-card p-5 rounded-2xl space-y-4">
-          <div className="space-y-1.5">
-            <div className="h-4 w-44 bg-slate-200/80 dark:bg-white/10 rounded" />
-            <div className="h-2.5 w-60 bg-slate-100/80 dark:bg-white/5 rounded" />
-          </div>
-          <div className="space-y-3 pt-2">
-            <div className="h-8 w-full bg-slate-100/80 dark:bg-white/5 rounded-xl" />
-            {[1, 2, 3, 4, 5].map((row) => (
-              <div
-                key={row}
-                className="h-10 w-full bg-white/50 dark:bg-white/[0.03] rounded-xl flex items-center justify-between px-3 gap-4"
-              >
-                <div className="h-3 w-16 bg-slate-200/80 dark:bg-white/10 rounded" />
-                <div className="h-4 w-16 bg-slate-200/80 dark:bg-white/10 rounded-md" />
-                <div className="h-3 w-36 bg-slate-200/80 dark:bg-white/10 rounded" />
-                <div className="h-3 w-20 bg-slate-100/80 dark:bg-white/5 rounded" />
-                <div className="h-3.5 w-24 bg-slate-200/80 dark:bg-white/10 rounded" />
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* System Health Skeleton */}
-        <div className="glass-card p-5 rounded-2xl flex flex-col justify-between">
-          <div className="space-y-4">
-            <div className="h-4 w-44 bg-slate-200/80 dark:bg-white/10 rounded" />
-            <div className="space-y-3">
-              {[1, 2, 3].map((i) => (
-                <div
-                  key={i}
-                  className="h-12 w-full rounded-xl bg-white/50 dark:bg-white/[0.03] border border-slate-200/50 dark:border-white/10 p-3 flex items-center justify-between"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-4 h-4 rounded-full bg-slate-200/80 dark:bg-white/10" />
-                    <div className="h-3 w-32 bg-slate-200/80 dark:bg-white/10 rounded" />
-                  </div>
-                  <div className="h-5 w-16 bg-slate-200/80 dark:bg-white/10 rounded-lg" />
-                </div>
-              ))}
-            </div>
-          </div>
-          <div className="mt-6 pt-4 border-t border-slate-200/60 dark:border-white/10 flex justify-center">
-            <div className="h-3 w-48 bg-slate-100/80 dark:bg-white/5 rounded" />
-          </div>
-        </div>
       </div>
     </div>
   );
@@ -405,10 +356,10 @@ export function Dashboard({
       return;
     }
 
-    // Fallback: dismiss skeleton after 1000ms if Firestore collection is legitimately empty
+    // Fast fallback: dismiss skeleton after 250ms if Firestore collection is legitimately empty
     const timer = setTimeout(() => {
       setIsInitialLoading(false);
-    }, 1000);
+    }, 250);
 
     return () => clearTimeout(timer);
   }, [transactions, orders, invoices, stock, equipment, clients, stats]);
@@ -657,34 +608,37 @@ export function Dashboard({
         return (
           <section
             key="motivational"
-            className="animate-in fade-in slide-in-from-bottom-4 duration-500"
+            className="animate-in fade-in slide-in-from-bottom-2 duration-200"
           >
-            <div className="rounded-3xl p-5 sm:p-6 relative overflow-hidden backdrop-blur-2xl border border-white/85 dark:border-white/15 shadow-[0_16px_40px_rgba(15,23,42,0.08)] dark:shadow-[0_20px_50px_rgba(2,6,23,0.55)] bg-gradient-to-br from-white/88 via-sky-50/75 to-indigo-50/70 dark:from-[#0b132b]/90 dark:via-[#111c3a]/86 dark:to-[#172554]/85">
-              <div className="pointer-events-none absolute -top-20 -right-16 w-64 h-64 rounded-full bg-sky-400/20 dark:bg-sky-400/18 blur-3xl" />
-              <div className="pointer-events-none absolute -bottom-24 -left-12 w-56 h-56 rounded-full bg-indigo-400/15 dark:bg-indigo-500/20 blur-3xl" />
+            <div className="group/hero rounded-3xl p-5 sm:p-6 relative overflow-hidden backdrop-blur-2xl border border-white/85 dark:border-white/15 hover:border-brand-accent/35 dark:hover:border-sky-400/35 shadow-[0_16px_40px_rgba(15,23,42,0.08)] dark:shadow-[0_20px_50px_rgba(2,6,23,0.55)] hover:shadow-[0_22px_48px_rgba(37,99,235,0.12)] dark:hover:shadow-[0_24px_56px_rgba(14,165,233,0.18)] transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] bg-gradient-to-br from-white/90 via-sky-50/78 to-indigo-50/72 dark:from-[#0b132b]/92 dark:via-[#111c3a]/88 dark:to-[#172554]/86">
+              <div className="pointer-events-none absolute -top-20 -right-16 w-64 h-64 rounded-full bg-sky-400/22 dark:bg-sky-400/20 blur-3xl hero-ambient-glow group-hover/hero:scale-110 transition-transform duration-500" />
+              <div className="pointer-events-none absolute -bottom-24 -left-12 w-56 h-56 rounded-full bg-indigo-400/16 dark:bg-indigo-500/22 blur-3xl hero-ambient-glow" />
 
               <div className="relative z-10 grid grid-cols-1 xl:grid-cols-12 gap-5 items-center">
                 {/* Summary & Headline */}
                 <div className="xl:col-span-5 space-y-3 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-brand-accent/10 dark:bg-white/12 border border-brand-accent/20 dark:border-white/20 backdrop-blur-md rounded-full text-[10px] font-black uppercase tracking-widest text-brand-700 dark:text-sky-200">
-                      <Rocket size={12} className="text-brand-600 dark:text-amber-300 shrink-0" />
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-widest text-brand-700 dark:text-sky-300">
+                      <Rocket size={13} className="text-brand-600 dark:text-amber-300 shrink-0 transition-transform duration-200 group-hover/hero:translate-x-0.5 group-hover/hero:-translate-y-0.5" />
                       <span>Progresso Mensal</span>
-                    </div>
+                    </span>
 
                     {revenueGrowth > 0 && (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 tabular-nums">
-                        <TrendingUp size={11} />
-                        +{revenueGrowth.toFixed(1)}%
-                      </span>
+                      <>
+                        <span className="text-slate-300 dark:text-white/25" aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-1 text-[11px] font-black uppercase tracking-wider text-emerald-600 dark:text-emerald-300 tabular-nums">
+                          <TrendingUp size={12} />
+                          +{revenueGrowth.toFixed(1)}%
+                        </span>
+                      </>
                     )}
                   </div>
 
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-indigo-200/80 mb-1">
-                      Faturação Acumulada ({currentMonth})
+                      Faturação Acumulada · {currentMonth}
                     </p>
-                    <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 dark:text-white tabular-nums leading-tight">
+                    <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 dark:text-white tabular-nums leading-tight [text-wrap:balance]">
                       Faturou Kz {safeFmt(stats.monthlyRevenue)} este mês!
                     </h2>
                     <p className="text-slate-600 dark:text-indigo-100/85 text-xs sm:text-sm font-medium mt-2 leading-relaxed">
@@ -703,6 +657,32 @@ export function Dashboard({
                       )}
                     </p>
                   </div>
+
+                  {(onAddInvoice || onAddIncome) && (
+                    <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                      {onAddInvoice && (
+                        <button
+                          type="button"
+                          onClick={onAddInvoice}
+                          className="group/cta inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 dark:bg-sky-500 dark:hover:bg-sky-400 text-white dark:text-slate-950 text-xs font-black uppercase tracking-wider shadow-sm shadow-brand-600/25 hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-pointer whitespace-nowrap"
+                        >
+                          <FileText size={14} />
+                          <span>Emitir Fatura</span>
+                          <ArrowRight size={14} className="transition-transform duration-200 group-hover/cta:translate-x-1" />
+                        </button>
+                      )}
+                      {onAddIncome && (
+                        <button
+                          type="button"
+                          onClick={onAddIncome}
+                          className="group/cta2 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/75 hover:bg-white dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-slate-100 border border-slate-200/75 dark:border-white/15 hover:border-brand-accent/35 text-xs font-bold uppercase tracking-wider hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-pointer whitespace-nowrap"
+                        >
+                          <TrendingUp size={14} className="text-emerald-600 dark:text-emerald-400" />
+                          <span>Nova Receita</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Goal Progress Cards */}
@@ -713,7 +693,7 @@ export function Dashboard({
                     current={weeklyRevenue}
                     target={weeklyTarget}
                     periodLabel="Semana Atual"
-                    className="!bg-white/75 dark:!bg-white/[0.06] !border-slate-200/80 dark:!border-white/15 !shadow-xs hover:-translate-y-0.5 hover:!shadow-md"
+                    className="!bg-white/75 dark:!bg-white/[0.06] !border-slate-200/80 dark:!border-white/15 !shadow-xs"
                   />
 
                   <GoalProgress
@@ -722,7 +702,7 @@ export function Dashboard({
                     current={stats.monthlyRevenue || 0}
                     target={monthlyTarget}
                     periodLabel="Mês Corrente"
-                    className="!bg-white/75 dark:!bg-white/[0.06] !border-slate-200/80 dark:!border-white/15 !shadow-xs hover:-translate-y-0.5 hover:!shadow-md"
+                    className="!bg-white/75 dark:!bg-white/[0.06] !border-slate-200/80 dark:!border-white/15 !shadow-xs"
                   />
                 </div>
               </div>
@@ -917,56 +897,65 @@ export function Dashboard({
       </div>
 
       {/* Quick Actions */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 animate-in fade-in slide-in-from-bottom-4 duration-500">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 animate-in fade-in slide-in-from-bottom-2 duration-200">
         <button
           onClick={onAddIncome}
-          className="glass-card p-5 rounded-2xl hover:-translate-y-0.5 hover:shadow-lg transition-all duration-300 group flex items-center gap-4 text-left cursor-pointer"
+          className="glass-card hover-lift-card p-5 rounded-2xl hover:border-emerald-500/40 hover:shadow-[0_14px_32px_rgba(16,185,129,0.12)] group flex items-center justify-between gap-4 text-left cursor-pointer"
         >
-          <div className="w-12 h-12 rounded-xl bg-emerald-500/12 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center group-hover:scale-105 transition-transform shrink-0">
-            <TrendingUp size={24} />
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="w-12 h-12 rounded-xl bg-emerald-500/12 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center group-hover:scale-110 group-hover:-rotate-3 transition-transform duration-200 shrink-0">
+              <TrendingUp size={24} />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-wider group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+                Nova Receita
+              </p>
+              <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                Registar entrada de valor
+              </p>
+            </div>
           </div>
-          <div>
-            <p className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-wider">
-              Nova Receita
-            </p>
-            <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-0.5">
-              Registar entrada de valor
-            </p>
-          </div>
+          <ArrowRight size={16} className="text-slate-400 group-hover:text-emerald-500 group-hover:translate-x-1 transition-all duration-200 shrink-0" />
         </button>
 
         <button
           onClick={onAddExpense}
-          className="glass-card p-5 rounded-2xl hover:-translate-y-0.5 hover:shadow-lg transition-all duration-300 group flex items-center gap-4 text-left cursor-pointer"
+          className="glass-card hover-lift-card p-5 rounded-2xl hover:border-red-500/40 hover:shadow-[0_14px_32px_rgba(239,68,68,0.12)] group flex items-center justify-between gap-4 text-left cursor-pointer"
         >
-          <div className="w-12 h-12 rounded-xl bg-red-500/12 border border-red-500/20 text-red-600 dark:text-red-400 flex items-center justify-center group-hover:scale-105 transition-transform shrink-0">
-            <TrendingDown size={24} />
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="w-12 h-12 rounded-xl bg-red-500/12 border border-red-500/20 text-red-600 dark:text-red-400 flex items-center justify-center group-hover:scale-110 group-hover:-rotate-3 transition-transform duration-200 shrink-0">
+              <TrendingDown size={24} />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-wider group-hover:text-red-600 dark:group-hover:text-red-400 transition-colors">
+                Nova Despesa
+              </p>
+              <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                Registar saída de valor
+              </p>
+            </div>
           </div>
-          <div>
-            <p className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-wider">
-              Nova Despesa
-            </p>
-            <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-0.5">
-              Registar saída de valor
-            </p>
-          </div>
+          <ArrowRight size={16} className="text-slate-400 group-hover:text-red-500 group-hover:translate-x-1 transition-all duration-200 shrink-0" />
         </button>
 
         <button
           onClick={onAddInvoice}
-          className="glass-card p-5 rounded-2xl hover:-translate-y-0.5 hover:shadow-lg transition-all duration-300 group flex items-center gap-4 text-left cursor-pointer"
+          className="glass-card hover-lift-card p-5 rounded-2xl hover:border-brand-500/40 hover:shadow-[0_14px_32px_rgba(59,130,246,0.14)] group flex items-center justify-between gap-4 text-left cursor-pointer"
         >
-          <div className="w-12 h-12 rounded-xl bg-brand-500/12 border border-brand-500/20 text-brand-600 dark:text-brand-400 flex items-center justify-center group-hover:scale-105 transition-transform shrink-0">
-            <FileText size={24} />
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="w-12 h-12 rounded-xl bg-brand-500/12 border border-brand-500/20 text-brand-600 dark:text-brand-400 flex items-center justify-center group-hover:scale-110 group-hover:-rotate-3 transition-transform duration-200 shrink-0">
+              <FileText size={24} />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-wider group-hover:text-brand-600 dark:group-hover:text-sky-400 transition-colors">
+                Emitir Fatura
+              </p>
+              <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                Criar nova fatura/recibo
+              </p>
+            </div>
           </div>
-          <div>
-            <p className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-wider">
-              Emitir Fatura
-            </p>
-            <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-0.5">
-              Criar nova fatura/recibo
-            </p>
-          </div>
+          <ArrowRight size={16} className="text-slate-400 group-hover:text-brand-500 group-hover:translate-x-1 transition-all duration-200 shrink-0" />
         </button>
       </div>
 

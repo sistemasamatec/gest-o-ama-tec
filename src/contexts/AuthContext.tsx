@@ -250,6 +250,30 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         setAuthLoading(false);
       } else {
         setAuthError(null);
+        // Immediate cache hydration for zero-latency boot while Firestore snapshots sync live
+        if (typeof window !== "undefined") {
+          try {
+            const cachedUserStr = localStorage.getItem(`cached_user_${firebaseUser.uid}`);
+            if (cachedUserStr) {
+              const parsed = JSON.parse(cachedUserStr);
+              if (parsed && parsed.status !== "inactive") {
+                const masterRole = getMasterRoleForEmail(firebaseUser.email || parsed.email);
+                const parsedRole = normalizeRole(parsed.role || parsed.perfil || parsed.funcao);
+                setCurrentUserData({
+                  ...parsed,
+                  role: masterRole || parsedRole || "tecnico",
+                  companyId: parsed.companyId || "amatec",
+                  ...(masterRole === "admin" ? { isSuperAdmin: true } : {}),
+                } as AppUser);
+                setAuthLoading(false);
+              }
+            }
+            const cachedComp = localStorage.getItem("cached_company_info");
+            if (cachedComp) {
+              setCompanyInfo(mergeWithOfficialCompanyInfo(JSON.parse(cachedComp)));
+            }
+          } catch (_) {}
+        }
       }
     });
     return () => unsubscribe();
@@ -359,6 +383,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
             localStorage.setItem(`cached_user_${user.uid}`, JSON.stringify(userData));
             setCurrentUserData(userData);
+            setAuthLoading(false);
 
             // Get the single AMA TEC company data from 'companies/amatec' or create it if not exists
             if (unsubEmpresa) unsubEmpresa();

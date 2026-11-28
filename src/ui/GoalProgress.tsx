@@ -40,12 +40,12 @@ export const GoalProgress: React.FC<GoalProgressProps> = ({
   return (
     <div
       id={id}
-      className={`glass-card p-4 sm:p-5 rounded-2xl transition-all duration-200 min-w-0 ${className}`}
+      className={`group glass-card hover-lift-card p-4 sm:p-5 rounded-2xl min-w-0 hover:border-brand-accent/40 dark:hover:border-sky-400/35 hover:shadow-[0_14px_30px_rgba(15,23,42,0.08)] dark:hover:shadow-[0_16px_36px_rgba(2,6,23,0.55)] ${className}`}
     >
       <div className="flex items-start justify-between gap-2.5 mb-2.5">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span className="p-1.5 rounded-xl bg-brand-accent/12 dark:bg-brand-accent/20 text-brand-600 dark:text-sky-300 border border-brand-accent/20 shrink-0">
+            <span className="p-1.5 rounded-xl bg-brand-accent/12 dark:bg-brand-accent/20 text-brand-600 dark:text-sky-300 border border-brand-accent/20 shrink-0 transition-transform duration-200 group-hover:scale-110 group-hover:-rotate-6">
               <Target size={15} />
             </span>
             <h3 className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-100 truncate">

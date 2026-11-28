@@ -262,10 +262,10 @@ export function HRView({
       return;
     }
 
-    // Fallback: dismiss skeleton after 1000ms if Firestore collection is legitimately empty
+    // Fast fallback: dismiss skeleton after 250ms if Firestore collection is legitimately empty
     const timer = setTimeout(() => {
       setIsInitialLoading(false);
-    }, 1000);
+    }, 250);
 
     return () => clearTimeout(timer);
   }, [employees, leaveRequests, performanceReviews, candidates]);

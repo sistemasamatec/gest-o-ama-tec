@@ -82,7 +82,7 @@ import {
 } from "recharts";
 import { motion, AnimatePresence } from "motion/react";
 import * as XLSX from "xlsx";
-import { Dashboard } from "./components/Dashboard";
+import { Dashboard, DashboardSkeleton } from "./components/Dashboard";
 import { MyOSOfToday } from "./components/MyOSOfToday";
 import { CRMView } from "./components/CRMView";
 import { LeadModal } from "./components/LeadModal";
@@ -4370,9 +4370,9 @@ function App() {
 
   if (authLoading) {
     return (
-      <div className="h-screen flex items-center justify-center bg-slate-50">
-        <div className="animate-spin text-indigo-600">
-          <Clock size={40} />
+      <div className={`glass-workspace min-h-screen p-4 sm:p-6 ${darkMode ? "dark" : ""}`}>
+        <div className="max-w-[1720px] mx-auto">
+          <DashboardSkeleton />
         </div>
       </div>
     );
@@ -4589,13 +4589,10 @@ function App() {
 
   if (!currentUserData) {
     return (
-      <div className="h-screen flex flex-col items-center justify-center bg-slate-50">
-        <div className="animate-spin text-indigo-600 mb-4">
-          <Clock size={40} />
+      <div className={`glass-workspace min-h-screen p-4 sm:p-6 ${darkMode ? "dark" : ""}`}>
+        <div className="max-w-[1720px] mx-auto">
+          <DashboardSkeleton />
         </div>
-        <p className="text-slate-500 font-medium text-sm">
-          A carregar dados do utilizador...
-        </p>
       </div>
     );
   }
@@ -5566,20 +5563,14 @@ function App() {
                 </button>
               </div>
             )}
-            <AnimatePresence mode="wait">
+            <AnimatePresence initial={false}>
               <motion.div
                 key={`${activeTab}-${viewState.type}`}
-                initial={{ opacity: 0, y: 10 }}
+                initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.2 }}
+                transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
               >
-                <React.Suspense fallback={
-                  <div className="flex flex-col items-center justify-center min-h-[350px] p-8 text-center">
-                    <div className="w-10 h-10 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin mb-3"></div>
-                    <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Carregando módulo...</p>
-                  </div>
-                }>
+                <React.Suspense fallback={<DashboardSkeleton />}>
                   {renderContent()}
                 </React.Suspense>
               </motion.div>

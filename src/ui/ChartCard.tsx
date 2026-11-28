@@ -32,7 +32,7 @@ export const ChartCard: React.FC<ChartCardProps> = ({
   return (
     <div
       id={id}
-      className={`glass-card p-5 rounded-2xl transition-all duration-200 flex flex-col justify-between ${className}`}
+      className={`glass-card p-5 rounded-2xl transition-all duration-200 hover:border-brand-accent/25 dark:hover:border-white/20 hover:shadow-[0_12px_30px_rgba(15,23,42,0.07)] dark:hover:shadow-[0_14px_34px_rgba(2,6,23,0.48)] flex flex-col justify-between ${className}`}
     >
       <div>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">

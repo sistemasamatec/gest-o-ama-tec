@@ -246,7 +246,7 @@ export function InternalDocumentsView({
   useEffect(() => {
     const timer = setTimeout(() => {
       setIsInitialLoading(false);
-    }, 800);
+    }, 250);
 
     return () => clearTimeout(timer);
   }, []);

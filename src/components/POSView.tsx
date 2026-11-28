@@ -160,10 +160,10 @@ export function POSView({ stock, clients, orders, companyInfo, currentUser, posS
       return;
     }
 
-    // Fallback: dismiss skeleton after 1000ms if collections are legitimately empty
+    // Fast fallback: dismiss skeleton after 250ms if collections are legitimately empty
     const timer = setTimeout(() => {
       setIsInitialLoading(false);
-    }, 1000);
+    }, 250);
 
     return () => clearTimeout(timer);
   }, [stock, orders, posShifts]);

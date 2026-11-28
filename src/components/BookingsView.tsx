@@ -125,10 +125,10 @@ export function BookingsView({
       return;
     }
 
-    // Fallback: dismiss skeleton after 1000ms if bookings collection is legitimately empty
+    // Fast fallback: dismiss skeleton after 250ms if bookings collection is legitimately empty
     const timer = setTimeout(() => {
       setIsInitialLoading(false);
-    }, 1000);
+    }, 250);
 
     return () => clearTimeout(timer);
   }, [bookings, schedules]);
