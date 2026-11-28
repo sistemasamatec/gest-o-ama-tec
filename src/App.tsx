@@ -160,6 +160,7 @@ import { CreditDebitNoteModal } from "./components/CreditDebitNoteModal";
 import { ConvertProformaModal } from "./components/ConvertProformaModal";
 import { convertProformaToFinalInvoice } from "./lib/proformaConversion";
 import { PwaUpdateToast } from "./components/PwaUpdateToast";
+import { SpeedInsights } from "@vercel/speed-insights/react";
 const SettingsView = lazyWithRetry(() => import("./components/SettingsView"), "SettingsView");
 const BookingsView = lazyWithRetry(() => import("./components/BookingsView"), "BookingsView");
 import { NavButton } from "./components/NavButton";
@@ -6318,6 +6319,9 @@ function App() {
 
       {/* PWA Update Banner / Toast */}
       <PwaUpdateToast />
+      
+      {/* Vercel Speed Insights */}
+      <SpeedInsights />
     </div>
   );
 }
