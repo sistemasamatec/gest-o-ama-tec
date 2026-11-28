@@ -28,6 +28,7 @@ import {
   ServiceOrder,
 } from "../types";
 import { calculatePayroll, parseInputNumber, safeStringDate } from "../lib/utils";
+import { getDefaultVatRate, getDefaultExemption } from "../lib/taxRegime";
 import { MultiImageUpload } from "./FormFields";
 import { ImageUploader } from "./ImageUploader";
 import { useAuth } from "../contexts/AuthContext";
@@ -127,6 +128,9 @@ export function AddForm({
     transactions = [],
   } = useAppStore();
   const { currentUserData, companyInfo } = useAuth();
+  // IVA e isenção por defeito vêm do regime definido em Configurações (taxRegime.ts)
+  const defaultTaxRate = getDefaultVatRate(companyInfo);
+  const defaultExemption = getDefaultExemption(companyInfo);
   const [formData, setFormData] = useState<any>(initialData || {});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
@@ -316,7 +320,7 @@ export function AddForm({
       if (!data.dueDate) newErrors.dueDate = "Data de vencimento é obrigatória";
       if (!data.items || data.items.length === 0)
         newErrors.items = "Adicione pelo menos um item";
-      if (data.taxRate === 0 && !data.exemptionReason)
+      if (data.taxRate === 0 && !(data.exemptionReason ?? defaultExemption.reason))
         newErrors.exemptionReason =
           "Motivo de isenção é obrigatório para taxa 0%";
     }
@@ -644,7 +648,7 @@ export function AddForm({
               0,
             );
             const taxRate =
-              formData.taxRate !== undefined ? formData.taxRate : 14;
+              formData.taxRate !== undefined ? formData.taxRate : defaultTaxRate;
             const discount =
               formData.discount !== undefined ? formData.discount : 0;
             const discountAmount = (subtotal * discount) / 100;
@@ -671,9 +675,9 @@ export function AddForm({
               taxRate,
               discount,
               exemptionCode:
-                taxRate === 0 ? formData.exemptionCode || "M10" : null,
+                taxRate === 0 ? formData.exemptionCode || defaultExemption.code : null,
               exemptionReason:
-                taxRate === 0 ? formData.exemptionReason || "Isento" : null,
+                taxRate === 0 ? formData.exemptionReason || defaultExemption.reason : null,
             };
           }
         }
@@ -2742,7 +2746,7 @@ export function AddForm({
                   label="IVA (%)"
                   type="text"
                   disabled={isEdit}
-                  value={formData.taxRate !== undefined ? formData.taxRate : 14}
+                  value={formData.taxRate !== undefined ? formData.taxRate : defaultTaxRate}
                   onChange={(v) =>
                     handleFieldChange("taxRate", parseInputNumber(v))
                   }
@@ -2772,7 +2776,7 @@ export function AddForm({
                       onChange={(e) =>
                         handleFieldChange("exemptionCode", e.target.value)
                       }
-                      value={formData.exemptionCode || "M10"}
+                      value={formData.exemptionCode || defaultExemption.code}
                     >
                       <option value="M10">
                         M10 - Isenção Artigo 12.º n.º 1 alínea a) do CIVA
@@ -2794,7 +2798,7 @@ export function AddForm({
                   <InputField
                     label="Motivo de Isenção (Texto Livre)"
                     disabled={isEdit}
-                    value={formData.exemptionReason || ""}
+                    value={formData.exemptionReason ?? defaultExemption.reason}
                     onChange={(v) => handleFieldChange("exemptionReason", v)}
                     error={getFieldError("exemptionReason")}
                   />

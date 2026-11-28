@@ -113,16 +113,30 @@ service firebase.storage {
     // Path: internal-documents/{allPaths=**} e internal_documents/{allPaths=**}
     // ------------------------------------------------------------------
     match /internal-documents/{allPaths=**} {
-      allow read, write: if true;
+      allow read: if request.auth != null;
+      allow write: if request.auth != null
+        && (request.method == 'delete' || request.resource.size <= 20 * 1024 * 1024);
     }
 
     match /internal_documents/{allPaths=**} {
-      allow read, write: if true;
+      allow read: if request.auth != null;
+      allow write: if request.auth != null
+        && (request.method == 'delete' || request.resource.size <= 20 * 1024 * 1024);
     }
 
-    // Regra de compatibilidade/fallback para todos os caminhos no Storage
+    // Pedidos do Portal do Cliente: upload permitido (tipo/tamanho limitados), leitura só autenticada
+    match /client_requests/{filename} {
+      allow read: if request.auth != null;
+      allow create: if (request.resource.contentType.matches('image/(jpeg|png|webp)')
+                        || request.resource.contentType == 'application/pdf')
+        && request.resource.size <= 10 * 1024 * 1024;
+    }
+
+    // Fallback: só utilizadores autenticados (antes: if true = Storage público)
     match /{allPaths=**} {
-      allow read, write: if true;
+      allow read: if request.auth != null;
+      allow write: if request.auth != null
+        && (request.method == 'delete' || request.resource.size <= 20 * 1024 * 1024);
     }
   }
 }

@@ -828,6 +828,8 @@ export interface CompanyInfo {
   logoUrl?: string;
   allowNegotiation?: boolean;
   taxRegime?: 'geral' | 'simplificado' | 'exclusao';
+  defaultExemptionCode?: string; // código de isenção por defeito (ex.: M02, M10)
+  defaultExemptionReason?: string; // motivo de isenção por defeito
   taxProvisionPercentage?: number;
   expenseApprovalThreshold?: number;
   targetExpensePercentage?: number;

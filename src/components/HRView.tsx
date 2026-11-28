@@ -74,6 +74,7 @@ import {
   LeaveNegotiationHistoryEntry,
 } from "../types";
 import { generateOfficialDocumentPDF } from "../lib/pdfUtils";
+import { calculateIrt, IRT_2026_BRACKETS } from "../constants/payrollRules";
 
 interface HRViewProps {
   employees?: Employee[];
@@ -1576,29 +1577,8 @@ export function HRView({
 
     const taxableIncome = Math.max(0, (simulatedBaseSalary - inssEmployee) + taxableFood + taxableTransport + taxableHousing);
 
-    // Official 2026 AGT Progressive IRT table:
-    let irtCalculated = 0;
-    if (taxableIncome <= 100000) {
-      irtCalculated = 0;
-    } else if (taxableIncome <= 150000) {
-      irtCalculated = (taxableIncome - 100000) * 0.10;
-    } else if (taxableIncome <= 200000) {
-      irtCalculated = 5000 + (taxableIncome - 150000) * 0.13;
-    } else if (taxableIncome <= 300000) {
-      irtCalculated = 11500 + (taxableIncome - 200000) * 0.16;
-    } else if (taxableIncome <= 500000) {
-      irtCalculated = 27500 + (taxableIncome - 300000) * 0.18;
-    } else if (taxableIncome <= 1000000) {
-      irtCalculated = 63500 + (taxableIncome - 500000) * 0.21;
-    } else if (taxableIncome <= 1500000) {
-      irtCalculated = 168500 + (taxableIncome - 1000000) * 0.22;
-    } else if (taxableIncome <= 2000000) {
-      irtCalculated = 278500 + (taxableIncome - 1500000) * 0.23;
-    } else if (taxableIncome <= 5000000) {
-      irtCalculated = 393500 + (taxableIncome - 2000000) * 0.24;
-    } else {
-      irtCalculated = 1113500 + (taxableIncome - 5000000) * 0.25;
-    }
+    // Fonte única: mesma tabela usada na folha real (constants/payrollRules.ts)
+    const irtCalculated = calculateIrt(taxableIncome);
 
     const netSalarySimulated = grossIncome - inssEmployee - irtCalculated;
 
@@ -2039,26 +2019,19 @@ export function HRView({
                     </tr>
                   </thead>
                   <tbody>
-                    <tr className="border-b border-slate-100/50 dark:border-slate-800/50">
-                      <td className="py-1.5 font-medium">Até 100.000</td>
-                      <td className="py-1.5 font-bold text-emerald-500">Isento</td>
-                    </tr>
-                    <tr className="border-b border-slate-100/50 dark:border-slate-800/50">
-                      <td className="py-1.5 font-medium">100.001 a 150.000</td>
-                      <td className="py-1.5">10% sobre o excesso de 100.000</td>
-                    </tr>
-                    <tr className="border-b border-slate-100/50 dark:border-slate-800/50">
-                      <td className="py-1.5 font-medium">150.001 a 200.000</td>
-                      <td className="py-1.5">Kz 5.000 + 13% sobre excesso de 150.000</td>
-                    </tr>
-                    <tr className="border-b border-slate-100/50 dark:border-slate-800/50">
-                      <td className="py-1.5 font-medium">200.001 a 300.000</td>
-                      <td className="py-1.5">Kz 11.500 + 16% sobre excesso de 200.000</td>
-                    </tr>
-                    <tr>
-                      <td className="py-1.5 font-medium">Acima de 300.001</td>
-                      <td className="py-1.5">Kz 27.500 + 18% a 25% sobre excesso</td>
-                    </tr>
+                    {IRT_2026_BRACKETS.map((br) => (
+                      <tr key={br.limitMin} className="border-b border-slate-100/50 dark:border-slate-800/50">
+                        <td className="py-1.5 font-medium">
+                          {br.limitMin === 0 ? "Até" : `${(br.limitMin + 1).toLocaleString("pt-AO")} a`}{" "}
+                          {br.limitMax === null ? "∞" : br.limitMax.toLocaleString("pt-AO")}
+                        </td>
+                        <td className={br.rate === 0 ? "py-1.5 font-bold text-emerald-500" : "py-1.5"}>
+                          {br.rate === 0
+                            ? "Isento"
+                            : `Kz ${br.fixedAmount.toLocaleString("pt-AO")} + ${(br.rate * 100).toString().replace(".", ",")}% sobre excesso de ${br.limitMin.toLocaleString("pt-AO")}`}
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>

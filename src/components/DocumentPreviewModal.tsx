@@ -4,7 +4,7 @@ import { X, Download, Printer, FileText, Building, User, Calendar, Settings, Wre
 import { Invoice, ServiceOrder, Client, CompanyInfo } from "../types";
 import { useAuth } from "../contexts/AuthContext";
 import { mergeWithOfficialCompanyInfo, getCompanyPhoneDisplay } from "../config/company";
-import { EFFECTIVE_SOFTWARE_CERT_NO } from "../lib/agtConfig";
+import { EFFECTIVE_SOFTWARE_CERT_NO, AGT_CERTIFICATION_CONFIRMED } from "../lib/agtConfig";
 
 interface DocumentPreviewModalProps {
   invoice?: Invoice;
@@ -324,11 +324,22 @@ export function DocumentPreviewModal({
                           }
                         }
                         const cert = invoice.softwareCertificateNo || EFFECTIVE_SOFTWARE_CERT_NO || "294/AGT/2026";
-                        return `${hc}-Processado por programa certificado n.º ${cert}`;
+                        return AGT_CERTIFICATION_CONFIRMED
+                          ? `${hc}-Processado por programa certificado n.º ${cert}`
+                          : `${hc}-Software Ama Tec Gestão Tec - em processo de certificação AGT`;
                       })()}
                     </p>
                   )}
-                  <p className="font-black uppercase tracking-widest text-slate-500">Software de gestão da Ama Tec — Validado pela AGT</p>
+                  {!(invoice.hash || invoice.assinaturaDigital) && invoice.invoiceType !== 'Pro forma' && (
+                    <p className="font-mono text-[9px] font-bold text-red-600">
+                      SEM ASSINATURA DIGITAL - documento não válido como fatura
+                    </p>
+                  )}
+                  <p className="font-black uppercase tracking-widest text-slate-500">
+                    {AGT_CERTIFICATION_CONFIRMED && (invoice.hash || invoice.assinaturaDigital || invoice.invoiceType === 'Pro forma')
+                      ? "Software de gestão da Ama Tec — Validado pela AGT"
+                      : "Software de gestão da Ama Tec"}
+                  </p>
                   <p>Os bens/serviços foram colocados à disposição do adquirente na data e local do documento.</p>
                 </div>
               </div>

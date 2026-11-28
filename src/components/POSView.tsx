@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from "react";
 import { StockItem, Client, CompanyInfo, Invoice, POSShift, ServiceOrder } from "../types";
 import { safeFmt } from "../lib/utils";
+import { getDefaultVatRate } from "../lib/taxRegime";
 import { 
   Search, 
   ShoppingCart, 
@@ -272,7 +273,7 @@ export function POSView({ stock, clients, orders, companyInfo, currentUser, posS
         description: `Serviço de Reparação OS #${selectedOS.osNumber || selectedOS.id} - ${selectedOS.equipmentName || ""}`.trim(),
         quantity: 1,
         unitPrice: subtotal,
-        taxRate: 0,
+        taxRate: getDefaultVatRate(companyInfo),
         discount: 0,
         total: subtotal,
         exemptionCode: "M02",
@@ -283,7 +284,7 @@ export function POSView({ stock, clients, orders, companyInfo, currentUser, posS
         description: item.name,
         quantity: item.cartQuantity,
         unitPrice: item.sellingPrice,
-        taxRate: 0,
+        taxRate: getDefaultVatRate(companyInfo),
         discount: 0,
         total: item.sellingPrice * item.cartQuantity,
         stockItemId: item.id,
