@@ -210,19 +210,19 @@ export function ProcurementView({
       <div className="flex gap-2 p-1 bg-slate-100 dark:bg-slate-900 rounded-2xl w-fit">
         <button
           onClick={() => setActiveTab("orders")}
-          className={`px-6 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${activeTab === "orders" ? "bg-white dark:bg-slate-800 text-brand-primary shadow-sm" : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"}`}
+          className={`px-6 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${activeTab === "orders" ? "bg-white dark:bg-slate-800 text-brand-primary dark:text-sky-400 shadow-sm" : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"}`}
         >
           Ordens de Compra
         </button>
         <button
           onClick={() => setActiveTab("suppliers")}
-          className={`px-6 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${activeTab === "suppliers" ? "bg-white dark:bg-slate-800 text-brand-primary shadow-sm" : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"}`}
+          className={`px-6 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${activeTab === "suppliers" ? "bg-white dark:bg-slate-800 text-brand-primary dark:text-sky-400 shadow-sm" : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"}`}
         >
           Fornecedores
         </button>
         <button
           onClick={() => setActiveTab("online")}
-          className={`px-6 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${activeTab === "online" ? "bg-white dark:bg-slate-800 text-brand-primary shadow-sm" : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"}`}
+          className={`px-6 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${activeTab === "online" ? "bg-white dark:bg-slate-800 text-brand-primary dark:text-sky-400 shadow-sm" : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"}`}
         >
           Compras Diversas
         </button>
@@ -239,7 +239,7 @@ export function ProcurementView({
         <>
           <div className="relative group">
             <Search
-              className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-brand-primary transition-colors"
+              className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-brand-primary dark:group-focus-within:text-sky-400 transition-colors"
               size={18}
             />
             <input
@@ -265,13 +265,13 @@ export function ProcurementView({
             >
               <div>
                 <div className="flex justify-between items-start mb-4">
-                  <div className="w-12 h-12 rounded-2xl bg-brand-primary/10 flex items-center justify-center text-brand-primary flex-shrink-0">
+                  <div className="w-12 h-12 rounded-2xl bg-brand-primary/10 dark:bg-sky-500/15 flex items-center justify-center text-brand-primary dark:text-sky-400 flex-shrink-0">
                     <Building2 size={24} />
                   </div>
                   <div className="flex gap-1">
                     <button
                       onClick={() => onEditSupplier(supplier.id)}
-                      className="p-2 text-slate-400 hover:text-brand-primary hover:bg-brand-primary/10 rounded-xl transition-all"
+                      className="p-2 text-slate-400 hover:text-brand-primary dark:hover:text-sky-400 hover:bg-brand-primary/10 dark:hover:bg-sky-500/15 rounded-xl transition-all"
                     >
                       <Edit2 size={16} />
                     </button>
@@ -416,7 +416,7 @@ export function ProcurementView({
                         </button>
                       </>
                     )}
-                    <button className="p-1.5 bg-slate-50 dark:bg-slate-900 text-slate-400 hover:text-brand-primary rounded-xl transition-all">
+                    <button className="p-1.5 bg-slate-50 dark:bg-slate-900 text-slate-400 hover:text-brand-primary dark:hover:text-sky-400 rounded-xl transition-all">
                       <Eye size={14} />
                     </button>
                   </div>

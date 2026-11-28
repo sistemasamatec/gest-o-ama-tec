@@ -84,10 +84,10 @@ interface MarketZoneIntelligenceViewProps {
 
 export function MarketZoneIntelligenceSkeleton({ darkMode = false }: { darkMode?: boolean }) {
   return (
-    <div className={`min-h-screen p-4 md:p-8 animate-pulse ${darkMode ? "bg-slate-950 text-slate-100" : "bg-slate-50 text-slate-900"}`}>
+    <div className={`min-h-full p-2 sm:p-4 animate-pulse bg-transparent ${darkMode ? "text-slate-100" : "text-slate-900"}`}>
       <div className="max-w-7xl mx-auto space-y-6">
         {/* Top Header Skeleton */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 glass-card p-6 rounded-2xl">
           <div className="space-y-3">
             <div className="flex items-center gap-2">
               <div className="h-5 w-28 bg-slate-200 dark:bg-slate-800 rounded-full" />
@@ -537,10 +537,10 @@ export function MarketZoneIntelligenceView({
     : [];
 
   return (
-    <div className={`min-h-screen p-4 md:p-8 ${darkMode ? "bg-slate-950 text-slate-100" : "bg-slate-50 text-slate-900"}`}>
+    <div className={`min-h-full p-2 sm:p-4 bg-transparent ${darkMode ? "text-slate-100" : "text-slate-900"}`}>
       {/* Top Banner & Header */}
       <div className="max-w-7xl mx-auto space-y-6">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 glass-card p-6 rounded-2xl">
           <div>
             <div className="flex items-center gap-2 mb-1">
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase bg-brand-accent/10 text-brand-accent">

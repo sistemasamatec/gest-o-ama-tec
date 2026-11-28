@@ -83,8 +83,8 @@ const CustomWeeklyTooltip = ({ active, payload, label }: any) => {
     }
 
     return (
-      <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-xl space-y-2 text-slate-800 dark:text-slate-100">
-        <p className="text-xs font-black text-slate-400 dark:text-slate-500 uppercase tracking-wider">{label}</p>
+      <div className="glass-panel bg-white/92 dark:bg-[#0f172a]/90 p-4 rounded-2xl space-y-2 text-slate-800 dark:text-slate-100 tabular-nums">
+        <p className="text-xs font-black text-slate-400 dark:text-slate-400 uppercase tracking-wider">{label}</p>
         <div className="space-y-1">
           <div className="flex items-center justify-between gap-8">
             <span className="text-xs font-bold text-slate-500 dark:text-slate-400">Esta Semana:</span>
@@ -92,12 +92,12 @@ const CustomWeeklyTooltip = ({ active, payload, label }: any) => {
           </div>
           <div className="flex items-center justify-between gap-8">
             <span className="text-xs font-bold text-slate-500 dark:text-slate-400">Semana Anterior:</span>
-            <span className="text-sm font-black text-slate-450 dark:text-slate-400">Kz {safeFmt(previous)}</span>
+            <span className="text-sm font-black text-slate-500 dark:text-slate-400">Kz {safeFmt(previous)}</span>
           </div>
           {(previous > 0 || current > 0) && (
-            <div className="pt-1.5 border-t border-slate-50 dark:border-slate-700/50 flex items-center justify-between gap-8">
+            <div className="pt-1.5 border-t border-slate-200/50 dark:border-white/10 flex items-center justify-between gap-8">
               <span className="text-xs font-bold text-slate-500 dark:text-slate-400">Variação:</span>
-              <span className={`text-xs font-black px-1.5 py-0.5 rounded-md ${diffPercent >= 0 ? 'bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400' : 'bg-rose-50 dark:bg-rose-950/30 text-rose-600 dark:text-rose-400'}`}>
+              <span className={`text-xs font-black px-1.5 py-0.5 rounded-md ${diffPercent >= 0 ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300' : 'bg-rose-500/15 text-rose-600 dark:text-rose-300'}`}>
                 {diffPercent >= 0 ? `+${diffPercent.toFixed(1)}%` : `${diffPercent.toFixed(1)}%`}
               </span>
             </div>
@@ -133,8 +133,8 @@ const CustomAnnualTooltip = ({ active, payload, label }: any) => {
     }
 
     return (
-      <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-xl space-y-3 text-slate-800 dark:text-slate-100">
-        <p className="text-xs font-black text-slate-400 dark:text-slate-500 uppercase tracking-wider">{label}</p>
+      <div className="glass-panel bg-white/92 dark:bg-[#0f172a]/90 p-4 rounded-2xl space-y-3 text-slate-800 dark:text-slate-100 tabular-nums">
+        <p className="text-xs font-black text-slate-400 dark:text-slate-400 uppercase tracking-wider">{label}</p>
         
         <div className="space-y-2">
           {/* Receitas row */}
@@ -144,7 +144,7 @@ const CustomAnnualTooltip = ({ active, payload, label }: any) => {
               <span className="text-sm font-black text-emerald-500">Kz {safeFmt(currentReceitas)}</span>
             </div>
             {(previousReceitas > 0 || currentReceitas > 0) && (
-              <div className="flex items-center justify-between text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
+              <div className="flex items-center justify-between text-[11px] text-slate-400 dark:text-slate-400 mt-0.5">
                 <span>Período Anterior:</span>
                 <span className={`font-bold ${recDiffPercent >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
                   {recDiffPercent >= 0 ? `+${recDiffPercent.toFixed(1)}%` : `${recDiffPercent.toFixed(1)}%`}
@@ -154,13 +154,13 @@ const CustomAnnualTooltip = ({ active, payload, label }: any) => {
           </div>
 
           {/* Despesas row */}
-          <div className="pt-1.5 border-t border-slate-50 dark:border-slate-700/50 flex flex-col">
+          <div className="pt-1.5 border-t border-slate-200/50 dark:border-white/10 flex flex-col">
             <div className="flex items-center justify-between gap-8">
               <span className="text-xs font-bold text-slate-500 dark:text-slate-400">Despesas:</span>
               <span className="text-sm font-black text-rose-500">Kz {safeFmt(currentDespesas)}</span>
             </div>
             {(previousDespesas > 0 || currentDespesas > 0) && (
-              <div className="flex items-center justify-between text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
+              <div className="flex items-center justify-between text-[11px] text-slate-400 dark:text-slate-400 mt-0.5">
                 <span>Período Anterior:</span>
                 <span className={`font-bold ${desDiffPercent >= 0 ? 'text-rose-500' : 'text-emerald-500'}`}>
                   {desDiffPercent >= 0 ? `+${desDiffPercent.toFixed(1)}%` : `${desDiffPercent.toFixed(1)}%`}
@@ -183,6 +183,7 @@ interface DashboardProps {
   bankBalance: number;
   cutoffSettings?: { cutOffDate: string, balances: Record<string, number> };
   companyInfo?: any;
+  userName?: string;
   equipment?: any[];
   clients?: any[];
   invoices?: Invoice[];
@@ -202,38 +203,38 @@ export function DashboardSkeleton() {
       {/* Title Header Skeleton */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-2">
-          <div className="h-7 w-56 bg-slate-200 dark:bg-slate-800 rounded-xl" />
-          <div className="h-3.5 w-72 bg-slate-100 dark:bg-slate-800/60 rounded-md" />
+          <div className="h-7 w-56 bg-slate-200/80 dark:bg-white/10 rounded-xl" />
+          <div className="h-3.5 w-72 bg-slate-100/80 dark:bg-white/5 rounded-md" />
         </div>
-        <div className="h-10 w-44 bg-slate-200 dark:bg-slate-800 rounded-xl" />
+        <div className="h-10 w-44 bg-slate-200/80 dark:bg-white/10 rounded-xl" />
       </div>
 
       {/* Motivational Banner Skeleton */}
-      <div className="bg-slate-200/80 dark:bg-[#161c28] border border-slate-200/60 dark:border-slate-800/80 rounded-2xl p-6 relative overflow-hidden">
-        <div className="flex flex-col md:flex-row gap-6 items-start md:items-center justify-between">
-          <div className="space-y-4 flex-1 w-full">
-            <div className="h-5 w-36 bg-slate-300 dark:bg-slate-700/80 rounded-full" />
+      <div className="glass-card rounded-3xl p-5 sm:p-6 relative overflow-hidden">
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-center">
+          <div className="xl:col-span-5 space-y-3">
+            <div className="h-5 w-36 bg-slate-300/70 dark:bg-white/10 rounded-full" />
             <div className="space-y-2">
-              <div className="h-8 w-3/4 max-w-md bg-slate-300 dark:bg-slate-700 rounded-xl" />
-              <div className="h-4 w-1/2 max-w-sm bg-slate-300/60 dark:bg-slate-700/50 rounded-md" />
+              <div className="h-7 w-4/5 bg-slate-300/70 dark:bg-white/10 rounded-xl" />
+              <div className="h-4 w-3/4 bg-slate-300/50 dark:bg-white/5 rounded-md" />
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-6 w-full max-w-2xl">
-              <div className="bg-white/60 dark:bg-slate-800/60 rounded-xl p-4 border border-slate-200/50 dark:border-slate-700/50 space-y-3">
-                <div className="flex justify-between items-center">
-                  <div className="h-3 w-20 bg-slate-300 dark:bg-slate-700 rounded" />
-                  <div className="h-3 w-8 bg-slate-300 dark:bg-slate-700 rounded" />
-                </div>
-                <div className="h-1.5 w-full bg-slate-300/50 dark:bg-slate-700/50 rounded-full" />
-                <div className="h-3 w-32 bg-slate-300 dark:bg-slate-700 rounded" />
+          </div>
+          <div className="xl:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3.5 w-full">
+            <div className="bg-white/60 dark:bg-white/[0.05] rounded-2xl p-4 border border-slate-200/50 dark:border-white/10 space-y-3">
+              <div className="flex justify-between items-center">
+                <div className="h-3 w-20 bg-slate-300/70 dark:bg-white/10 rounded" />
+                <div className="h-3 w-8 bg-slate-300/70 dark:bg-white/10 rounded" />
               </div>
-              <div className="bg-white/60 dark:bg-slate-800/60 rounded-xl p-4 border border-slate-200/50 dark:border-slate-700/50 space-y-3">
-                <div className="flex justify-between items-center">
-                  <div className="h-3 w-20 bg-slate-300 dark:bg-slate-700 rounded" />
-                  <div className="h-3 w-8 bg-slate-300 dark:bg-slate-700 rounded" />
-                </div>
-                <div className="h-1.5 w-full bg-slate-300/50 dark:bg-slate-700/50 rounded-full" />
-                <div className="h-3 w-32 bg-slate-300 dark:bg-slate-700 rounded" />
+              <div className="h-2 w-full bg-slate-300/50 dark:bg-white/10 rounded-full" />
+              <div className="h-3 w-32 bg-slate-300/70 dark:bg-white/10 rounded" />
+            </div>
+            <div className="bg-white/60 dark:bg-white/[0.05] rounded-2xl p-4 border border-slate-200/50 dark:border-white/10 space-y-3">
+              <div className="flex justify-between items-center">
+                <div className="h-3 w-20 bg-slate-300/70 dark:bg-white/10 rounded" />
+                <div className="h-3 w-8 bg-slate-300/70 dark:bg-white/10 rounded" />
               </div>
+              <div className="h-2 w-full bg-slate-300/50 dark:bg-white/10 rounded-full" />
+              <div className="h-3 w-32 bg-slate-300/70 dark:bg-white/10 rounded" />
             </div>
           </div>
         </div>
@@ -244,15 +245,15 @@ export function DashboardSkeleton() {
         {[1, 2, 3, 4].map((i) => (
           <div
             key={i}
-            className="bg-white dark:bg-[#161c28] p-4 rounded-2xl border border-slate-200/60 dark:border-slate-800/80 shadow-sm space-y-4"
+            className="glass-card p-4 rounded-2xl space-y-4"
           >
             <div className="space-y-1.5">
-              <div className="h-3.5 w-28 bg-slate-200 dark:bg-slate-800 rounded" />
-              <div className="h-2.5 w-40 bg-slate-100 dark:bg-slate-800/60 rounded" />
+              <div className="h-3.5 w-28 bg-slate-200/80 dark:bg-white/10 rounded" />
+              <div className="h-2.5 w-40 bg-slate-100/80 dark:bg-white/5 rounded" />
             </div>
             <div className="flex justify-between items-end pt-2">
-              <div className="h-7 w-32 bg-slate-200 dark:bg-slate-800 rounded-lg" />
-              <div className="h-5 w-16 bg-slate-100 dark:bg-slate-800/60 rounded-lg" />
+              <div className="h-7 w-32 bg-slate-200/80 dark:bg-white/10 rounded-lg" />
+              <div className="h-5 w-16 bg-slate-100/80 dark:bg-white/5 rounded-lg" />
             </div>
           </div>
         ))}
@@ -263,12 +264,12 @@ export function DashboardSkeleton() {
         {[1, 2, 3].map((i) => (
           <div
             key={i}
-            className="bg-white dark:bg-[#161c28] p-5 rounded-2xl border border-slate-200/60 dark:border-slate-800/80 shadow-sm flex items-center gap-4"
+            className="glass-card p-5 rounded-2xl flex items-center gap-4"
           >
-            <div className="w-12 h-12 rounded-xl bg-slate-200 dark:bg-slate-800 shrink-0" />
+            <div className="w-12 h-12 rounded-xl bg-slate-200/80 dark:bg-white/10 shrink-0" />
             <div className="space-y-2 flex-1">
-              <div className="h-4 w-28 bg-slate-200 dark:bg-slate-800 rounded" />
-              <div className="h-3 w-40 bg-slate-100 dark:bg-slate-800/60 rounded" />
+              <div className="h-4 w-28 bg-slate-200/80 dark:bg-white/10 rounded" />
+              <div className="h-3 w-40 bg-slate-100/80 dark:bg-white/5 rounded" />
             </div>
           </div>
         ))}
@@ -279,23 +280,23 @@ export function DashboardSkeleton() {
         {[1, 2].map((i) => (
           <div
             key={i}
-            className="bg-white dark:bg-[#161c28] p-5 rounded-2xl border border-slate-200/60 dark:border-slate-800/80 shadow-sm space-y-4"
+            className="glass-card p-5 rounded-2xl space-y-4"
           >
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800/60">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-200/60 dark:border-white/10">
               <div className="space-y-1.5">
-                <div className="h-4 w-36 bg-slate-200 dark:bg-slate-800 rounded" />
-                <div className="h-2.5 w-52 bg-slate-100 dark:bg-slate-800/60 rounded" />
+                <div className="h-4 w-36 bg-slate-200/80 dark:bg-white/10 rounded" />
+                <div className="h-2.5 w-52 bg-slate-100/80 dark:bg-white/5 rounded" />
               </div>
-              <div className="h-7 w-24 bg-slate-100 dark:bg-slate-800/60 rounded-xl" />
+              <div className="h-7 w-24 bg-slate-100/80 dark:bg-white/5 rounded-xl" />
             </div>
-            <div className="h-[250px] w-full bg-slate-50 dark:bg-slate-800/20 rounded-xl flex items-end justify-between p-6 gap-3">
+            <div className="h-[250px] w-full bg-white/40 dark:bg-white/[0.03] rounded-xl flex items-end justify-between p-6 gap-3">
               {[40, 65, 30, 85, 50, 95, 70].map((h, idx) => (
                 <div key={idx} className="flex-1 flex flex-col items-center gap-2">
                   <div
-                    className="w-full max-w-[28px] bg-slate-200 dark:bg-slate-800 rounded-t-md"
+                    className="w-full max-w-[28px] bg-slate-200/80 dark:bg-white/10 rounded-t-md"
                     style={{ height: `${h}%` }}
                   />
-                  <div className="h-2.5 w-6 bg-slate-200 dark:bg-slate-800 rounded" />
+                  <div className="h-2.5 w-6 bg-slate-200/80 dark:bg-white/10 rounded" />
                 </div>
               ))}
             </div>
@@ -306,49 +307,49 @@ export function DashboardSkeleton() {
       {/* Recent Transactions & System Status Grid Skeleton */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
         {/* Recent Transactions Skeleton */}
-        <div className="xl:col-span-2 bg-white dark:bg-[#161c28] p-5 rounded-2xl border border-slate-200/60 dark:border-slate-800/80 shadow-sm space-y-4">
+        <div className="xl:col-span-2 glass-card p-5 rounded-2xl space-y-4">
           <div className="space-y-1.5">
-            <div className="h-4 w-44 bg-slate-200 dark:bg-slate-800 rounded" />
-            <div className="h-2.5 w-60 bg-slate-100 dark:bg-slate-800/60 rounded" />
+            <div className="h-4 w-44 bg-slate-200/80 dark:bg-white/10 rounded" />
+            <div className="h-2.5 w-60 bg-slate-100/80 dark:bg-white/5 rounded" />
           </div>
           <div className="space-y-3 pt-2">
-            <div className="h-8 w-full bg-slate-100 dark:bg-slate-800/60 rounded-xl" />
+            <div className="h-8 w-full bg-slate-100/80 dark:bg-white/5 rounded-xl" />
             {[1, 2, 3, 4, 5].map((row) => (
               <div
                 key={row}
-                className="h-10 w-full bg-slate-50 dark:bg-slate-800/30 rounded-xl flex items-center justify-between px-3 gap-4"
+                className="h-10 w-full bg-white/50 dark:bg-white/[0.03] rounded-xl flex items-center justify-between px-3 gap-4"
               >
-                <div className="h-3 w-16 bg-slate-200 dark:bg-slate-800 rounded" />
-                <div className="h-4 w-16 bg-slate-200 dark:bg-slate-800 rounded-md" />
-                <div className="h-3 w-36 bg-slate-200 dark:bg-slate-800 rounded" />
-                <div className="h-3 w-20 bg-slate-100 dark:bg-slate-800/60 rounded" />
-                <div className="h-3.5 w-24 bg-slate-200 dark:bg-slate-800 rounded" />
+                <div className="h-3 w-16 bg-slate-200/80 dark:bg-white/10 rounded" />
+                <div className="h-4 w-16 bg-slate-200/80 dark:bg-white/10 rounded-md" />
+                <div className="h-3 w-36 bg-slate-200/80 dark:bg-white/10 rounded" />
+                <div className="h-3 w-20 bg-slate-100/80 dark:bg-white/5 rounded" />
+                <div className="h-3.5 w-24 bg-slate-200/80 dark:bg-white/10 rounded" />
               </div>
             ))}
           </div>
         </div>
 
         {/* System Health Skeleton */}
-        <div className="bg-white dark:bg-[#161c28] p-5 rounded-2xl border border-slate-200/60 dark:border-slate-800/80 shadow-sm flex flex-col justify-between">
+        <div className="glass-card p-5 rounded-2xl flex flex-col justify-between">
           <div className="space-y-4">
-            <div className="h-4 w-44 bg-slate-200 dark:bg-slate-800 rounded" />
+            <div className="h-4 w-44 bg-slate-200/80 dark:bg-white/10 rounded" />
             <div className="space-y-3">
               {[1, 2, 3].map((i) => (
                 <div
                   key={i}
-                  className="h-12 w-full rounded-xl bg-slate-50 dark:bg-slate-800/30 border border-slate-100 dark:border-slate-800/40 p-3 flex items-center justify-between"
+                  className="h-12 w-full rounded-xl bg-white/50 dark:bg-white/[0.03] border border-slate-200/50 dark:border-white/10 p-3 flex items-center justify-between"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="w-4 h-4 rounded-full bg-slate-200 dark:bg-slate-800" />
-                    <div className="h-3 w-32 bg-slate-200 dark:bg-slate-800 rounded" />
+                    <div className="w-4 h-4 rounded-full bg-slate-200/80 dark:bg-white/10" />
+                    <div className="h-3 w-32 bg-slate-200/80 dark:bg-white/10 rounded" />
                   </div>
-                  <div className="h-5 w-16 bg-slate-200 dark:bg-slate-800 rounded-lg" />
+                  <div className="h-5 w-16 bg-slate-200/80 dark:bg-white/10 rounded-lg" />
                 </div>
               ))}
             </div>
           </div>
-          <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-800 flex justify-center">
-            <div className="h-3 w-48 bg-slate-100 dark:bg-slate-800/60 rounded" />
+          <div className="mt-6 pt-4 border-t border-slate-200/60 dark:border-white/10 flex justify-center">
+            <div className="h-3 w-48 bg-slate-100/80 dark:bg-white/5 rounded" />
           </div>
         </div>
       </div>
@@ -358,6 +359,7 @@ export function DashboardSkeleton() {
 
 export function Dashboard({
   companyInfo,
+  userName,
   equipment = [],
   clients = [],
   stats = {},
@@ -379,6 +381,13 @@ export function Dashboard({
   const [showSettings, setShowSettings] = useState(false);
   const [selectedYearTab, setSelectedYearTab] = useState<"current" | "previous">("current");
   const [isInitialLoading, setIsInitialLoading] = useState(true);
+
+  const greeting = useMemo(() => {
+    const hr = new Date().getHours();
+    if (hr < 12) return "Bom dia";
+    if (hr < 19) return "Boa tarde";
+    return "Boa noite";
+  }, []);
 
   // Monitor arrival of real Firestore data to transition smoothly from skeleton
   useEffect(() => {
@@ -650,54 +659,71 @@ export function Dashboard({
             key="motivational"
             className="animate-in fade-in slide-in-from-bottom-4 duration-500"
           >
-            <div className="bg-brand-primary rounded-2xl p-6 text-white shadow-lg relative overflow-hidden">
-              <div className="relative z-10 flex flex-col md:flex-row gap-6 items-start md:items-center justify-between">
-                <div className="space-y-4 flex-1">
-                  <div className="inline-flex items-center gap-2 px-3 py-1 bg-white/20 backdrop-blur-md rounded-full text-[10px] font-black uppercase tracking-widest">
-                    <Rocket size={12} className="text-amber-300 animate-bounce" />
-                    <span>Progresso Mensal</span>
+            <div className="rounded-3xl p-5 sm:p-6 relative overflow-hidden backdrop-blur-2xl border border-white/85 dark:border-white/15 shadow-[0_16px_40px_rgba(15,23,42,0.08)] dark:shadow-[0_20px_50px_rgba(2,6,23,0.55)] bg-gradient-to-br from-white/88 via-sky-50/75 to-indigo-50/70 dark:from-[#0b132b]/90 dark:via-[#111c3a]/86 dark:to-[#172554]/85">
+              <div className="pointer-events-none absolute -top-20 -right-16 w-64 h-64 rounded-full bg-sky-400/20 dark:bg-sky-400/18 blur-3xl" />
+              <div className="pointer-events-none absolute -bottom-24 -left-12 w-56 h-56 rounded-full bg-indigo-400/15 dark:bg-indigo-500/20 blur-3xl" />
+
+              <div className="relative z-10 grid grid-cols-1 xl:grid-cols-12 gap-5 items-center">
+                {/* Summary & Headline */}
+                <div className="xl:col-span-5 space-y-3 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-brand-accent/10 dark:bg-white/12 border border-brand-accent/20 dark:border-white/20 backdrop-blur-md rounded-full text-[10px] font-black uppercase tracking-widest text-brand-700 dark:text-sky-200">
+                      <Rocket size={12} className="text-brand-600 dark:text-amber-300 shrink-0" />
+                      <span>Progresso Mensal</span>
+                    </div>
+
+                    {revenueGrowth > 0 && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 tabular-nums">
+                        <TrendingUp size={11} />
+                        +{revenueGrowth.toFixed(1)}%
+                      </span>
+                    )}
                   </div>
 
                   <div>
-                    <h2 className="text-2xl sm:text-3xl font-black tracking-tight mb-2">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-indigo-200/80 mb-1">
+                      Faturação Acumulada ({currentMonth})
+                    </p>
+                    <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 dark:text-white tabular-nums leading-tight">
                       Faturou Kz {safeFmt(stats.monthlyRevenue)} este mês!
                     </h2>
-                    <p className="text-indigo-100/90 text-sm font-medium max-w-xl leading-relaxed">
+                    <p className="text-slate-600 dark:text-indigo-100/85 text-xs sm:text-sm font-medium mt-2 leading-relaxed">
                       {revenueGrowth > 0 ? (
                         <>
                           O seu negócio cresceu{" "}
-                          <strong className="text-white font-bold">
+                          <strong className="text-slate-900 dark:text-white font-bold tabular-nums">
                             {revenueGrowth.toFixed(1)}%
                           </strong>{" "}
                           em receita este mês. Ótimo trabalho!
                         </>
                       ) : (
                         <>
-                          Continue acompanhando seus resultados para bater as metas e garantir o crescimento do seu negócio.
+                          Acompanhe as metas semanal e mensal em tempo real para acelerar os resultados do seu negócio.
                         </>
                       )}
                     </p>
                   </div>
+                </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-6 w-full max-w-2xl">
-                    <GoalProgress
-                      id="dashboard-weekly-goal"
-                      title="Meta Semanal"
-                      current={weeklyRevenue}
-                      target={weeklyTarget}
-                      periodLabel="Semana Atual"
-                      className="bg-white/10 dark:bg-white/10 backdrop-blur-md border-white/15 text-white [&_h3]:text-white [&_p]:text-indigo-200 [&_span]:text-white [&_strong]:text-white"
-                    />
+                {/* Goal Progress Cards */}
+                <div className="xl:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3.5 w-full">
+                  <GoalProgress
+                    id="dashboard-weekly-goal"
+                    title="Meta Semanal"
+                    current={weeklyRevenue}
+                    target={weeklyTarget}
+                    periodLabel="Semana Atual"
+                    className="!bg-white/75 dark:!bg-white/[0.06] !border-slate-200/80 dark:!border-white/15 !shadow-xs hover:-translate-y-0.5 hover:!shadow-md"
+                  />
 
-                    <GoalProgress
-                      id="dashboard-monthly-goal"
-                      title="Meta Mensal"
-                      current={stats.monthlyRevenue || 0}
-                      target={monthlyTarget}
-                      periodLabel="Mês Corrente"
-                      className="bg-white/10 dark:bg-white/10 backdrop-blur-md border-white/15 text-white [&_h3]:text-white [&_p]:text-indigo-200 [&_span]:text-white [&_strong]:text-white"
-                    />
-                  </div>
+                  <GoalProgress
+                    id="dashboard-monthly-goal"
+                    title="Meta Mensal"
+                    current={stats.monthlyRevenue || 0}
+                    target={monthlyTarget}
+                    periodLabel="Mês Corrente"
+                    className="!bg-white/75 dark:!bg-white/[0.06] !border-slate-200/80 dark:!border-white/15 !shadow-xs hover:-translate-y-0.5 hover:!shadow-md"
+                  />
                 </div>
               </div>
             </div>
@@ -757,14 +783,14 @@ export function Dashboard({
                 <button
                   type="button"
                   onClick={() => setSelectedYearTab("current")}
-                  className={`px-2 py-0.5 text-[10px] font-black uppercase tracking-wider rounded-md transition-all cursor-pointer ${selectedYearTab === "current" ? "bg-white dark:bg-slate-700 text-slate-950 dark:text-white shadow-sm" : "text-slate-500"}`}
+                  className={`px-2 py-0.5 text-[10px] font-black uppercase tracking-wider rounded-md transition-all cursor-pointer ${selectedYearTab === "current" ? "bg-white dark:bg-slate-700 text-slate-950 dark:text-white shadow-sm" : "text-slate-500 dark:text-slate-300"}`}
                 >
                   Este Ano
                 </button>
                 <button
                   type="button"
                   onClick={() => setSelectedYearTab("previous")}
-                  className={`px-2 py-0.5 text-[10px] font-black uppercase tracking-wider rounded-md transition-all cursor-pointer ${selectedYearTab === "previous" ? "bg-white dark:bg-slate-700 text-slate-950 dark:text-white shadow-sm" : "text-slate-500"}`}
+                  className={`px-2 py-0.5 text-[10px] font-black uppercase tracking-wider rounded-md transition-all cursor-pointer ${selectedYearTab === "previous" ? "bg-white dark:bg-slate-700 text-slate-950 dark:text-white shadow-sm" : "text-slate-500 dark:text-slate-300"}`}
                 >
                   Ano Anterior
                 </button>
@@ -801,16 +827,16 @@ export function Dashboard({
 
   return (
     <div className="space-y-6">
-      {/* Title Header with date/time */}
+      {/* Title Header with greeting and date/time */}
       <PageHeader
         id="dashboard-header"
         title="Painel de Controlo"
-        subtitle={new Date().toLocaleDateString("pt-AO", { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+        subtitle={`${greeting}${userName ? `, ${userName.split(" ")[0]}` : ""} • ${new Date().toLocaleDateString("pt-AO", { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}`}
         actions={
           <button
             type="button"
             onClick={() => setShowSettings(true)}
-            className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-slate-800 border border-slate-200/60 dark:border-slate-700 rounded-xl text-[10px] font-black uppercase tracking-widest text-slate-600 dark:text-slate-400 shadow-sm hover:shadow-md transition-all active:scale-95 cursor-pointer"
+            className="flex items-center gap-2 px-4 py-2 bg-white/75 dark:bg-white/[0.07] backdrop-blur-xl border border-slate-200/75 dark:border-white/12 rounded-xl text-[10px] font-black uppercase tracking-widest text-slate-600 dark:text-slate-200 shadow-xs hover:bg-white dark:hover:bg-white/[0.12] hover:shadow-md transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
           >
             <Filter size={14} />
             Personalizar Painel
@@ -843,7 +869,7 @@ export function Dashboard({
           title="Faturado (Ano)"
           subtitle="Receita Total do Ano Fiscal"
           value={`Kz ${safeFmt(yearlyRevenue)}`}
-          icon={<Award size={18} className="text-brand-primary" />}
+          icon={<Award size={18} className="text-brand-600 dark:text-sky-400" />}
           badge={
             <span className="text-[10px] font-black uppercase tracking-widest bg-brand-500/10 text-brand-500 px-2 py-0.5 rounded-lg">
               Ano Fiscal
@@ -894,9 +920,9 @@ export function Dashboard({
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 animate-in fade-in slide-in-from-bottom-4 duration-500">
         <button
           onClick={onAddIncome}
-          className="bg-white dark:bg-[#161c28] p-5 rounded-2xl border border-slate-200/60 dark:border-slate-800/80 shadow-sm hover:-translate-y-0.5 transition-all duration-300 group flex items-center gap-4 text-left cursor-pointer"
+          className="glass-card p-5 rounded-2xl hover:-translate-y-0.5 hover:shadow-lg transition-all duration-300 group flex items-center gap-4 text-left cursor-pointer"
         >
-          <div className="w-12 h-12 rounded-xl bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 flex items-center justify-center group-hover:scale-110 transition-transform animate-none">
+          <div className="w-12 h-12 rounded-xl bg-emerald-500/12 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center group-hover:scale-105 transition-transform shrink-0">
             <TrendingUp size={24} />
           </div>
           <div>
@@ -911,9 +937,9 @@ export function Dashboard({
 
         <button
           onClick={onAddExpense}
-          className="bg-white dark:bg-[#161c28] p-5 rounded-2xl border border-slate-200/60 dark:border-slate-800/80 shadow-sm hover:-translate-y-0.5 transition-all duration-300 group flex items-center gap-4 text-left cursor-pointer"
+          className="glass-card p-5 rounded-2xl hover:-translate-y-0.5 hover:shadow-lg transition-all duration-300 group flex items-center gap-4 text-left cursor-pointer"
         >
-          <div className="w-12 h-12 rounded-xl bg-red-50 dark:bg-red-900/30 text-red-600 flex items-center justify-center group-hover:scale-110 transition-transform animate-none">
+          <div className="w-12 h-12 rounded-xl bg-red-500/12 border border-red-500/20 text-red-600 dark:text-red-400 flex items-center justify-center group-hover:scale-105 transition-transform shrink-0">
             <TrendingDown size={24} />
           </div>
           <div>
@@ -928,9 +954,9 @@ export function Dashboard({
 
         <button
           onClick={onAddInvoice}
-          className="bg-white dark:bg-[#161c28] p-5 rounded-2xl border border-slate-200/60 dark:border-slate-800/80 shadow-sm hover:-translate-y-0.5 transition-all duration-300 group flex items-center gap-4 text-left cursor-pointer"
+          className="glass-card p-5 rounded-2xl hover:-translate-y-0.5 hover:shadow-lg transition-all duration-300 group flex items-center gap-4 text-left cursor-pointer"
         >
-          <div className="w-12 h-12 rounded-xl bg-brand-50 dark:bg-brand-900/30 text-brand-600 flex items-center justify-center group-hover:scale-110 transition-transform animate-none">
+          <div className="w-12 h-12 rounded-xl bg-brand-500/12 border border-brand-500/20 text-brand-600 dark:text-brand-400 flex items-center justify-center group-hover:scale-105 transition-transform shrink-0">
             <FileText size={24} />
           </div>
           <div>
@@ -945,15 +971,15 @@ export function Dashboard({
       </div>
 
       {lowStockItems.length > 0 && (
-        <div className="bg-red-50/50 dark:bg-red-900/10 border border-red-100 dark:border-red-900/30 p-4 rounded-2xl flex items-center gap-4 animate-in fade-in slide-in-from-top-4 duration-500">
-          <div className="w-12 h-12 bg-red-100 dark:bg-red-900/40 rounded-xl flex items-center justify-center text-red-600 dark:text-red-400 shrink-0">
+        <div className="bg-red-500/10 dark:bg-red-500/10 backdrop-blur-xl border border-red-500/25 p-4 rounded-2xl flex items-center gap-4 animate-in fade-in slide-in-from-top-4 duration-500">
+          <div className="w-12 h-12 bg-red-500/15 border border-red-500/25 rounded-xl flex items-center justify-center text-red-600 dark:text-red-400 shrink-0">
             <AlertCircle size={24} />
           </div>
           <div className="flex-1">
             <h3 className="text-sm font-black text-red-900 dark:text-red-100 uppercase tracking-wider">
               Atenção: Stock Crítico
             </h3>
-            <p className="text-xs text-red-700 dark:text-red-300 font-medium">
+            <p className="text-xs text-red-700 dark:text-red-300 font-medium tabular-nums">
               Existem {lowStockItems.length} itens com stock abaixo do limite mínimo.
             </p>
           </div>
@@ -961,15 +987,15 @@ export function Dashboard({
       )}
 
       {overdueEquipment.length > 0 && (
-        <div className="bg-orange-50/50 dark:bg-orange-900/10 border border-orange-100 dark:border-orange-900/30 p-4 rounded-2xl flex flex-col md:flex-row md:items-center gap-4 animate-in fade-in slide-in-from-top-4 duration-500">
-          <div className="w-12 h-12 bg-orange-100 dark:bg-orange-900/40 rounded-xl flex items-center justify-center text-orange-600 dark:text-orange-400 shrink-0">
+        <div className="bg-orange-500/10 dark:bg-orange-500/10 backdrop-blur-xl border border-orange-500/25 p-4 rounded-2xl flex flex-col md:flex-row md:items-center gap-4 animate-in fade-in slide-in-from-top-4 duration-500">
+          <div className="w-12 h-12 bg-orange-500/15 border border-orange-500/25 rounded-xl flex items-center justify-center text-orange-600 dark:text-orange-400 shrink-0">
             <AlertCircle size={24} />
           </div>
           <div className="flex-1">
             <h3 className="text-sm font-black text-orange-900 dark:text-orange-100 uppercase tracking-wider">
               Atenção: Manutenção Preventiva Atrasada
             </h3>
-            <p className="text-xs text-orange-700 dark:text-orange-300 font-medium mt-1">
+            <p className="text-xs text-orange-700 dark:text-orange-300 font-medium mt-1 tabular-nums">
               Existem {overdueEquipment.length} equipamentos com manutenção preventiva em atraso.
             </p>
           </div>
@@ -987,7 +1013,7 @@ export function Dashboard({
                    href={`https://wa.me/${formattedPhone}?text=${message}`}
                    target="_blank"
                    rel="noopener noreferrer"
-                   className="text-[10px] font-black text-orange-600 dark:text-orange-400 uppercase tracking-widest bg-white dark:bg-slate-800 px-3 py-1.5 rounded-lg border border-orange-100 dark:border-orange-900/30 shadow-sm transition-all hover:bg-orange-50 dark:hover:bg-orange-900/50 flex items-center gap-1"
+                   className="text-[10px] font-black text-orange-600 dark:text-orange-300 uppercase tracking-widest bg-white/80 dark:bg-white/[0.08] px-3 py-1.5 rounded-lg border border-orange-200/70 dark:border-orange-500/30 shadow-xs transition-all hover:bg-white dark:hover:bg-orange-500/20 flex items-center gap-1 whitespace-nowrap"
                    title={`Contactar ${client.name}`}
                  >
                    WhatsApp {client.name.split(' ')[0]}
@@ -1007,13 +1033,13 @@ export function Dashboard({
       {/* Recent Transactions & System Status Grid */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
         {/* Recent Transactions */}
-        <div className="xl:col-span-2 bg-white dark:bg-[#161c28] p-5 rounded-2xl border border-slate-200/60 dark:border-slate-800/80 shadow-sm">
+        <div className="xl:col-span-2 glass-card p-5 rounded-2xl">
           <div className="flex items-center justify-between mb-4">
             <div>
               <h2 className="text-base font-black text-slate-800 dark:text-slate-100 uppercase tracking-wider">
                 Transações Recentes
               </h2>
-              <p className="text-[10px] font-bold text-slate-400 dark:text-slate-500 mt-0.5">
+              <p className="text-[10px] font-bold text-slate-400 dark:text-slate-400 mt-0.5">
                 Histórico das últimas 10 transações do ERP
               </p>
             </div>
@@ -1025,40 +1051,40 @@ export function Dashboard({
         </div>
 
         {/* System Health / AGT Submissions */}
-        <div className="bg-white dark:bg-[#161c28] p-5 rounded-2xl border border-slate-200/60 dark:border-slate-800/80 shadow-sm flex flex-col justify-between">
+        <div className="glass-card p-5 rounded-2xl flex flex-col justify-between">
           <div>
             <h2 className="text-base font-black text-slate-800 dark:text-slate-100 uppercase tracking-wider mb-4">
               Estado do Sistema & AGT
             </h2>
-            <div className="space-y-4">
-              <div className="flex items-center justify-between p-3 rounded-xl bg-emerald-500/5 border border-emerald-500/10">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
                 <div className="flex items-center gap-3">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                  <span className="text-xs font-black uppercase text-slate-700 dark:text-slate-300">Modulo de Faturação AGT</span>
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0"></span>
+                  <span className="text-xs font-black uppercase text-slate-700 dark:text-slate-200">Modulo de Faturação AGT</span>
                 </div>
                 <Badge variant="success">ONLINE</Badge>
               </div>
 
-              <div className="flex items-center justify-between p-3 rounded-xl bg-slate-500/5 border border-slate-500/10">
+              <div className="flex items-center justify-between p-3 rounded-xl bg-white/60 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/10">
                 <div className="flex items-center gap-3">
-                  <Database size={16} className="text-brand-accent" />
-                  <span className="text-xs font-black uppercase text-slate-700 dark:text-slate-300">Base de Dados Firestore</span>
+                  <Database size={16} className="text-brand-accent shrink-0" />
+                  <span className="text-xs font-black uppercase text-slate-700 dark:text-slate-200">Base de Dados Firestore</span>
                 </div>
                 <Badge variant="neutral">LIGADO</Badge>
               </div>
 
-              <div className="flex items-center justify-between p-3 rounded-xl bg-slate-500/5 border border-slate-500/10">
+              <div className="flex items-center justify-between p-3 rounded-xl bg-white/60 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/10">
                 <div className="flex items-center gap-3">
-                  <ShieldCheck size={16} className="text-emerald-500" />
-                  <span className="text-xs font-black uppercase text-slate-700 dark:text-slate-300">Regulamento Decretos 312/18 + 71/25</span>
+                  <ShieldCheck size={16} className="text-emerald-500 shrink-0" />
+                  <span className="text-xs font-black uppercase text-slate-700 dark:text-slate-200">Regulamento Decretos 312/18 + 71/25</span>
                 </div>
                 <Badge variant="success">CERTIFICADO</Badge>
               </div>
             </div>
           </div>
 
-          <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-800">
-            <p className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest text-center">
+          <div className="mt-6 pt-4 border-t border-slate-200/60 dark:border-white/10">
+            <p className="text-[10px] font-black text-slate-400 dark:text-slate-400 uppercase tracking-widest text-center">
               Sistema AmaTec Gestão Tec • Angola
             </p>
           </div>
@@ -1093,28 +1119,28 @@ function StatCard({
   const getIconColor = () => {
     switch (color) {
       case "brand":
-        return "text-brand-600 bg-brand-50 dark:text-brand-400 dark:bg-brand-900/30";
+        return "text-brand-600 bg-brand-500/12 border-brand-500/20 dark:text-brand-400";
       case "danger":
-        return "text-red-600 bg-red-50 dark:text-red-400 dark:bg-red-900/30";
+        return "text-red-600 bg-red-500/12 border-red-500/20 dark:text-red-400";
       case "success":
       case "emerald":
-        return "text-emerald-600 bg-emerald-50 dark:text-emerald-400 dark:bg-emerald-900/30";
+        return "text-emerald-600 bg-emerald-500/12 border-emerald-500/20 dark:text-emerald-400";
       case "warning":
-        return "text-amber-600 bg-amber-50 dark:text-amber-400 dark:bg-amber-900/30";
+        return "text-amber-600 bg-amber-500/12 border-amber-500/20 dark:text-amber-400";
       default:
-        return "text-slate-600 bg-slate-50 dark:text-slate-400 dark:bg-slate-800/50";
+        return "text-slate-600 bg-white/70 border-slate-200/60 dark:text-slate-300 dark:bg-white/[0.06] dark:border-white/10";
     }
   };
 
   return (
     <div
-      className="p-[24px] bg-white dark:bg-[#161c28] rounded-[16px] shadow-[0_4px_12px_rgba(0,0,0,0.05)] hover:-translate-y-0.5 transition-all duration-300 flex flex-col justify-center min-h-[120px] relative overflow-hidden group border border-slate-100 dark:border-slate-800"
+      className="glass-card p-6 rounded-2xl hover:-translate-y-0.5 hover:shadow-lg transition-all duration-300 flex flex-col justify-center min-h-[120px] relative overflow-hidden group tabular-nums"
     >
       <div className="flex items-start justify-between mb-2">
         <p className="text-[14px] font-[600] text-slate-500 dark:text-slate-400 tracking-[0.2px]">
           {label}
         </p>
-        <div className={`p-2 rounded-xl transition-colors ${getIconColor()}`}>
+        <div className={`p-2 rounded-xl border transition-colors ${getIconColor()}`}>
           {color === "danger" || color === "warning" ? (
             <AlertTriangle size={16} />
           ) : (
@@ -1187,20 +1213,20 @@ function DashboardSettingsModal({
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[1000] flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-slate-900 w-full max-w-lg rounded-3xl overflow-hidden shadow-2xl border border-slate-100 dark:border-slate-800">
-        <div className="p-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+    <div className="fixed inset-0 bg-slate-950/50 backdrop-blur-sm z-[1000] flex items-center justify-center p-4">
+      <div className="glass-panel bg-white/92 dark:bg-[#0f172a]/92 w-full max-w-lg rounded-3xl overflow-hidden">
+        <div className="p-6 border-b border-slate-200/60 dark:border-white/10 flex items-center justify-between">
           <div>
             <h3 className="font-black text-sm uppercase tracking-wider text-slate-800 dark:text-slate-100">
               Personalizar Painel
             </h3>
-            <p className="text-[10px] font-bold text-slate-400 dark:text-slate-500 mt-1">
+            <p className="text-[10px] font-bold text-slate-400 dark:text-slate-400 mt-1">
               Escolha quais os cartões e gráficos quer ver no seu ecrã inicial
             </p>
           </div>
           <button
             onClick={onClose}
-            className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
+            className="p-2 hover:bg-slate-100/80 dark:hover:bg-white/10 rounded-xl transition-colors"
           >
             <X size={20} />
           </button>
@@ -1208,7 +1234,7 @@ function DashboardSettingsModal({
 
         <div className="p-6 space-y-6 max-h-[60vh] overflow-y-auto custom-scrollbar">
           <div className="space-y-3">
-            <p className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">
+            <p className="text-[10px] font-black text-slate-400 dark:text-slate-400 uppercase tracking-widest">
               Widgets Disponíveis
             </p>
             <div className="grid grid-cols-1 gap-2">
@@ -1218,7 +1244,7 @@ function DashboardSettingsModal({
                   <button
                     key={w.id}
                     onClick={() => toggleWidget(w.id)}
-                    className={`flex items-center justify-between p-4 rounded-2xl border transition-all cursor-pointer ${isSelected ? "bg-brand-accent/5 border-brand-accent/30 text-brand-accent" : "bg-slate-50 dark:bg-slate-800/50 border-transparent text-slate-600 dark:text-slate-400"}`}
+                    className={`flex items-center justify-between p-4 rounded-2xl border transition-all cursor-pointer ${isSelected ? "bg-brand-accent/10 border-brand-accent/35 text-brand-accent" : "bg-white/60 dark:bg-white/[0.04] border-slate-200/50 dark:border-white/10 text-slate-600 dark:text-slate-300"}`}
                   >
                     <div className="flex items-center gap-3">
                       <w.icon size={18} />
@@ -1239,7 +1265,7 @@ function DashboardSettingsModal({
 
           {selected.length > 0 && (
             <div className="space-y-3">
-              <p className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">
+              <p className="text-[10px] font-black text-slate-400 dark:text-slate-400 uppercase tracking-widest">
                 Ordem de Exibição
               </p>
               <div className="space-y-2">
@@ -1249,13 +1275,13 @@ function DashboardSettingsModal({
                   return (
                     <div
                       key={id}
-                      className="flex items-center justify-between p-3 bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-xl shadow-sm"
+                      className="flex items-center justify-between p-3 bg-white/75 dark:bg-white/[0.05] border border-slate-200/60 dark:border-white/10 rounded-xl shadow-xs"
                     >
                       <div className="flex items-center gap-3">
-                        <div className="w-6 h-6 bg-slate-100 dark:bg-slate-700 rounded-lg flex items-center justify-center text-[10px] font-black text-slate-500">
+                        <div className="w-6 h-6 bg-slate-100/80 dark:bg-white/10 rounded-lg flex items-center justify-center text-[10px] font-black text-slate-500 dark:text-slate-300 tabular-nums">
                           {index + 1}
                         </div>
-                        <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                        <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
                           {label}
                         </span>
                       </div>
@@ -1263,14 +1289,14 @@ function DashboardSettingsModal({
                         <button
                           onClick={() => moveUp(index)}
                           disabled={index === 0}
-                          className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-slate-400 disabled:opacity-30 transition-colors"
+                          className="p-1.5 hover:bg-slate-100/80 dark:hover:bg-white/10 rounded-lg text-slate-400 disabled:opacity-30 transition-colors"
                         >
                           <ArrowLeft size={14} className="rotate-90" />
                         </button>
                         <button
                           onClick={() => moveDown(index)}
                           disabled={index === selected.length - 1}
-                          className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-slate-400 disabled:opacity-30 transition-colors"
+                          className="p-1.5 hover:bg-slate-100/80 dark:hover:bg-white/10 rounded-lg text-slate-400 disabled:opacity-30 transition-colors"
                         >
                           <ArrowLeft size={14} className="-rotate-90" />
                         </button>
@@ -1283,10 +1309,10 @@ function DashboardSettingsModal({
           )}
         </div>
 
-        <div className="p-6 bg-slate-50 dark:bg-slate-800/50 flex gap-3">
+        <div className="p-6 bg-white/40 dark:bg-white/[0.03] border-t border-slate-200/60 dark:border-white/10 flex gap-3">
           <button
             onClick={onClose}
-            className="flex-1 py-3 text-sm font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest hover:bg-slate-100 dark:hover:bg-slate-800 rounded-2xl transition-all cursor-pointer"
+            className="flex-1 py-3 text-sm font-black text-slate-500 dark:text-slate-300 uppercase tracking-widest hover:bg-white/70 dark:hover:bg-white/10 rounded-2xl transition-all cursor-pointer"
           >
             Cancelar
           </button>

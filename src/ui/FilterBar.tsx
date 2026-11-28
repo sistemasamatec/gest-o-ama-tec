@@ -44,19 +44,19 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   return (
     <div
       id={id}
-      className={`bg-white dark:bg-[#161c28] p-3.5 rounded-2xl border border-slate-200/60 dark:border-slate-800/80 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3 ${className}`}
+      className={`glass-card p-3.5 rounded-2xl flex flex-col md:flex-row md:items-center justify-between gap-3 ${className}`}
     >
       <div className="flex flex-wrap items-center gap-2.5">
         {/* Date range pickers */}
         {(onStartDateChange || onEndDateChange) && (
-          <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-900/60 px-3 py-1.5 rounded-xl border border-slate-200/60 dark:border-slate-800">
+          <div className="flex items-center gap-1.5 bg-white/70 dark:bg-white/[0.05] px-3 py-1.5 rounded-xl border border-slate-200/70 dark:border-white/10">
             <Calendar size={13} className="text-slate-400 shrink-0" />
             {onStartDateChange && (
               <input
                 type="date"
                 value={startDate || ''}
                 onChange={(e) => onStartDateChange(e.target.value)}
-                className="bg-transparent text-xs font-bold text-slate-700 dark:text-slate-300 outline-none cursor-pointer"
+                className="bg-transparent text-xs font-bold text-slate-700 dark:text-slate-200 outline-none cursor-pointer focus:border-transparent focus:ring-0"
                 title="Data Inicial"
               />
             )}
@@ -66,7 +66,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 type="date"
                 value={endDate || ''}
                 onChange={(e) => onEndDateChange(e.target.value)}
-                className="bg-transparent text-xs font-bold text-slate-700 dark:text-slate-300 outline-none cursor-pointer"
+                className="bg-transparent text-xs font-bold text-slate-700 dark:text-slate-200 outline-none cursor-pointer focus:border-transparent focus:ring-0"
                 title="Data Final"
               />
             )}
@@ -75,12 +75,12 @@ export const FilterBar: React.FC<FilterBarProps> = ({
 
         {/* Category selector */}
         {categories && onCategoryChange && (
-          <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-900/60 px-3 py-1.5 rounded-xl border border-slate-200/60 dark:border-slate-800">
+          <div className="flex items-center gap-1.5 bg-white/70 dark:bg-white/[0.05] px-3 py-1.5 rounded-xl border border-slate-200/70 dark:border-white/10">
             <Filter size={13} className="text-slate-400 shrink-0" />
             <select
               value={selectedCategory || 'all'}
               onChange={(e) => onCategoryChange(e.target.value)}
-              className="bg-transparent text-xs font-bold text-slate-700 dark:text-slate-300 outline-none cursor-pointer max-w-[150px]"
+              className="bg-transparent text-xs font-bold text-slate-700 dark:text-slate-200 outline-none cursor-pointer max-w-[150px] focus:border-transparent focus:ring-0"
             >
               <option value="all">{categoryLabel}</option>
               {categories.map((cat) => {

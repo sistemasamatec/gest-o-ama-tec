@@ -2351,7 +2351,7 @@ export function FinanceView({
                 </button>
                 <button
                   onClick={onAddInvoice}
-                  className="flex flex-col items-center justify-center gap-2 p-3 bg-brand-primary/10 rounded-2xl border border-brand-primary/20 text-brand-primary hover:bg-brand-primary/20 transition-all group"
+                  className="flex flex-col items-center justify-center gap-2 p-3 bg-brand-primary/10 dark:bg-sky-500/15 rounded-2xl border border-brand-primary/20 dark:border-sky-500/30 text-brand-primary dark:text-sky-400 hover:bg-brand-primary/20 dark:hover:bg-sky-500/25 transition-all group"
                   title="Emitir Fatura"
                 >
                   <FileText size={20} />
@@ -2379,7 +2379,7 @@ export function FinanceView({
       <div className="max-w-[1600px] mx-auto mb-6 bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700/80 shadow-sm transition-all overflow-hidden">
         <div className="p-4 flex items-center justify-between border-b border-slate-100 dark:border-slate-700/50">
           <div className="flex items-center gap-2">
-            <Filter size={16} className="text-brand-primary" />
+            <Filter size={16} className="text-brand-primary dark:text-sky-400" />
             <h3 className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-200">
               Filtros Avançados
             </h3>
@@ -5377,9 +5377,9 @@ export function FinanceView({
 
               {/* Informational AGT compliance card */}
               <div className="p-4 bg-brand-primary/5 dark:bg-slate-900/40 rounded-xl border border-brand-primary/10 dark:border-slate-700/50 flex gap-3.5 items-start">
-                <AlertCircle className="text-brand-primary shrink-0 mt-0.5" size={16} />
+                <AlertCircle className="text-brand-primary dark:text-sky-400 shrink-0 mt-0.5" size={16} />
                 <div>
-                  <p className="text-[11px] font-black text-brand-primary uppercase tracking-wider">
+                  <p className="text-[11px] font-black text-brand-primary dark:text-sky-400 uppercase tracking-wider">
                     Conformidade Contabilista Virtual AGT
                   </p>
                   <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium leading-relaxed mt-1">

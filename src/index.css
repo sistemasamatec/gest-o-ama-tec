@@ -66,88 +66,86 @@
   }
 }
 
-/* Glassmorphism utilities - Simplified for performance */
+/* Glassmorphism utilities */
 @utility glass {
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  background-color: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
 }
 
 @utility glass-dark {
-  background: rgba(17, 24, 39, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background-color: rgba(15, 23, 42, 0.78);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+@utility glass-card {
+  background-color: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 8px 30px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+@utility glass-panel {
+  background-color: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.92);
 }
 
 @utility shadow-glow {
-  box-shadow: 0 0 24px rgba(59, 130, 246, 0.2);
+  box-shadow: 0 0 24px rgba(59, 130, 246, 0.22);
 }
 
 @layer base {
   body {
-    @apply antialiased text-slate-900 bg-slate-50 selection:bg-brand-accent selection:text-white dark:bg-[#0B0F19] dark:text-slate-100;
-  }
-
-  /* Simplify dark mode cards */
-  .dark .bg-slate-800 {
-    background-color: #161c28 !important;
-    border-color: rgba(255, 255, 255, 0.05) !important;
-  }
-
-  .dark .bg-slate-900 {
-    background-color: #0B0F19 !important;
-  }
-
-  .dark .border-slate-700 {
-    border-color: rgba(255, 255, 255, 0.08) !important;
-  }
-  
-  /* Increase text contrast in dark mode */
-  .dark .text-slate-500 {
-    color: #94a3b8 !important; /* Maps to slate-400 */
-  }
-  .dark .text-slate-400 {
-    color: #cbd5e1 !important; /* Maps to slate-300 */
+    @apply antialiased text-slate-900 bg-[#eef4fb] selection:bg-brand-accent selection:text-white dark:bg-[#070b14] dark:text-slate-100;
   }
 
   /* Professional ERP Tables */
   .erp-table {
     @apply w-full text-left border-collapse;
+    font-variant-numeric: tabular-nums;
   }
   .erp-table th {
-    @apply px-4 py-3 font-medium border-b border-slate-200 dark:border-slate-700/60 text-[11px] text-slate-500 bg-slate-50 dark:bg-slate-800/30 uppercase tracking-wider;
+    @apply px-4 py-3 font-medium border-b border-slate-200/70 dark:border-white/10 text-[11px] text-slate-500 dark:text-slate-300 bg-slate-50/70 dark:bg-white/[0.04] uppercase tracking-wider;
   }
   .erp-table td {
-    @apply px-4 py-3 border-b border-slate-100 dark:border-slate-700/30 text-sm align-middle;
+    @apply px-4 py-3 border-b border-slate-100/80 dark:border-white/[0.06] text-sm align-middle text-slate-700 dark:text-slate-200;
   }
   .erp-table tr:hover td {
-    @apply bg-slate-50/50 dark:bg-slate-700/10;
+    @apply bg-sky-50/45 dark:bg-white/[0.04];
   }
 
   /* Dense Table Mode - Maximizing data visible on screen (18-22 lines) */
   .erp-table-dense {
     @apply w-full text-left border-collapse;
+    font-variant-numeric: tabular-nums;
   }
   .erp-table-dense th {
-    @apply px-3 py-2 font-black border-b border-slate-200 dark:border-slate-800 text-[10px] text-slate-400 dark:text-slate-500 bg-slate-100/50 dark:bg-slate-900/30 uppercase tracking-wider;
+    @apply px-3 py-2 font-black border-b border-slate-200/70 dark:border-white/10 text-[10px] text-slate-500 dark:text-slate-300 bg-slate-100/60 dark:bg-white/[0.04] uppercase tracking-wider;
   }
   .erp-table-dense td {
-    @apply px-3 py-1.5 border-b border-slate-100 dark:border-slate-800/40 text-xs align-middle font-semibold text-slate-700 dark:text-slate-300;
+    @apply px-3 py-1.5 border-b border-slate-100/80 dark:border-white/[0.06] text-xs align-middle font-semibold text-slate-700 dark:text-slate-200;
   }
   .erp-table-dense tr {
     @apply h-9;
   }
   .erp-table-dense tr:hover td {
-    @apply bg-slate-100/40 dark:bg-slate-800/20;
+    @apply bg-sky-50/45 dark:bg-white/[0.04];
   }
 
   /* Standardize Inputs & Buttons globally */
   input[type="text"], input[type="number"], input[type="email"], input[type="password"], input[type="date"], select, textarea {
     @apply transition-all duration-200;
   }
-  
+
   input:focus, select:focus, textarea:focus {
     @apply border-brand-accent ring-1 ring-brand-accent/30 outline-none;
   }
-  
+
   button {
     @apply transition-all duration-200;
   }
@@ -163,5 +161,110 @@
       max-height: calc(100dvh - 50px) !important;
       overflow-y: auto !important;
     }
+  }
+
+  /* Acessibilidade: reduzir animações quando solicitado pelo sistema */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* Unlayered screen glass & dark-mode overrides so they always outrank @layer utilities */
+@media screen {
+  .dark {
+    color-scheme: dark;
+  }
+
+  .dark select option {
+    background-color: #0f172a;
+    color: #f1f5f9;
+  }
+
+  .glass-workspace {
+    background-color: #eef4fb;
+    background-image:
+      radial-gradient(at 10% 6%, rgba(56, 189, 248, 0.16) 0px, transparent 46%),
+      radial-gradient(at 88% 12%, rgba(99, 102, 241, 0.14) 0px, transparent 44%),
+      radial-gradient(at 52% 94%, rgba(59, 130, 246, 0.1) 0px, transparent 52%);
+  }
+
+  .dark .glass-workspace {
+    background-color: #070b14;
+    background-image:
+      radial-gradient(at 12% 8%, rgba(56, 189, 248, 0.17) 0px, transparent 46%),
+      radial-gradient(at 88% 14%, rgba(79, 70, 229, 0.17) 0px, transparent 44%),
+      radial-gradient(at 50% 94%, rgba(14, 165, 233, 0.09) 0px, transparent 52%);
+  }
+
+  .dark .glass-card {
+    background-color: rgba(17, 24, 39, 0.76);
+    border-color: rgba(255, 255, 255, 0.11);
+    box-shadow: 0 12px 34px rgba(2, 6, 23, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  }
+
+  .dark .glass-panel {
+    background-color: rgba(15, 23, 42, 0.86);
+    border-color: rgba(255, 255, 255, 0.12);
+    box-shadow: 0 18px 46px rgba(2, 6, 23, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+
+  /* Translucent frosted glass surfaces across modules inside <main> */
+  .erp-workspace-main .bg-white.rounded-2xl,
+  .erp-workspace-main .bg-white.rounded-3xl,
+  .erp-workspace-main .bg-white.rounded-\[24px\],
+  .erp-workspace-main .bg-white.rounded-\[16px\] {
+    background-color: rgba(255, 255, 255, 0.82);
+    border-color: rgba(226, 232, 240, 0.85);
+    box-shadow: 0 8px 26px rgba(15, 23, 42, 0.045), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  }
+
+  .dark .erp-workspace-main .bg-white[class*="dark:bg-"].rounded-2xl,
+  .dark .erp-workspace-main .bg-white[class*="dark:bg-"].rounded-3xl,
+  .dark .erp-workspace-main .bg-white[class*="dark:bg-"].rounded-\[24px\],
+  .dark .erp-workspace-main .bg-white[class*="dark:bg-"].rounded-\[16px\] {
+    background-color: rgba(17, 24, 39, 0.74);
+    border-color: rgba(255, 255, 255, 0.1);
+    box-shadow: 0 12px 32px rgba(2, 6, 23, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  }
+
+  /* Frosted dark mode cards globally across modules */
+  .dark .bg-slate-800 {
+    background-color: rgba(20, 28, 44, 0.74);
+    border-color: rgba(255, 255, 255, 0.09);
+  }
+
+  .dark .bg-slate-900 {
+    background-color: rgba(11, 15, 25, 0.86);
+  }
+
+  .dark .border-slate-700 {
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+
+  /* Increase muted text contrast in dark mode only where explicit dark:text-* isn't provided */
+  .dark .text-slate-500:not([class*="dark:text-"]):not([class*="bg-white"]):not([class*="bg-slate-50"]):not([class*="bg-slate-100"]):not([class*="bg-slate-200"]):not(.leaflet-popup-content *) {
+    color: #94a3b8;
+  }
+  .dark .text-slate-400:not([class*="dark:text-"]):not([class*="bg-white"]):not([class*="bg-slate-50"]):not([class*="bg-slate-100"]):not([class*="bg-slate-200"]):not(.leaflet-popup-content *) {
+    color: #cbd5e1;
+  }
+}
+
+/* Garantir documentos fiscais e relatórios impressos limpos a branco */
+@media print {
+  .glass-workspace,
+  .glass-card,
+  .glass-panel {
+    background: #ffffff !important;
+    background-image: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    box-shadow: none !important;
+    color: #0f172a !important;
   }
 }

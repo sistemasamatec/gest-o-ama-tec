@@ -41,14 +41,14 @@ export const KpiCard: React.FC<KpiCardProps> = ({
     return (
       <div
         id={id}
-        className={`bg-white dark:bg-[#161c28] p-5 rounded-2xl border border-slate-200/60 dark:border-slate-800/80 shadow-sm animate-pulse ${className}`}
+        className={`glass-card p-5 rounded-2xl animate-pulse ${className}`}
       >
         <div className="flex justify-between items-start mb-3">
-          <div className="h-4 bg-slate-200 dark:bg-slate-700 rounded w-1/3"></div>
-          <div className="w-8 h-8 bg-slate-200 dark:bg-slate-700 rounded-xl"></div>
+          <div className="h-4 bg-slate-200/80 dark:bg-white/10 rounded w-1/3"></div>
+          <div className="w-8 h-8 bg-slate-200/80 dark:bg-white/10 rounded-xl"></div>
         </div>
-        <div className="h-8 bg-slate-200 dark:bg-slate-700 rounded w-1/2 mb-2"></div>
-        <div className="h-3 bg-slate-100 dark:bg-slate-800 rounded w-2/3"></div>
+        <div className="h-8 bg-slate-200/80 dark:bg-white/10 rounded w-1/2 mb-2"></div>
+        <div className="h-3 bg-slate-100/80 dark:bg-white/5 rounded w-2/3"></div>
       </div>
     );
   }
@@ -83,8 +83,8 @@ export const KpiCard: React.FC<KpiCardProps> = ({
     <div
       id={id}
       onClick={onClick}
-      className={`bg-white dark:bg-[#161c28] p-5 rounded-2xl border border-slate-200/60 dark:border-slate-800/80 shadow-sm transition-all duration-200 flex flex-col justify-between ${
-        onClick ? 'cursor-pointer hover:border-slate-300 dark:hover:border-slate-700 hover:shadow-md' : ''
+      className={`glass-card p-5 rounded-2xl transition-all duration-200 flex flex-col justify-between hover:-translate-y-0.5 hover:shadow-lg ${
+        onClick ? 'cursor-pointer hover:border-brand-accent/40 dark:hover:border-brand-accent/40' : ''
       } ${className}`}
     >
       <div>
@@ -94,7 +94,7 @@ export const KpiCard: React.FC<KpiCardProps> = ({
               {title}
             </h3>
             {subtitle && (
-              <p className="text-[11px] font-bold text-slate-400 dark:text-slate-500">
+              <p className="text-[11px] font-bold text-slate-400 dark:text-slate-400">
                 {subtitle}
               </p>
             )}
@@ -102,7 +102,7 @@ export const KpiCard: React.FC<KpiCardProps> = ({
           <div className="flex items-center gap-1.5 shrink-0">
             {badge && <div>{badge}</div>}
             {icon && (
-              <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border border-slate-100 dark:border-slate-700/50">
+              <div className="p-2 rounded-xl bg-white/80 dark:bg-white/[0.06] text-slate-600 dark:text-slate-200 border border-slate-200/60 dark:border-white/10 shadow-xs">
                 {icon}
               </div>
             )}
@@ -110,13 +110,13 @@ export const KpiCard: React.FC<KpiCardProps> = ({
         </div>
 
         <div className="mt-3 flex items-baseline justify-between gap-2">
-          <div className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
+          <div className="text-2xl font-black text-slate-900 dark:text-white tracking-tight tabular-nums">
             {value}
           </div>
         </div>
 
         {variation && (
-          <div className="flex items-center gap-1.5 mt-2 flex-wrap">
+          <div className="flex items-center gap-1.5 mt-2 flex-wrap tabular-nums">
             {variation.rawText ? (
               <span className={`text-[11px] font-bold ${variationColor}`}>
                 {variation.rawText}

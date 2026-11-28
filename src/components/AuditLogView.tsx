@@ -114,7 +114,7 @@ export function AuditLogView({ logs, onRestore }: { logs: AuditLog[], onRestore?
       <div className="flex flex-col md:flex-row gap-4">
         <div className="flex-1 relative group">
           <Search
-            className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-brand-primary transition-colors"
+            className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-brand-primary dark:group-focus-within:text-sky-400 transition-colors"
             size={18}
           />
           <input
@@ -180,7 +180,7 @@ export function AuditLogView({ logs, onRestore }: { logs: AuditLog[], onRestore?
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
                     <div className="flex items-center gap-2">
-                      <div className="w-7 h-7 rounded-full bg-brand-primary/10 flex items-center justify-center text-brand-primary font-black text-[10px]">
+                      <div className="w-7 h-7 rounded-full bg-brand-primary/10 dark:bg-sky-500/15 flex items-center justify-center text-brand-primary dark:text-sky-400 font-black text-[10px]">
                         {(log.userName || "?").charAt(0).toUpperCase()}
                       </div>
                       <span className="text-xs font-bold text-slate-900 dark:text-white">
@@ -211,7 +211,7 @@ export function AuditLogView({ logs, onRestore }: { logs: AuditLog[], onRestore?
                       {(log.oldValue || log.newValue) && (
                         <button
                           onClick={() => setSelectedLog(log)}
-                          className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-slate-400 hover:text-brand-primary transition-colors"
+                          className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-slate-400 hover:text-brand-primary dark:hover:text-sky-400 transition-colors"
                         >
                           <ChevronRight size={16} />
                         </button>

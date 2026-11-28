@@ -40,38 +40,38 @@ export const GoalProgress: React.FC<GoalProgressProps> = ({
   return (
     <div
       id={id}
-      className={`bg-white dark:bg-[#161c28] p-5 rounded-2xl border border-slate-200/60 dark:border-slate-800/80 shadow-sm ${className}`}
+      className={`glass-card p-4 sm:p-5 rounded-2xl transition-all duration-200 min-w-0 ${className}`}
     >
-      <div className="flex items-start justify-between gap-3 mb-3">
-        <div>
+      <div className="flex items-start justify-between gap-2.5 mb-2.5">
+        <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span className="p-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400">
-              <Target size={16} />
+            <span className="p-1.5 rounded-xl bg-brand-accent/12 dark:bg-brand-accent/20 text-brand-600 dark:text-sky-300 border border-brand-accent/20 shrink-0">
+              <Target size={15} />
             </span>
-            <h3 className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-100">
+            <h3 className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-100 truncate">
               {title}
             </h3>
           </div>
           {subtitle && (
-            <p className="text-[11px] font-bold text-slate-400 dark:text-slate-500 mt-1">
+            <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mt-1">
               {subtitle}
             </p>
           )}
         </div>
 
-        <div className="text-right">
+        <div className="text-right tabular-nums shrink-0">
           <span
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-black ${
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-black ${
               isCompleted
-                ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/50'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/30'
+                : 'bg-slate-900/5 dark:bg-white/10 text-slate-700 dark:text-slate-200 border border-slate-200/70 dark:border-white/10'
             }`}
           >
             {isCompleted ? <CheckCircle2 size={12} /> : null}
             {percentage}%
           </span>
           {periodLabel && (
-            <p className="text-[9px] font-bold uppercase tracking-wider text-slate-400 mt-0.5">
+            <p className="text-[9px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-1 whitespace-nowrap">
               {periodLabel}
             </p>
           )}
@@ -79,21 +79,19 @@ export const GoalProgress: React.FC<GoalProgressProps> = ({
       </div>
 
       {/* Numerical values */}
-      <div className="flex items-baseline justify-between gap-2 mt-2 mb-2">
-        <div>
-          <span className="text-lg font-black text-slate-900 dark:text-white">
-            {unit ? `${unit} ` : ''}
-            {formatValue(current)}
-          </span>
-          <span className="text-xs font-bold text-slate-400 ml-1">
-            / {unit ? `${unit} ` : ''}
-            {formatValue(target)}
-          </span>
-        </div>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 mt-2 mb-2.5 tabular-nums">
+        <span className="text-base sm:text-lg font-black text-slate-900 dark:text-white tracking-tight">
+          {unit ? `${unit} ` : ''}
+          {formatValue(current)}
+        </span>
+        <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+          Meta: {unit ? `${unit} ` : ''}
+          {formatValue(target)}
+        </span>
       </div>
 
       {/* Progress track */}
-      <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-2.5 overflow-hidden">
+      <div className="w-full bg-slate-200/80 dark:bg-white/10 rounded-full h-2 overflow-hidden">
         <div
           className={`h-full rounded-full transition-all duration-500 ${progressColor}`}
           style={{ width: `${Math.min(percentage, 100)}%` }}
@@ -101,7 +99,7 @@ export const GoalProgress: React.FC<GoalProgressProps> = ({
       </div>
 
       {/* Status note */}
-      <div className="flex items-center justify-between mt-3 text-[11px] font-bold text-slate-500 dark:text-slate-400">
+      <div className="flex items-center justify-between mt-2.5 text-[11px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
         {isCompleted ? (
           <span className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
             <CheckCircle2 size={13} /> Meta atingida com sucesso!

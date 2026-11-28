@@ -454,7 +454,7 @@ export function AnalyticsView({
         <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm">
           <div className="flex items-center justify-between mb-6">
             <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-widest flex items-center gap-2">
-              <BarChart3 size={18} className="text-brand-primary" />
+              <BarChart3 size={18} className="text-brand-primary dark:text-sky-400" />
               Fluxo de Caixa Mensal
             </h3>
           </div>
@@ -545,7 +545,7 @@ export function AnalyticsView({
           <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm">
             <div className="flex items-center justify-between mb-6">
               <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-widest flex items-center gap-2">
-                <PieChartIcon size={18} className="text-brand-primary" />
+                <PieChartIcon size={18} className="text-brand-primary dark:text-sky-400" />
                 Distribuição de Despesas
               </h3>
             </div>
@@ -594,7 +594,7 @@ export function AnalyticsView({
           <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm">
             <div className="flex items-center justify-between mb-6">
               <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-widest flex items-center gap-2">
-                <PieChartIcon size={18} className="text-brand-primary" />
+                <PieChartIcon size={18} className="text-brand-primary dark:text-sky-400" />
                 Despesas por Tipo de Mercado
               </h3>
             </div>
@@ -645,7 +645,7 @@ export function AnalyticsView({
       <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm">
         <div className="flex items-center justify-between mb-6">
           <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-widest flex items-center gap-2">
-            <Activity size={18} className="text-brand-primary" />
+            <Activity size={18} className="text-brand-primary dark:text-sky-400" />
             Produtividade por Técnico
           </h3>
         </div>
@@ -656,7 +656,7 @@ export function AnalyticsView({
               className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-700"
             >
               <div className="flex items-center gap-3 mb-3">
-                <div className="w-8 h-8 rounded-full bg-brand-primary/10 flex items-center justify-center text-brand-primary font-black text-[10px]">
+                <div className="w-8 h-8 rounded-full bg-brand-primary/10 dark:bg-sky-500/15 flex items-center justify-center text-brand-primary dark:text-sky-400 font-black text-[10px]">
                   {(tech.name || "?").charAt(0).toUpperCase()}
                 </div>
                 <div>

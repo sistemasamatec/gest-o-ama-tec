@@ -4398,20 +4398,20 @@ function App() {
     }
 
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 p-4 text-center">
+      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 dark:bg-slate-950 p-4 text-center">
         <div className="text-red-500 mb-4">
           <svg className="w-16 h-16 mx-auto" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
           </svg>
         </div>
-        <h2 className="text-xl font-bold text-slate-800 mb-2">Aviso de Acesso</h2>
-        <p className="text-slate-600 max-w-md mb-6">{authError}</p>
+        <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100 mb-2">Aviso de Acesso</h2>
+        <p className="text-slate-600 dark:text-slate-300 max-w-md mb-6">{authError}</p>
         <div className="flex flex-col sm:flex-row gap-3">
           <button 
             onClick={() => {
               clearAuthError();
             }}
-            className="px-5 py-2.5 bg-brand-primary text-white rounded-lg font-medium hover:bg-brand-primary/90 transition-colors shadow-xs"
+            className="px-5 py-2.5 bg-brand-primary dark:bg-brand-accent text-white rounded-lg font-medium hover:bg-brand-primary/90 dark:hover:bg-brand-accent/90 transition-colors shadow-xs"
           >
             Continuar para o Acesso / Login
           </button>
@@ -4420,7 +4420,7 @@ function App() {
               localStorage.removeItem("quotaExceededMode");
               window.location.reload();
             }}
-            className="px-5 py-2.5 bg-slate-200 text-slate-700 hover:bg-slate-300 rounded-lg font-medium transition-colors"
+            className="px-5 py-2.5 bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-300 dark:hover:bg-slate-700 rounded-lg font-medium transition-colors"
           >
             Tentar Novamente
           </button>
@@ -4434,7 +4434,7 @@ function App() {
               }
               window.location.reload();
             }}
-            className="px-5 py-2.5 bg-slate-100 text-slate-600 hover:bg-slate-200 rounded-lg font-medium transition-colors"
+            className="px-5 py-2.5 bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 rounded-lg font-medium transition-colors"
           >
             Sair da Conta
           </button>
@@ -4619,6 +4619,7 @@ function App() {
             equipment={equipment}
             clients={clients}
             companyInfo={companyInfo}
+            userName={currentUserData?.name}
             stats={stats}
             stock={stock}
             widgets={dashboardWidgets}
@@ -5027,6 +5028,7 @@ function App() {
               equipment={equipment}
               clients={clients}
               companyInfo={companyInfo}
+              userName={currentUserData?.name}
               stats={stats}
               stock={stock}
               widgets={dashboardWidgets}
@@ -5295,6 +5297,7 @@ function App() {
             equipment={equipment}
             clients={clients}
             companyInfo={companyInfo}
+            userName={currentUserData?.name}
             stats={stats}
             stock={stock}
             widgets={dashboardWidgets}
@@ -5488,7 +5491,7 @@ function App() {
 
   return (
     <div
-      className={`flex h-[100dvh] min-h-[360px] w-full font-sans overflow-hidden relative transition-colors duration-500 ${darkMode ? "dark bg-[#0B0F19] text-white" : "bg-slate-50 text-slate-900"}`}
+      className={`glass-workspace flex h-[100dvh] min-h-[360px] w-full font-sans overflow-hidden relative transition-colors duration-500 ${darkMode ? "dark text-white" : "text-slate-900"}`}
     >
       <Sidebar
         activeTab={activeTab}
@@ -5530,7 +5533,7 @@ function App() {
         />
 
         {/* Main Content */}
-        <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden bg-slate-50 dark:bg-[#0B0F19]">
+        <main className="erp-workspace-main flex-1 min-w-0 overflow-y-auto overflow-x-hidden bg-transparent">
           <div className="max-w-[1720px] mx-auto w-full p-3 sm:p-5 lg:p-6 pb-40 md:pb-32 lg:pb-8">
             {quotaExceeded && (
               <div className="mb-6 p-4 rounded-2xl border border-amber-500/30 bg-amber-500/10 dark:bg-amber-500/5 backdrop-blur-md flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-slate-800 dark:text-slate-200">
@@ -5586,7 +5589,11 @@ function App() {
 
         {/* Mobile Bottom Navigation (Customizable) */}
         <nav
-          className={`lg:hidden fixed bottom-0 left-0 right-0 border-t flex items-center justify-center gap-1 overflow-x-auto z-40 transition-colors duration-300 px-2 pt-3 pb-[calc(1.5rem+env(safe-area-inset-bottom,24px))] custom-scrollbar shadow-[0_-10px_40px_rgba(0,0,0,0.05)] ${darkMode ? "bg-slate-900 border-slate-800" : "bg-white border-slate-100"}`}
+          className={`lg:hidden fixed bottom-0 left-0 right-0 border-t backdrop-blur-2xl flex items-center justify-center gap-1 overflow-x-auto z-40 transition-colors duration-300 px-2 pt-2.5 pb-[calc(1rem+env(safe-area-inset-bottom,16px))] custom-scrollbar ${
+            darkMode
+              ? "bg-[#0f172a]/84 border-white/12 shadow-[0_-14px_38px_rgba(2,6,23,0.6)]"
+              : "bg-white/82 border-white/85 shadow-[0_-12px_34px_rgba(15,23,42,0.08)]"
+          }`}
         >
           {pinnedTabs.map((tabId) => {
             const tabInfo = ALL_TABS.find((t) => t.id === tabId);

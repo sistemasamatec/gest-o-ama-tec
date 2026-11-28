@@ -242,13 +242,13 @@ export function LoginView({ onBackToClientHub }: LoginViewProps) {
   return (
     <div
       id="staff-login-view"
-      className={`min-h-screen flex items-center justify-center p-4 sm:p-6 transition-colors duration-300 relative overflow-hidden ${
-        darkMode ? "bg-slate-950 text-slate-100" : "bg-slate-50 text-slate-900"
+      className={`glass-workspace min-h-screen flex items-center justify-center p-4 sm:p-6 transition-colors duration-300 relative overflow-hidden ${
+        darkMode ? "dark text-slate-100" : "text-slate-900"
       }`}
     >
       {/* Background gradients */}
-      <div className="absolute top-[-10%] left-[-10%] w-[45%] h-[45%] bg-blue-600/15 rounded-full blur-[130px] pointer-events-none" />
-      <div className="absolute bottom-[-10%] right-[-10%] w-[45%] h-[45%] bg-indigo-600/15 rounded-full blur-[130px] pointer-events-none" />
+      <div className="absolute top-[-10%] left-[-10%] w-[45%] h-[45%] bg-sky-500/18 rounded-full blur-[130px] pointer-events-none" />
+      <div className="absolute bottom-[-10%] right-[-10%] w-[45%] h-[45%] bg-indigo-500/18 rounded-full blur-[130px] pointer-events-none" />
 
       {/* Top Bar Actions */}
       <div className="absolute top-6 left-6 z-20">
@@ -256,10 +256,10 @@ export function LoginView({ onBackToClientHub }: LoginViewProps) {
           id="back-to-client-portal-btn"
           type="button"
           onClick={handleBack}
-          className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all ${
+          className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold backdrop-blur-xl transition-all ${
             darkMode
-              ? "bg-slate-900 text-slate-300 hover:bg-slate-800 border border-slate-800"
-              : "bg-white text-slate-700 hover:bg-slate-100 border border-slate-200 shadow-xs"
+              ? "bg-white/[0.06] text-slate-200 hover:bg-white/[0.12] border border-white/12"
+              : "bg-white/75 text-slate-700 hover:bg-white border border-white/85 shadow-xs"
           }`}
         >
           <ArrowLeft size={14} />
@@ -273,10 +273,10 @@ export function LoginView({ onBackToClientHub }: LoginViewProps) {
           type="button"
           onClick={() => setDarkMode(!darkMode)}
           aria-label="Alternar tema"
-          className={`p-2.5 rounded-xl transition-colors ${
+          className={`p-2.5 rounded-xl backdrop-blur-xl transition-colors ${
             darkMode
-              ? "bg-slate-800 text-yellow-400"
-              : "bg-white text-slate-600 shadow-xs"
+              ? "bg-white/[0.06] text-yellow-400 border border-white/12 hover:bg-white/[0.12]"
+              : "bg-white/75 text-slate-600 border border-white/85 shadow-xs hover:bg-white"
           }`}
         >
           {darkMode ? <Sun size={18} /> : <Moon size={18} />}
@@ -286,7 +286,7 @@ export function LoginView({ onBackToClientHub }: LoginViewProps) {
       <motion.div
         initial={{ opacity: 0, y: 15 }}
         animate={{ opacity: 1, y: 0 }}
-        className="w-full max-w-md bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-3xl shadow-2xl border border-slate-100 dark:border-slate-800 relative z-10"
+        className="w-full max-w-md glass-panel bg-white/85 dark:bg-[#0f172a]/82 p-6 sm:p-8 rounded-3xl relative z-10"
       >
         <div className="flex flex-col items-center mb-6">
           <Logo size="large" className="shadow-xl shadow-cyan-500/20" />

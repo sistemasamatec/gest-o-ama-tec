@@ -153,7 +153,7 @@ export function NotificationsView({
             <div className="space-y-4">
               <div className="p-4 bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-slate-100 dark:border-slate-700">
                 <div className="flex items-center gap-2 mb-2 text-[10px] font-black text-slate-400 uppercase tracking-widest">
-                  <Zap size={12} className="text-brand-primary" />
+                  <Zap size={12} className="text-brand-primary dark:text-sky-400" />
                   Template da Mensagem
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-300 font-medium leading-relaxed italic">
@@ -193,9 +193,9 @@ export function NotificationsView({
         )}
       </div>
 
-      <div className="bg-brand-primary/5 p-6 rounded-3xl border border-brand-primary/10">
+      <div className="bg-brand-primary/5 dark:bg-sky-500/10 p-6 rounded-3xl border border-brand-primary/10 dark:border-sky-500/25">
         <div className="flex items-center gap-3 mb-4">
-          <Settings2 className="text-brand-primary" size={24} />
+          <Settings2 className="text-brand-primary dark:text-sky-400" size={24} />
           <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-tight">
             Configurações de API
           </h3>

@@ -63,21 +63,23 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   return (
     <header
-      className={`p-3 md:py-2.5 sticky top-0 z-30 shadow-sm border-b transition-all duration-300 ${
-        darkMode ? "bg-slate-900 border-slate-800" : "bg-white border-slate-100"
+      className={`p-3 md:py-2.5 md:px-5 sticky top-0 lg:top-3 z-30 backdrop-blur-2xl border-b lg:border lg:mx-4 lg:mt-3 lg:rounded-2xl transition-all duration-300 ${
+        darkMode
+          ? "bg-[#111827]/76 border-white/12 shadow-[0_14px_34px_rgba(2,6,23,0.48)]"
+          : "bg-white/78 border-white/85 shadow-[0_10px_30px_rgba(15,23,42,0.06)]"
       }`}
     >
-      <div className="max-w-[1720px] mx-auto w-full flex items-center justify-between">
-        <div className="flex items-center gap-4">
+      <div className="max-w-[1720px] mx-auto w-full flex items-center justify-between gap-2">
+        <div className="flex items-center gap-3 sm:gap-4 min-w-0">
           <button
             onClick={() => setSidebarOpen(!sidebarOpen)}
-            className="p-2 rounded-xl cursor-pointer hover:scale-105 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all duration-300"
+            className="p-2 rounded-xl cursor-pointer hover:scale-105 bg-white/60 dark:bg-white/[0.05] hover:bg-white dark:hover:bg-white/[0.1] border border-slate-200/60 dark:border-white/10 transition-all duration-300 shrink-0"
           >
-            <Menu size={24} />
+            <Menu size={22} />
           </button>
-          <div className="hidden sm:block">
+          <div className="hidden sm:block min-w-0">
             <h1
-              className={`text-xs sm:text-sm md:text-base lg:text-lg font-black leading-tight uppercase transition-colors ${
+              className={`text-xs sm:text-sm md:text-base lg:text-lg font-black leading-tight uppercase truncate transition-colors ${
                 darkMode ? "text-white" : "text-slate-900"
               }`}
             >
@@ -118,13 +120,13 @@ export const Header: React.FC<HeaderProps> = ({
                 return titles[activeTab] || "Sistema AmaTec";
               })()}
             </h1>
-            <p className="text-[10px] font-black text-brand-accent uppercase tracking-wider">
+            <p className="text-[10px] font-black text-brand-accent uppercase tracking-wider truncate">
               Amamos a Electrônica e Tecnologia
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           {["admin", "gerente"].includes(
             String(currentUserData?.role || "").trim().toLowerCase()
           ) &&
@@ -137,10 +139,10 @@ export const Header: React.FC<HeaderProps> = ({
                       e.target.value === "all" ? null : e.target.value
                     )
                   }
-                  className={`text-xs font-bold p-2.5 rounded-xl border outline-none appearance-none pr-8 cursor-pointer transition-colors ${
+                  className={`text-xs font-bold p-2.5 rounded-xl border outline-none appearance-none pr-8 cursor-pointer transition-colors backdrop-blur-md ${
                     darkMode
-                      ? "bg-slate-800 text-slate-200 border-slate-700 hover:border-brand-accent focus:border-brand-accent"
-                      : "bg-slate-50 text-slate-700 border-slate-100 hover:border-brand-accent focus:border-brand-accent"
+                      ? "bg-white/[0.06] text-slate-100 border-white/12 hover:border-brand-accent focus:border-brand-accent"
+                      : "bg-white/70 text-slate-700 border-slate-200/70 hover:border-brand-accent focus:border-brand-accent"
                   }`}
                   style={{
                     backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E")`,
@@ -148,9 +150,9 @@ export const Header: React.FC<HeaderProps> = ({
                     backgroundPosition: "right 10px center",
                   }}
                 >
-                  <option value="all">Todas as Filiais</option>
+                  <option value="all" className="bg-white text-slate-900 dark:bg-[#0f172a] dark:text-slate-100">Todas as Filiais</option>
                   {branches.map((b) => (
-                    <option key={b.id} value={b.id}>
+                    <option key={b.id} value={b.id} className="bg-white text-slate-900 dark:bg-[#0f172a] dark:text-slate-100">
                       {b.name}
                     </option>
                   ))}
@@ -158,25 +160,25 @@ export const Header: React.FC<HeaderProps> = ({
               </div>
             )}
 
-          <div className="hidden lg:flex items-center gap-4 mr-4 text-[10px] md:text-xs font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">
-            <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800/50 px-2.5 py-1.5 rounded-lg border border-slate-100 dark:border-slate-800">
+          <div className="hidden lg:flex items-center gap-2 mr-2 text-[10px] md:text-xs font-black text-slate-500 dark:text-slate-300 uppercase tracking-widest tabular-nums">
+            <div className="flex items-center gap-1.5 bg-white/65 dark:bg-white/[0.05] px-2.5 py-1.5 rounded-xl border border-slate-200/60 dark:border-white/10 whitespace-nowrap shrink-0">
               <Hash size={13} className="text-brand-accent shrink-0" />
               <span>5001399837</span>
             </div>
-            <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800/50 px-2.5 py-1.5 rounded-lg border border-slate-100 dark:border-slate-800">
+            <div className="flex items-center gap-1.5 bg-white/65 dark:bg-white/[0.05] px-2.5 py-1.5 rounded-xl border border-slate-200/60 dark:border-white/10 whitespace-nowrap shrink-0">
               <Phone size={13} className="text-brand-accent shrink-0" />
               <span>930 372 597</span>
             </div>
           </div>
 
           {/* LED Indicators */}
-          <div className="flex items-center gap-2 mr-2">
+          <div className="flex items-center gap-2 mr-1">
             {/* Status AGT */}
             <div
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all ${
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest border backdrop-blur-md whitespace-nowrap shrink-0 transition-all ${
                 isOnline
-                  ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20"
-                  : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20 animate-pulse"
+                  ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/25"
+                  : "bg-amber-500/12 text-amber-700 dark:text-amber-300 border-amber-500/25"
               }`}
               title={
                 isOnline
@@ -204,7 +206,7 @@ export const Header: React.FC<HeaderProps> = ({
                   setActiveTab("finance");
                   setViewState({ type: "list" });
                 }}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest border bg-brand-500/10 text-brand-500 border-brand-500/20 cursor-pointer hover:bg-brand-500/20 transition-all animate-pulse"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest border bg-brand-500/12 text-brand-600 dark:text-brand-300 border-brand-500/25 backdrop-blur-md cursor-pointer hover:bg-brand-500/20 whitespace-nowrap shrink-0 transition-all tabular-nums"
                 title={`${pendingInvoicesCount} faturas de contingência aguardando sincronização com os servidores da AGT.`}
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-brand-500 shrink-0"></span>
@@ -218,10 +220,10 @@ export const Header: React.FC<HeaderProps> = ({
 
           <button
             onClick={() => setDarkMode(!darkMode)}
-            className={`p-2.5 rounded-xl cursor-pointer hover:scale-110 transition-all duration-300 active:scale-90 ${
+            className={`p-2.5 rounded-xl cursor-pointer hover:scale-105 transition-all duration-300 active:scale-95 backdrop-blur-md ${
               darkMode
-                ? "bg-slate-800 text-yellow-400 border border-slate-700 hover:bg-slate-700"
-                : "bg-slate-50 text-slate-400 border border-slate-100 hover:bg-slate-100 hover:text-slate-600"
+                ? "bg-white/[0.06] text-yellow-400 border border-white/12 hover:bg-white/[0.12]"
+                : "bg-white/70 text-slate-500 border border-slate-200/70 hover:bg-white hover:text-slate-700"
             }`}
           >
             {darkMode ? <Sun size={18} /> : <Moon size={18} />}
@@ -230,17 +232,17 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="relative">
             <div
               onClick={() => setShowNotificationsDropdown(!showNotificationsDropdown)}
-              className={`relative p-2.5 rounded-xl cursor-pointer hover:scale-110 transition-all duration-300 active:scale-90 ${
+              className={`relative p-2.5 rounded-xl cursor-pointer hover:scale-105 transition-all duration-300 active:scale-95 backdrop-blur-md ${
                 darkMode
-                  ? "bg-slate-800 text-slate-400 border border-slate-700 hover:bg-slate-700"
-                  : "bg-slate-50 text-slate-400 border border-slate-100 hover:bg-slate-100 hover:text-slate-600"
+                  ? "bg-white/[0.06] text-slate-300 border border-white/12 hover:bg-white/[0.12]"
+                  : "bg-white/70 text-slate-500 border border-slate-200/70 hover:bg-white hover:text-slate-700"
               }`}
             >
               <Bell size={18} />
               {notificationsItems.length > 0 && (
                 <span
                   className={`absolute top-2 right-2 w-2.5 h-2.5 bg-brand-500 rounded-full border-2 ${
-                    darkMode ? "border-slate-800" : "border-white"
+                    darkMode ? "border-[#111827]" : "border-white"
                   }`}
                 ></span>
               )}
@@ -253,15 +255,17 @@ export const Header: React.FC<HeaderProps> = ({
                   initial={{ opacity: 0, y: 10, scale: 0.95 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: 10, scale: 0.95 }}
-                  className={`absolute right-0 top-full mt-2 w-80 md:w-96 rounded-2xl shadow-2xl border z-50 overflow-hidden ${
-                    darkMode ? "bg-slate-800 border-slate-700" : "bg-white border-slate-200"
+                  className={`absolute right-0 top-full mt-3 w-80 md:w-96 rounded-2xl shadow-2xl border backdrop-blur-2xl z-50 overflow-hidden ${
+                    darkMode
+                      ? "bg-[#111827]/92 border-white/15"
+                      : "bg-white/92 border-white/90"
                   }`}
                 >
                   <div
                     className={`p-4 border-b ${
                       darkMode
-                        ? "border-slate-700 backdrop-blur-md bg-slate-800/80"
-                        : "border-slate-100 bg-slate-50/80 backdrop-blur-md"
+                        ? "border-white/10 bg-white/[0.03]"
+                        : "border-slate-200/60 bg-white/50"
                     } flex items-center justify-between`}
                   >
                     <h3 className="font-bold text-sm tracking-tight flex items-center gap-2">
@@ -278,7 +282,7 @@ export const Header: React.FC<HeaderProps> = ({
                         </button>
                       )}
                       {notificationsItems.length > 0 && (
-                        <span className="text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full bg-brand-100 text-brand-600 dark:bg-brand-900/50 dark:text-brand-400">
+                        <span className="text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full bg-brand-100 text-brand-600 dark:bg-brand-900/50 dark:text-brand-400 tabular-nums">
                           {notificationsItems.length} Novas
                         </span>
                       )}
@@ -291,8 +295,8 @@ export const Header: React.FC<HeaderProps> = ({
                           <div
                             key={notif.id}
                             className={`p-3 rounded-xl border ${
-                              darkMode ? "bg-slate-900 border-slate-700" : "bg-white border-slate-100"
-                            } shadow-sm flex flex-col`}
+                              darkMode ? "bg-white/[0.04] border-white/10" : "bg-white/80 border-slate-200/60"
+                            } shadow-xs flex flex-col`}
                           >
                             <div className="flex justify-between items-start gap-2 mb-2">
                               <div className="flex gap-3 items-start">
@@ -450,7 +454,7 @@ export const Header: React.FC<HeaderProps> = ({
 
           <div className="flex items-center gap-3 pl-1">
             <div className="hidden sm:block text-right">
-              <p className="text-[10px] font-black uppercase leading-none mb-0.5 text-slate-800 dark:text-slate-150">
+              <p className="text-[10px] font-black uppercase leading-none mb-0.5 text-slate-800 dark:text-slate-100">
                 {currentUserData?.name || "Utilizador"}
               </p>
               <p className="text-[8px] font-bold text-brand-accent uppercase tracking-tighter">

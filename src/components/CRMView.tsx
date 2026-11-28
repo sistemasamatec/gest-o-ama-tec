@@ -29,7 +29,7 @@ interface CRMViewProps {
 
 export function CRMSkeleton() {
   return (
-    <div className="flex flex-col h-full bg-slate-50 dark:bg-[#0B0F19] animate-pulse space-y-6">
+    <div className="flex flex-col h-full bg-transparent animate-pulse space-y-6">
       {/* Header Skeleton */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-2">
         <div className="space-y-2">
@@ -215,7 +215,7 @@ export function CRMView({
   }
 
   return (
-    <div className="flex flex-col h-full bg-slate-50 dark:bg-[#0B0F19]">
+    <div className="flex flex-col h-full bg-transparent">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white">

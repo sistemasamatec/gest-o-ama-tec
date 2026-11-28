@@ -16,9 +16,9 @@ export const Badge: React.FC<BadgeProps> = ({
   const variants = {
     success: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20',
     warning: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20',
-    error: 'bg-red-500/10 text-red-650 dark:text-red-400 border-red-500/20',
+    error: 'bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20',
     info: 'bg-brand-500/10 text-brand-500 border-brand-500/20',
-    neutral: 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-450 border-slate-200 dark:border-slate-700/60',
+    neutral: 'bg-slate-100 dark:bg-white/[0.08] text-slate-600 dark:text-slate-200 border-slate-200 dark:border-white/15',
   };
 
   return (

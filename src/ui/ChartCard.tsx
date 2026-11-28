@@ -32,7 +32,7 @@ export const ChartCard: React.FC<ChartCardProps> = ({
   return (
     <div
       id={id}
-      className={`bg-white dark:bg-[#161c28] p-5 rounded-2xl border border-slate-200/60 dark:border-slate-800/80 shadow-sm transition-all duration-200 flex flex-col justify-between ${className}`}
+      className={`glass-card p-5 rounded-2xl transition-all duration-200 flex flex-col justify-between ${className}`}
     >
       <div>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
@@ -41,19 +41,19 @@ export const ChartCard: React.FC<ChartCardProps> = ({
               {title}
             </h3>
             {subtitle && (
-              <p className="text-[11px] font-bold text-slate-400 dark:text-slate-500">
+              <p className="text-[11px] font-bold text-slate-400 dark:text-slate-400">
                 {subtitle}
               </p>
             )}
           </div>
 
-          <div className="flex items-center gap-2 self-end sm:self-auto">
+          <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
             {headerActions}
             {onExportPNG && (
               <button
                 type="button"
                 onClick={onExportPNG}
-                className="flex items-center gap-1 px-2.5 py-1 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all border border-slate-200/60 dark:border-slate-700 cursor-pointer"
+                className="flex items-center gap-1 px-2.5 py-1 bg-white/75 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.12] text-slate-600 dark:text-slate-200 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all border border-slate-200/70 dark:border-white/12 cursor-pointer whitespace-nowrap shrink-0"
                 title={exportLabel}
               >
                 <Download size={12} />
@@ -67,7 +67,7 @@ export const ChartCard: React.FC<ChartCardProps> = ({
           <EmptyState
             title="Sem dados"
             description={emptyMessage}
-            className="py-12 my-2 border-none bg-slate-50/50 dark:bg-slate-900/30"
+            className="py-12 my-2 border-none bg-white/40 dark:bg-white/[0.03]"
           />
         ) : (
           <div className="w-full">{children}</div>

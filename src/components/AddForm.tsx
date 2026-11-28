@@ -927,7 +927,7 @@ export function AddForm({
                   Agendamento de Serviço
                 </p>
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-medium text-slate-600">
+                  <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
                     Criar Agendamento
                   </span>
                   <button
@@ -1200,7 +1200,7 @@ export function AddForm({
                   }
                   className="w-4 h-4 rounded text-brand-accent focus:ring-brand-accent/20"
                 />
-                <span className="text-sm font-bold text-slate-700">Ativar Manutenção Preventiva</span>
+                <span className="text-sm font-bold text-slate-700 dark:text-slate-200">Ativar Manutenção Preventiva</span>
               </label>
 
               {formData.preventiveMaintenanceEnabled && (

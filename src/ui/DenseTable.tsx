@@ -81,7 +81,7 @@ export function DenseTable<T>({
         <tbody className="divide-y divide-slate-100/50 dark:divide-slate-800/40">
           {sortedData.length === 0 ? (
             <tr>
-              <td colSpan={columns.length} className="text-center py-8 text-slate-450 dark:text-slate-500 font-bold uppercase tracking-wider">
+              <td colSpan={columns.length} className="text-center py-8 text-slate-400 dark:text-slate-400 font-bold uppercase tracking-wider">
                 Nenhum registo encontrado
               </td>
             </tr>
