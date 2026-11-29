@@ -32,6 +32,8 @@ import { collection, onSnapshot, doc, updateDoc, query, orderBy } from "firebase
 import { db } from "../firebase";
 import { toast } from "sonner";
 import { ClientRequest, SupportTicket, ClientRequestStatus, SupportTicketStatus, Employee } from "../types";
+import { TechnicianReviewsAdmin } from "./reviews/TechnicianReviewsAdmin";
+import { Star } from "lucide-react";
 
 interface PortalManagementViewProps {
   currentUserData?: any;
@@ -41,8 +43,9 @@ interface PortalManagementViewProps {
 export function PortalManagementView({ currentUserData, employees = [] }: PortalManagementViewProps) {
   const role = (currentUserData?.role || currentUserData?.perfil || currentUserData?.funcao || "admin").toLowerCase();
 
-  const canAccessSubmenu = (tab: "servicos" | "compras" | "reclamacoes" | "oportunidades") => {
+  const canAccessSubmenu = (tab: "servicos" | "compras" | "reclamacoes" | "oportunidades" | "avaliacoes") => {
     if (role === "admin" || role === "gerente") return true;
+    if (tab === "avaliacoes") return false;
     if (tab === "servicos" || tab === "reclamacoes") {
       return role === "tecnico" || role === "rh";
     }
@@ -55,7 +58,7 @@ export function PortalManagementView({ currentUserData, employees = [] }: Portal
     return false;
   };
 
-  const [activeTab, setActiveTab] = useState<"servicos" | "compras" | "reclamacoes" | "oportunidades">(() => {
+  const [activeTab, setActiveTab] = useState<"servicos" | "compras" | "reclamacoes" | "oportunidades" | "avaliacoes">(() => {
     if (canAccessSubmenu("servicos")) return "servicos";
     if (canAccessSubmenu("compras")) return "compras";
     if (canAccessSubmenu("reclamacoes")) return "reclamacoes";
@@ -430,9 +433,27 @@ export function PortalManagementView({ currentUserData, employees = [] }: Portal
               <span>Oportunidades / Leads ({opportunities.length})</span>
             </button>
           )}
+
+          {canAccessSubmenu("avaliacoes") && (
+            <button
+              onClick={() => setActiveTab("avaliacoes")}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+                activeTab === "avaliacoes"
+                  ? "bg-amber-500 text-white shadow-md shadow-amber-500/20"
+                  : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+              }`}
+            >
+              <Star className="w-4 h-4" />
+              <span>Avaliações de Técnicos</span>
+            </button>
+          )}
         </div>
       </div>
 
+      {activeTab === "avaliacoes" ? (
+        <TechnicianReviewsAdmin employees={employees} />
+      ) : (
+      <>
       {/* Filter & Search Bar */}
       <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
         <div className="relative flex-1 w-full">
@@ -1000,6 +1021,9 @@ export function PortalManagementView({ currentUserData, employees = [] }: Portal
             </form>
           </div>
         </div>
+      )}
+
+      </>
       )}
 
       {/* Lightbox for enlarged uploaded image */}
