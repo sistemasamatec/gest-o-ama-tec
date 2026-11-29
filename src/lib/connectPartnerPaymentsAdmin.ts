@@ -1,6 +1,6 @@
 import type { Firestore as AdminFirestore } from "firebase-admin/firestore";
 import admin from "firebase-admin";
-import {
+import type {
   ConnectPartner,
   ConnectPartnerPayment,
   ConnectPartnerPaymentStatusType,
@@ -8,7 +8,7 @@ import {
 import {
   DEFAULT_PAYMENT_TOLERANCE_DAYS,
   getPartnerPaymentStatus,
-} from "./connectPartnerPayments";
+} from "./connectPartnerPayments.ts";
 
 /**
  * Executa atualização atómica no Firestore via Admin SDK (WriteBatch com privilégios de sistema)

@@ -1,4 +1,4 @@
-import { CompanyInfo } from "../types";
+import type { CompanyInfo } from "../types";
 
 /**
  * Fonte oficial e central de dados cadastrais e de apresentação da Ama Tec.
