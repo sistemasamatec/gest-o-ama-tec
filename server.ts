@@ -20,6 +20,8 @@ import { submitSaftToAgt } from "./server/lib/agt/agtWebhook.ts";
 import { EFFECTIVE_SOFTWARE_CERT_NO, AGT_COMPANY_NIF } from "./src/lib/agtConfig.ts";
 import { OFFICIAL_COMPANY_INFO } from "./src/config/company.ts";
 import { resolveAgtRole } from "./src/lib/agtRoleResolver.ts";
+import { registerTechnicianReviewRoutes } from "./server/lib/reviews/routes.ts";
+import { createFirestoreReviewStore } from "./server/lib/reviews/firestoreReviewStore.ts";
 export { resolveAgtRole };
 
 dotenv.config();
@@ -849,6 +851,13 @@ export async function createApiApp(): Promise<express.Express> {
       }
     };
   };
+
+  // --- AVALIAÇÃO DE TÉCNICOS (portal do cliente + moderação). Lógica em server/lib/reviews ---
+  registerTechnicianReviewRoutes(app, {
+    store: createFirestoreReviewStore(adminDb),
+    verifyIdToken: (token: string) => adminAuth.verifyIdToken(token) as unknown as Promise<Record<string, any>>,
+    requireStaffRole,
+  });
 
   // 1. Core Signature Engine: O servidor lê a fatura do Firestore pelo ID em transação e calcula data, total e número com timestamp do servidor
   app.post("/api/agt/invoice/sign", requireAgtRole(["admin", "gerente", "financeiro"]), signatureRateLimiter, async (req, res) => {

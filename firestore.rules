@@ -535,6 +535,33 @@ service cloud.firestore {
     match /internal_documents/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
     match /internal_document_acknowledgements/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
 
+    // ========================================================================
+    // AVALIAÇÃO DE TÉCNICOS — criação, agregados, moderação e auditoria são
+    // feitos EXCLUSIVAMENTE pelo servidor (Admin SDK, server/lib/reviews).
+    // Nenhum cliente/frontend pode criar, editar ou apagar avaliações nem
+    // alterar médias/contagens. O portal lê tudo através da API, que remove
+    // dados pessoais e estados internos.
+    // ========================================================================
+    match /technicianReviews/{reviewId} {
+      allow read: if isManagement();
+      allow write: if false;
+    }
+    match /technicianReputation/{employeeId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+    match /technicianReviewAudit/{entryId} {
+      allow read: if isManagement();
+      allow write: if false;
+    }
+    match /settings/technicianReviews {
+      allow read: if isStaff() || isManagement();
+      allow create, update: if isManagement() &&
+                               request.resource.data.keys().hasOnly(['preModeration', 'updatedAt', 'updatedBy']) &&
+                               request.resource.data.preModeration is bool;
+      allow delete: if false;
+    }
+
     match /treasury_settings/{docId} {
       allow read: if isTenantAllowed(resource.data);
       allow create: if isTenantCreateAllowed(request.resource.data) &&

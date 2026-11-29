@@ -21,6 +21,11 @@ import { MyServicesView } from "./portal/MyServicesView";
 import { ClientDashboard, ClientDashboardSkeleton } from "./portal/ClientDashboard";
 import { RepairedEquipmentCatalogView } from "./portal/RepairedEquipmentCatalogView";
 import { EquipmentAdviceSection } from "./portal/EquipmentAdviceSection";
+import { RateTechniciansPanel } from "./reviews/RateTechniciansPanel";
+import { AssignedTechniciansReputation } from "./reviews/AssignedTechniciansReputation";
+
+/** Estados de OS em que o cliente pode avaliar (espelha COMPLETED_OS_STATUSES no servidor). */
+const REVIEWABLE_OS_STATUSES = ["concluido", "pronto", "entrega", "entregue"];
 
 const CURRENT_TERMS_VERSION = "1.0";
 
@@ -124,6 +129,7 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
   const [orderData, setOrderData] = useState<ServiceOrder | null>(null);
   const [clientData, setClientData] = useState<Client | null>(null);
   const [technicianData, setTechnicianData] = useState<Employee | null>(null);
+  const [reviewRefreshKey, setReviewRefreshKey] = useState(0);
   const [historyLogs, setHistoryLogs] = useState<{ id: string; timestamp: string; details: string; }[]>([]);
   const [companySettings, setCompanySettings] = useState<any | null>(null);
 
@@ -2392,6 +2398,24 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
                             </div>
                         );
                     })()}
+
+                    {/* Avaliação de técnicos: formulário (OS concluída) + reputação dos técnicos atribuídos.
+                        Só para clientes autenticados no portal — os endpoints validam tudo no servidor. */}
+                    {auth.currentUser && !hasStaffRole && (isScheduleMode ? scheduleData?.id : orderData?.id) && (
+                        <>
+                            {!isScheduleMode && orderData && REVIEWABLE_OS_STATUSES.includes(String(orderData.status)) && (
+                                <RateTechniciansPanel
+                                    serviceOrderId={orderData.id}
+                                    onSubmitted={() => setReviewRefreshKey((k) => k + 1)}
+                                />
+                            )}
+                            <AssignedTechniciansReputation
+                                serviceOrderId={isScheduleMode ? null : orderData?.id}
+                                scheduleId={isScheduleMode ? scheduleData?.id : null}
+                                refreshKey={reviewRefreshKey}
+                            />
+                        </>
+                    )}
 
                     {/* Client Contacts */}
                     <div className="bg-white dark:bg-[#161c28] p-6 rounded-[24px] shadow-sm border border-slate-100 dark:border-slate-800">
