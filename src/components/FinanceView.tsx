@@ -1871,7 +1871,7 @@ export function FinanceView({
       );
     }
     if (invoiceStatusFilter !== "todos") {
-      result = result.filter((inv) => inv.status === invoiceStatusFilter);
+      result = result.filter((inv) => (inv.status || "pendente") === invoiceStatusFilter);
     }
     return result.sort((a, b) => {
       if (sortBy === "date") {
@@ -3252,7 +3252,7 @@ export function FinanceView({
                         </span>
                       </td>
                       <td className="px-4 py-3 text-center">
-                        <StatusBadge status={inv.status} />
+                        <StatusBadge status={inv.status || "pendente"} />
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-1 transition-opacity">
@@ -3381,7 +3381,7 @@ export function FinanceView({
                         </span>
                       </div>
                     </div>
-                    <StatusBadge status={inv.status} />
+                    <StatusBadge status={inv.status || "pendente"} />
                   </div>
 
                   <div className="text-xs font-bold text-slate-800 dark:text-slate-200">
