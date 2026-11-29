@@ -1,7 +1,7 @@
 import admin from "firebase-admin";
 import type { Firestore as AdminFirestore } from "firebase-admin/firestore";
 import type { Auth as AdminAuth } from "firebase-admin/auth";
-import firebaseConfig from "../../firebase-applet-config.json";
+import firebaseConfig from "../../firebase-applet-config.json" with { type: "json" };
 
 let adminApp: admin.app.App | null = null;
 let adminFirestoreInstance: AdminFirestore | null = null;
