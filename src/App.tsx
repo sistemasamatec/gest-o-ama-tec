@@ -2585,6 +2585,10 @@ function App() {
           } else {
             docData.invoiceNumber = invNumber; // fallback if server unreachable in dev
           }
+          // Toda a fatura nasce com estado: Fatura Recibo = paga; restantes = pendente
+          if (!docData.status) {
+            docData.status = /recibo/i.test(String(invoiceTypeStr)) ? "pago" : "pendente";
+          }
         }
 
         if (collectionName === "equipment") {
