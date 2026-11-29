@@ -5,6 +5,7 @@ import "./index.css";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { AuthProvider } from "./contexts/AuthContext";
 import { Toaster } from "sonner";
+import { Analytics } from "@vercel/analytics/react";
 
 window.addEventListener("unhandledrejection", (event) => {
   // Ignore benign Firebase offline/polling unhandled rejections that happen internally
@@ -56,6 +57,7 @@ createRoot(document.getElementById("root")!).render(
       <AuthProvider>
         <App />
         <Toaster richColors position="top-right" />
+        <Analytics />
       </AuthProvider>
     </ErrorBoundary>
   </StrictMode>,
