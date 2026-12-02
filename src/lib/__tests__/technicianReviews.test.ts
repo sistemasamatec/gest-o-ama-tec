@@ -3,6 +3,7 @@
  * Usa um ReviewStore em memória que imita a semântica do Firestore
  * (incluindo `create` atómico que falha se o documento já existir).
  */
+import { describe, it, expect } from "vitest";
 import {
   computeAggregate,
   getEligibility,

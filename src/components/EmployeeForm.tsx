@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { toast } from 'sonner';
 import { motion } from 'motion/react';
 import { Camera, Upload, X, Save, FileText, User, Briefcase, ChevronLeft, Image as ImageIcon } from 'lucide-react';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { ref } from "firebase/storage";
 import { Employee, AppUser } from '../types';
 
 // Helper component for standard fields in EmployeeForm
@@ -32,6 +32,7 @@ const FormTextArea = ({ label, name, value, onChange, placeholder }: any) => (
 );
 import { storage } from '../firebase';
 
+import { uploadFile as uploadToStorage } from '../lib/fileStorage';
 const compressImage = (file: File, maxWidth: number): Promise<File> => {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -161,9 +162,7 @@ export function EmployeeForm({ employee, employees, users, onSave, onCancel, onE
   };
 
   const uploadFile = async (file: File, path: string): Promise<string> => {
-    const storageRef = ref(storage, path);
-    await uploadBytes(storageRef, file);
-    return await getDownloadURL(storageRef);
+    return await uploadToStorage(path, file, file.type || undefined);
   };
 
   const validate = () => {

@@ -1,0 +1,148 @@
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import express from "express";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { registerFileRoutes, validatePath, MAX_FILE_BYTES } from "../../../server/lib/files/fileRoutes.ts";
+
+type Seen = { method: string; url: string; headers: http.IncomingHttpHeaders; bytes: number };
+
+describe("envio de ficheiros (Supabase Storage via servidor)", () => {
+  let sb: http.Server;
+  let api: http.Server;
+  let base = "";
+  const seen: Seen[] = [];
+
+  const profiles: Record<string, any> = {
+    "u-admin": { role: "admin" },
+    "u-tec": { role: "tecnico" },
+    "u-fin": { role: "financeiro" },
+    "u-off": { role: "admin", active: false },
+  };
+
+  const call = async (method: string, path: string, body?: unknown, token?: string) => {
+    const r = await fetch(base + path, {
+      method,
+      headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return { status: r.status, json: await r.json().catch(() => ({})) };
+  };
+  const file = (path: string, over: Record<string, unknown> = {}) => ({
+    path,
+    contentType: "image/jpeg",
+    dataBase64: Buffer.from("conteudo-de-teste").toString("base64"),
+    ...over,
+  });
+
+  beforeAll(async () => {
+    // Supabase simulado
+    sb = http.createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (c) => chunks.push(c));
+      req.on("end", () => {
+        seen.push({ method: req.method!, url: req.url!, headers: req.headers, bytes: Buffer.concat(chunks).length });
+        res.setHeader("content-type", "application/json");
+        if (req.url!.includes("/object/sign/")) {
+          res.end(JSON.stringify({ signedURL: req.url!.replace("/storage/v1", "") + "?token=abc" }));
+        } else res.end(JSON.stringify({ Key: "ok" }));
+      });
+    }).listen(0);
+    const sbPort = (sb.address() as AddressInfo).port;
+
+    const app = express();
+    app.use(express.json({ limit: "10mb" }));
+    registerFileRoutes(app, {
+      env: { SUPABASE_URL: `http://127.0.0.1:${sbPort}`, SUPABASE_SERVICE_ROLE_KEY: "sb_secret_teste", SUPABASE_BUCKET: "amatec-files" },
+      verifyIdToken: async (t) => {
+        if (!t.startsWith("tok-")) throw Object.assign(new Error("invalid token"), { code: "auth/argument-error" });
+        return { uid: t.slice(4) };
+      },
+      getUserProfile: async (uid) => profiles[uid] ?? null,
+      masterAdminEmails: [],
+    });
+    api = app.listen(0);
+    base = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
+  });
+  afterAll(() => { sb.close(); api.close(); });
+
+  it("admin envia comprovativo: guarda no bucket certo e devolve link assinado", async () => {
+    seen.length = 0;
+    const r = await call("POST", "/api/files/upload", file("receipts/operational_1_a b.jpg"), "tok-u-admin");
+    expect(r.status).toBe(200);
+    expect(r.json.url).toContain("token=abc");
+    expect(r.json.path).toBe("receipts/operational_1_a b.jpg");
+    const up = seen.find((s) => s.method === "POST" && !s.url.includes("/sign/"))!;
+    expect(up.url).toBe("/storage/v1/object/amatec-files/receipts/operational_1_a%20b.jpg");
+    expect(up.headers.apikey).toBe("sb_secret_teste");
+    expect(up.headers["x-upsert"]).toBe("true");
+    expect(up.bytes).toBe(Buffer.from("conteudo-de-teste").length);
+  });
+
+  it("técnico não pode enviar para a pasta de RH nem de recibos", async () => {
+    expect((await call("POST", "/api/files/upload", file("employees/e1/bi"), "tok-u-tec")).status).toBe(403);
+    expect((await call("POST", "/api/files/upload", file("receipts/x.jpg"), "tok-u-tec")).status).toBe(403);
+  });
+
+  it("técnico pode enviar fotos de stock; financeiro pode enviar recibos", async () => {
+    expect((await call("POST", "/api/files/upload", file("stock/c1/i1/1.jpg"), "tok-u-tec")).status).toBe(200);
+    expect((await call("POST", "/api/files/upload", file("receipts/y.jpg"), "tok-u-fin")).status).toBe(200);
+  });
+
+  it("sem login só aceita o formulário público do portal", async () => {
+    expect((await call("POST", "/api/files/upload", file("receipts/x.jpg"))).status).toBe(401);
+    expect((await call("POST", "/api/files/upload", file("client_requests/123_foto.jpg"))).status).toBe(200);
+  });
+
+  it("token inválido, utilizador sem perfil ou inativo são recusados", async () => {
+    expect((await call("POST", "/api/files/upload", file("stock/a/b/c.jpg"), "xxx")).status).toBe(401);
+    expect((await call("POST", "/api/files/upload", file("stock/a/b/c.jpg"), "tok-u-fantasma")).status).toBe(403);
+    expect((await call("POST", "/api/files/upload", file("stock/a/b/c.jpg"), "tok-u-off")).status).toBe(403);
+  });
+
+  it("recusa caminhos perigosos, tipos não permitidos e ficheiros grandes", async () => {
+    expect((await call("POST", "/api/files/upload", file("stock/../receipts/x.jpg"), "tok-u-admin")).status).toBe(400);
+    expect((await call("POST", "/api/files/upload", file("/etc/passwd"), "tok-u-admin")).status).toBe(400);
+    expect((await call("POST", "/api/files/upload", file("stock/a/b.exe", { contentType: "application/x-msdownload" }), "tok-u-admin")).status).toBe(415);
+    const big = Buffer.alloc(MAX_FILE_BYTES + 1, 1).toString("base64");
+    expect((await call("POST", "/api/files/upload", file("stock/a/b.jpg", { dataBase64: big }), "tok-u-admin")).status).toBe(413);
+  });
+
+  it("eliminar exige papel e nunca apaga a pasta pública", async () => {
+    expect((await call("DELETE", "/api/files", { path: "stock/c1/i1/1.jpg" }, "tok-u-tec")).status).toBe(200);
+    expect((await call("DELETE", "/api/files", { path: "employees/e1/bi" }, "tok-u-tec")).status).toBe(403);
+    expect((await call("DELETE", "/api/files", { path: "client_requests/1.jpg" }, "tok-u-admin")).status).toBe(403);
+  });
+
+  it("sem configuração do Supabase responde 503 claro", async () => {
+    const app = express();
+    app.use(express.json());
+    registerFileRoutes(app, { env: {}, verifyIdToken: async () => ({ uid: "u-admin" }), getUserProfile: async () => ({ role: "admin" }) });
+    const s = app.listen(0);
+    const r = await fetch(`http://127.0.0.1:${(s.address() as AddressInfo).port}/api/files/upload`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(file("stock/a/b.jpg")),
+    });
+    expect(r.status).toBe(503);
+    s.close();
+  });
+
+  it("validatePath", () => {
+    expect(validatePath("stock/a/b.jpg")).toBe("stock/a/b.jpg");
+    expect(validatePath("a//b")).toBeNull();
+    expect(validatePath("../x")).toBeNull();
+    expect(validatePath(5)).toBeNull();
+  });
+});
+
+import { sanitizeStoragePath } from "../fileStorage.ts";
+describe("sanitizeStoragePath (cliente)", () => {
+  it("remove acentos e caracteres inválidos e mantém pastas", () => {
+    expect(sanitizeStoragePath("receipts/operational_1_Pagamento é ção, nº1.pdf")).toBe("receipts/operational_1_Pagamento e cao_ n_1.pdf");
+    expect(validatePath(sanitizeStoragePath("stock/c1/Foto Ângela.jpg"))).not.toBeNull();
+  });
+  it("neutraliza ../ e barras duplas", () => {
+    const r = sanitizeStoragePath("a//b/../c");
+    expect(r).not.toContain("..");
+    expect(r).not.toContain("//");
+    expect(validatePath(r)).not.toBeNull();
+  });
+});

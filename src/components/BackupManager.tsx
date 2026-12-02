@@ -19,10 +19,11 @@ import {
 } from "lucide-react";
 import { db, storage } from "../firebase";
 import { collection, getDocs, doc, setDoc, writeBatch } from "firebase/firestore";
-import { ref, uploadString, getDownloadURL } from "firebase/storage";
+import { ref } from "firebase/storage";
 import { useAuth } from "../contexts/AuthContext";
 import { cleanForFirestore } from "../firebaseUtils";
 
+import { uploadFile } from "../lib/fileStorage";
 export const BackupManager = ({ darkMode, showToast }: any) => {
   const { currentUserData } = useAuth();
   const [loading, setLoading] = useState(false);
@@ -102,9 +103,7 @@ export const BackupManager = ({ darkMode, showToast }: any) => {
       
       try {
         const filename = `backups/db_backup_${Date.now()}.json`;
-        const storageRef = ref(storage, filename);
-        await uploadString(storageRef, jsonData, "raw", { contentType: "application/json" });
-        const url = await getDownloadURL(storageRef);
+        const url = await uploadFile(filename, jsonData, "application/json");
         setBackupsList(prev => [{ id: filename, url, date: new Date().toISOString(), size: jsonData.length }, ...prev]);
         setLastBackup(new Date().toISOString());
         showToast("Backup guardado na Cloud Storage com sucesso!", "success");

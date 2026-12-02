@@ -5,6 +5,7 @@ import crypto from "crypto";
 import { Resend } from "resend";
 import { GoogleGenAI } from "@google/genai";
 import { getAdminAuth, getAdminFirestore, isServiceAccountConfigured, diagnoseServiceAccountCredentials } from "./src/lib/firebaseAdmin.ts";
+import { registerFileRoutes } from "./server/lib/files/fileRoutes.ts";
 import admin from "firebase-admin";
 import rateLimit from "express-rate-limit";
 import { 
@@ -75,6 +76,25 @@ export async function createApiApp(): Promise<express.Express> {
       adminConfigured: isServiceAccountConfigured(),
       environment: process.env.VERCEL ? "vercel" : process.env.NODE_ENV || "development",
     });
+  });
+
+  // --- ENVIO DE FICHEIROS (Supabase Storage privado, via servidor) ---
+  registerFileRoutes(app, {
+    verifyIdToken: (token) => adminAuth.verifyIdToken(token),
+    getUserProfile: async (uid) => {
+      const snap = await adminDb.collection("users").doc(uid).get();
+      if (!snap.exists) return null;
+      const d = snap.data() || {};
+      return {
+        role: d.role,
+        isSuperAdmin: d.isSuperAdmin === true,
+        active: !(d.active === false || d.disabled === true || d.status === "inactive"),
+      };
+    },
+    masterAdminEmails: (process.env.AGT_MASTER_ADMIN_EMAILS || "")
+      .split(",")
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean),
   });
 
   // --- CLIENT PORTAL 2.0: CUSTOM TOKEN AUTHENTICATION ENDPOINT ---

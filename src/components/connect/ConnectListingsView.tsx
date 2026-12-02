@@ -41,7 +41,7 @@ import {
   where,
   deleteDoc,
 } from "firebase/firestore";
-import { ref, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
+import { ref } from "firebase/storage";
 import { db, auth, storage } from "../../firebase";
 import {
   syncAddDoc as addDoc,
@@ -66,6 +66,7 @@ import {
   AppUser,
 } from "../../types";
 
+import { uploadFile } from "../../lib/fileStorage";
 interface ConnectListingsViewProps {
   currentUserData?: AppUser | null;
   loading?: boolean;
@@ -601,14 +602,12 @@ export function ConnectListingsView({ currentUserData, loading: externalLoading 
 
         // Tentar enviar para Firebase Storage com timeout estrito de 6s
         try {
-          const storageRef = ref(storage, storagePath);
-          const uploadPromise = uploadBytes(storageRef, compressedBlob, { contentType: "image/jpeg" });
+          const uploadPromise = uploadFile(storagePath, compressedBlob, "image/jpeg");
           const timeoutPromise = new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error("Storage timeout")), 6000)
+            setTimeout(() => reject(new Error("Storage timeout")), 15000)
           );
 
-          await Promise.race([uploadPromise, timeoutPromise]);
-          const downloadUrl = await getDownloadURL(storageRef);
+          const downloadUrl = await Promise.race([uploadPromise, timeoutPromise]);
           if (downloadUrl) {
             finalUrl = downloadUrl;
           }
