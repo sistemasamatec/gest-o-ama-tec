@@ -17,7 +17,6 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { collection, doc, writeBatch, Timestamp, addDoc } from "firebase/firestore";
-import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { db, storage } from "../../firebase";
 import {
   ConnectPartner,
@@ -34,6 +33,7 @@ import {
   syncPartnerPaymentStatusToDatabase,
 } from "../../lib/connectPartnerPayments";
 
+import { uploadFile } from "../../lib/fileStorage";
 interface ConnectPartnerPaymentModalProps {
   partner: ConnectPartner | null;
   existingPayment?: ConnectPartnerPayment | null;
@@ -147,12 +147,7 @@ export function ConnectPartnerPaymentModal({
       if (file) {
         const sanitizedName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
         const storagePath = `partner_payments/${partner.id}/${periodo}_${Date.now()}_${sanitizedName}`;
-        const storageRef = ref(storage, storagePath);
-
-        const snapshot = await uploadBytes(storageRef, file, {
-          contentType: file.type || "application/octet-stream",
-        });
-        proofDownloadUrl = await getDownloadURL(snapshot.ref);
+        proofDownloadUrl = await uploadFile(storagePath, file, file.type || undefined);
       }
 
       const dueTimestamp = Timestamp.fromDate(new Date(`${dueDateStr}T23:59:59`));

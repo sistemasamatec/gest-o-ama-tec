@@ -14,10 +14,10 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { doc, writeBatch, Timestamp } from "firebase/firestore";
-import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { db, storage } from "../../firebase";
 import { ConnectPayout, AppUser } from "../../types";
 
+import { uploadFile } from "../../lib/fileStorage";
 interface ConnectConfirmPayoutModalProps {
   payout: ConnectPayout | null;
   currentUserData?: AppUser | null;
@@ -90,12 +90,7 @@ export function ConnectConfirmPayoutModal({
       const fileExt = file.name.split(".").pop() || "pdf";
       const sanitizedName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
       const storagePath = `payouts/${payout.id}/${Date.now()}_${sanitizedName}`;
-      const storageRef = ref(storage, storagePath);
-
-      const snapshot = await uploadBytes(storageRef, file, {
-        contentType: file.type || "application/octet-stream",
-      });
-      const downloadUrl = await getDownloadURL(snapshot.ref);
+      const downloadUrl = await uploadFile(storagePath, file, file.type || undefined);
 
       if (!downloadUrl) {
         throw new Error("Não foi possível obter a URL pública do comprovativo.");

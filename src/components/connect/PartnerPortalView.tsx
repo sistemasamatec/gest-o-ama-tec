@@ -57,7 +57,6 @@ import {
   Timestamp,
   serverTimestamp,
 } from "firebase/firestore";
-import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { auth, db, storage } from "../../firebase";
 import { Logo } from "../Logo";
 import {
@@ -77,6 +76,7 @@ import {
   getPartnerPaymentStatusBadge,
 } from "../../lib/connectPartnerPayments";
 
+import { uploadFile } from "../../lib/fileStorage";
 interface PartnerPortalViewProps {
   darkMode: boolean;
   onToggleDarkMode: () => void;
@@ -402,12 +402,7 @@ export function PartnerPortalView({
       let downloadUrl = "";
       const sanitizedName = paymentFile.name.replace(/[^a-zA-Z0-9._-]/g, "_");
       const storagePath = `partner_payments/${partnerData.id}/${paymentPeriodo}_${Date.now()}_${sanitizedName}`;
-      const storageRef = ref(storage, storagePath);
-
-      const snapshot = await uploadBytes(storageRef, paymentFile, {
-        contentType: paymentFile.type || "application/octet-stream",
-      });
-      downloadUrl = await getDownloadURL(snapshot.ref);
+      downloadUrl = await uploadFile(storagePath, paymentFile, paymentFile.type || undefined);
 
       const now = Timestamp.now();
       const dueDate = Timestamp.fromDate(new Date());

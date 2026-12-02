@@ -59,7 +59,6 @@ import {
   limit,
   serverTimestamp
 } from "firebase/firestore";
-import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { db, storage } from "../firebase";
 import { usePermission } from "../hooks/usePermission";
 import { cleanForFirestore } from "../firebaseUtils";
@@ -79,6 +78,7 @@ import {
   WellBeingScore
 } from "../types";
 
+import { uploadFile } from "../lib/fileStorage";
 export function OccupationalHealthSkeleton() {
   return (
     <div className="space-y-6 animate-pulse">
@@ -403,9 +403,7 @@ export function OccupationalHealthView({ employees, loading: externalLoading }: 
       const timestamp = Date.now();
       const extension = file.name.split(".").pop() || "pdf";
       const path = `${folder}/${employeeId}_${timestamp}.${extension}`;
-      const storageRef = ref(storage, path);
-      await uploadBytes(storageRef, file);
-      const url = await getDownloadURL(storageRef);
+      const url = await uploadFile(path, file, file.type || undefined);
       return url;
     } catch (error) {
       console.error("Erro ao fazer upload para o Storage: ", error);

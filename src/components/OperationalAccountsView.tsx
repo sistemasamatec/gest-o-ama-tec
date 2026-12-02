@@ -67,10 +67,10 @@ import {
   setDoc,
   onSnapshot
 } from "firebase/firestore";
-import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { db, storage } from "../firebase";
 import { useAudit } from "../hooks/useAudit";
 
+import { uploadFile } from "../lib/fileStorage";
 export const formatCurrency = (val: number | undefined | null): string => {
   const num = Number(val) || 0;
   return num.toLocaleString("pt-AO", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " Kz";
@@ -742,9 +742,7 @@ export function OperationalAccountsView({
   const handleFileUpload = async (file: File) => {
     try {
       setUploadingAttachment(true);
-      const storageRef = ref(storage, `receipts/operational_${Date.now()}_${file.name}`);
-      const snap = await uploadBytes(storageRef, file);
-      const url = await getDownloadURL(snap.ref);
+      const url = await uploadFile(`receipts/operational_${Date.now()}_${file.name}`, file);
       setMovementForm((prev) => ({ ...prev, attachmentUrl: url }));
       showToast("Comprovativo carregado com sucesso!", "success");
     } catch (err: any) {

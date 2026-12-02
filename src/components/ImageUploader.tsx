@@ -1,8 +1,9 @@
 import React, { useState, useRef } from 'react';
-import { ref, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage';
+import { ref } from "firebase/storage";
 import { storage } from '../firebase';
 import { Camera, Upload, Trash2, Image as ImageIcon, Loader2, AlertCircle, Eye, RefreshCw } from 'lucide-react';
 
+import { uploadFile, deleteFile } from '../lib/fileStorage';
 export interface ImageUploaderProps {
   moduleType: 'stock' | 'patrimony';
   companyId: string;
@@ -130,15 +131,8 @@ export function ImageUploader({
       const timestamp = Date.now();
       const storagePath = `${moduleType}/${companyId}/${cleanEntityId}/${timestamp}.jpg`;
 
-      const storageRef = ref(storage, storagePath);
-
-      // 3. Upload bytes
-      await uploadBytes(storageRef, compressedBlob, {
-        contentType: 'image/jpeg',
-      });
-
-      // 4. Get Download URL
-      const downloadUrl = await getDownloadURL(storageRef);
+      // 3-4. Enviar e obter o link
+      const downloadUrl = await uploadFile(storagePath, compressedBlob, 'image/jpeg');
 
       // 5. If replacing an existing image, delete the old file AFTER new upload succeeds
       const oldPath = currentImagePath;
@@ -149,8 +143,7 @@ export function ImageUploader({
       // 7. Clean up old image if present
       if (oldPath && oldPath !== storagePath) {
         try {
-          const oldRef = ref(storage, oldPath);
-          await deleteObject(oldRef);
+          await deleteFile(oldPath);
         } catch (delErr) {
           console.warn('[ImageUploader] Aviso ao eliminar imagem antiga:', delErr);
         }
@@ -189,8 +182,7 @@ export function ImageUploader({
       setUploading(true);
       if (oldPath) {
         try {
-          const oldRef = ref(storage, oldPath);
-          await deleteObject(oldRef);
+          await deleteFile(oldPath);
         } catch (delErr) {
           console.warn('[ImageUploader] Aviso ao eliminar ficheiro do storage:', delErr);
         }

@@ -73,11 +73,11 @@ __export(connectPartnerPaymentsAdmin_exports, {
 import admin2 from "firebase-admin";
 async function syncPartnerPaymentStatusAdmin(adminDb, partnerId, newPaymentStatus, extraPartnerFields) {
   const batch = adminDb.batch();
-  const now = admin2.firestore.Timestamp.now();
+  const now2 = admin2.firestore.Timestamp.now();
   const partnerRef = adminDb.collection("connect_partners").doc(partnerId);
   batch.update(partnerRef, {
     currentPaymentStatus: newPaymentStatus,
-    updatedAt: now,
+    updatedAt: now2,
     ...extraPartnerFields || {}
   });
   try {
@@ -109,7 +109,7 @@ async function syncPartnerPaymentStatusAdmin(adminDb, partnerId, newPaymentStatu
   await batch.commit();
 }
 async function checkAndSyncAllPartnersPaymentsAdmin(adminDb, toleranceDays = DEFAULT_PAYMENT_TOLERANCE_DAYS) {
-  const now = /* @__PURE__ */ new Date();
+  const now2 = /* @__PURE__ */ new Date();
   const partnersSnap = await adminDb.collection("connect_partners").get();
   const paymentsSnap = await adminDb.collection("connect_partner_payments").get();
   const allPayments = paymentsSnap.docs.map((d) => ({
@@ -120,7 +120,7 @@ async function checkAndSyncAllPartnersPaymentsAdmin(adminDb, toleranceDays = DEF
   let overdueCount = 0;
   for (const partnerDoc of partnersSnap.docs) {
     const partner = { id: partnerDoc.id, ...partnerDoc.data() };
-    const computedStatus = getPartnerPaymentStatus(partner, allPayments, toleranceDays, now);
+    const computedStatus = getPartnerPaymentStatus(partner, allPayments, toleranceDays, now2);
     if (computedStatus === "atrasado") {
       overdueCount++;
     }
@@ -407,9 +407,163 @@ function getAdminAuth() {
   return adminAuthInstance;
 }
 
+// server/lib/files/fileRoutes.ts
+import rateLimit from "express-rate-limit";
+var MAX_FILE_BYTES = 3 * 1024 * 1024;
+var SIGNED_URL_SECONDS = 60 * 60 * 24 * 365;
+var ALLOWED_CONTENT_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "application/pdf",
+  "application/json"
+];
+var STAFF_ROLES = ["admin", "gerente", "gestor", "financeiro", "atendente", "tecnico", "caixa", "rh"];
+var PREFIX_RULES = [
+  { prefix: "backups/", roles: ["admin", "gerente"] },
+  { prefix: "employees/", roles: ["admin", "gerente", "rh"] },
+  { prefix: "health_aso/", roles: ["admin", "gerente", "rh"] },
+  { prefix: "health_epi/", roles: ["admin", "gerente", "rh"] },
+  { prefix: "receipts/", roles: ["admin", "gerente", "financeiro", "caixa"] },
+  { prefix: "payouts/", roles: ["admin", "gerente", "financeiro"] },
+  { prefix: "internal-documents/", roles: STAFF_ROLES },
+  { prefix: "stock/", roles: STAFF_ROLES },
+  { prefix: "patrimony/", roles: STAFF_ROLES },
+  { prefix: "partner_payments/", roles: "authenticated" },
+  { prefix: "connect_listings/", roles: "authenticated" }
+];
+var PUBLIC_PREFIX = "client_requests/";
+function validatePath(path4) {
+  if (typeof path4 !== "string") return null;
+  if (path4.length < 3 || path4.length > 300) return null;
+  if (path4.startsWith("/") || path4.includes("..") || path4.includes("//") || path4.includes("\\")) return null;
+  if (!/^[A-Za-z0-9/_\-. ()]+$/.test(path4)) return null;
+  return path4;
+}
+var encodePath = (p) => p.split("/").map(encodeURIComponent).join("/");
+function registerFileRoutes(app, deps) {
+  const env2 = deps.env ?? process.env;
+  const doFetch = deps.fetchImpl ?? fetch;
+  const cfg = () => {
+    const url = (env2.SUPABASE_URL || "").replace(/\/+$/, "");
+    const key = env2.SUPABASE_SERVICE_ROLE_KEY || "";
+    const bucket = env2.SUPABASE_BUCKET || "amatec-files";
+    return url && key ? { url, key, bucket } : null;
+  };
+  const sbHeaders = (key, extra = {}) => ({
+    apikey: key,
+    // Chaves antigas (JWT) também vão em Authorization; as novas "sb_secret_" só em apikey
+    ...key.startsWith("eyJ") ? { Authorization: `Bearer ${key}` } : {},
+    ...extra
+  });
+  const limiter = rateLimit({
+    windowMs: 60 * 60 * 1e3,
+    limit: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Demasiados envios. Tente mais tarde." }
+  });
+  const identify = async (req) => {
+    const h = req.headers.authorization;
+    if (!h || !h.startsWith("Bearer ")) return { authenticated: false };
+    const token = h.slice(7).trim();
+    const decoded = await deps.verifyIdToken(token);
+    const profile = await deps.getUserProfile(decoded.uid);
+    const email = (decoded.email || "").toLowerCase();
+    const isMaster = !!email && (deps.masterAdminEmails || []).includes(email);
+    const role = isMaster || profile?.isSuperAdmin ? "admin" : String(profile?.role || "").toLowerCase();
+    return {
+      authenticated: true,
+      uid: decoded.uid,
+      role,
+      hasProfile: !!profile || isMaster,
+      active: profile?.active !== false
+    };
+  };
+  const authorize = (path4, who) => {
+    if (path4.startsWith(PUBLIC_PREFIX)) return null;
+    if (!who.authenticated) return { status: 401, error: "Sess\xE3o em falta. Inicie sess\xE3o." };
+    if (!who.hasProfile || !who.active) return { status: 403, error: "Utilizador sem permiss\xE3o." };
+    const rule = PREFIX_RULES.find((r) => path4.startsWith(r.prefix));
+    if (!rule) return { status: 403, error: "Pasta de destino n\xE3o permitida." };
+    if (rule.roles !== "authenticated" && !rule.roles.includes(who.role)) {
+      return { status: 403, error: "O seu papel n\xE3o pode enviar para esta pasta." };
+    }
+    return null;
+  };
+  const handle = (fn) => async (req, res, next) => {
+    try {
+      await fn(req, res);
+    } catch (e) {
+      if (e && (e.code?.startsWith?.("auth/") || /token|expired|decode/i.test(String(e.message)))) {
+        return res.status(401).json({ error: "Sess\xE3o inv\xE1lida ou expirada." });
+      }
+      console.error("[files] erro:", e?.message || e);
+      next(e);
+    }
+  };
+  app.post("/api/files/upload", limiter, handle(async (req, res) => {
+    const c = cfg();
+    if (!c) return res.status(503).json({ error: "Armazenamento de ficheiros n\xE3o configurado.", code: "storage_not_configured" });
+    const { path: path4, contentType, dataBase64 } = req.body || {};
+    const safePath = validatePath(path4);
+    if (!safePath) return res.status(400).json({ error: "Caminho de destino inv\xE1lido." });
+    if (typeof contentType !== "string" || !ALLOWED_CONTENT_TYPES.includes(contentType)) {
+      return res.status(415).json({ error: "Tipo de ficheiro n\xE3o permitido (JPG, PNG, WebP, PDF ou JSON)." });
+    }
+    if (typeof dataBase64 !== "string" || !dataBase64) return res.status(400).json({ error: "Ficheiro em falta." });
+    const who = await identify(req);
+    const auth = authorize(safePath, who);
+    if (auth) return res.status(auth.status).json({ error: auth.error });
+    const buf = Buffer.from(dataBase64, "base64");
+    if (buf.length === 0) return res.status(400).json({ error: "Ficheiro vazio." });
+    if (buf.length > MAX_FILE_BYTES) {
+      return res.status(413).json({ error: `Ficheiro demasiado grande (m\xE1ximo ${MAX_FILE_BYTES / 1024 / 1024} MB).`, code: "file_too_large" });
+    }
+    const up = await doFetch(`${c.url}/storage/v1/object/${encodeURIComponent(c.bucket)}/${encodePath(safePath)}`, {
+      method: "POST",
+      headers: sbHeaders(c.key, { "Content-Type": contentType, "x-upsert": "true" }),
+      body: buf
+    });
+    if (!up.ok) {
+      console.error("[files] Supabase upload falhou:", up.status, (await up.text()).slice(0, 200));
+      return res.status(502).json({ error: "Falha ao guardar o ficheiro. Tente novamente." });
+    }
+    const sg = await doFetch(`${c.url}/storage/v1/object/sign/${encodeURIComponent(c.bucket)}/${encodePath(safePath)}`, {
+      method: "POST",
+      headers: sbHeaders(c.key, { "Content-Type": "application/json" }),
+      body: JSON.stringify({ expiresIn: SIGNED_URL_SECONDS })
+    });
+    if (!sg.ok) {
+      console.error("[files] Supabase sign falhou:", sg.status);
+      return res.status(502).json({ error: "Ficheiro guardado, mas n\xE3o foi poss\xEDvel gerar o link." });
+    }
+    const { signedURL } = await sg.json();
+    if (!signedURL) return res.status(502).json({ error: "Resposta inv\xE1lida do armazenamento." });
+    const url = signedURL.startsWith("http") ? signedURL : `${c.url}/storage/v1${signedURL}`;
+    return res.json({ url, path: safePath });
+  }));
+  app.delete("/api/files", limiter, handle(async (req, res) => {
+    const c = cfg();
+    if (!c) return res.status(503).json({ error: "Armazenamento de ficheiros n\xE3o configurado.", code: "storage_not_configured" });
+    const safePath = validatePath((req.body || {}).path);
+    if (!safePath) return res.status(400).json({ error: "Caminho inv\xE1lido." });
+    if (safePath.startsWith(PUBLIC_PREFIX)) return res.status(403).json({ error: "Pasta n\xE3o permitida." });
+    const who = await identify(req);
+    const auth = authorize(safePath, who);
+    if (auth) return res.status(auth.status).json({ error: auth.error });
+    const r = await doFetch(`${c.url}/storage/v1/object/${encodeURIComponent(c.bucket)}/${encodePath(safePath)}`, {
+      method: "DELETE",
+      headers: sbHeaders(c.key)
+    });
+    if (!r.ok && r.status !== 404) return res.status(502).json({ error: "Falha ao eliminar o ficheiro." });
+    return res.json({ ok: true });
+  }));
+}
+
 // server.ts
 import admin3 from "firebase-admin";
-import rateLimit from "express-rate-limit";
+import rateLimit3 from "express-rate-limit";
 
 // server/lib/agt/agtBackend.ts
 import crypto from "crypto";
@@ -1155,6 +1309,691 @@ function resolveAgtRole(decodedToken, userData, masterEmails = [], allowedRoles 
   return null;
 }
 
+// server/lib/reviews/routes.ts
+import rateLimit2 from "express-rate-limit";
+
+// server/lib/reviews/technicianReviews.ts
+var CATEGORY_KEYS = ["competence", "punctuality", "professionalism", "quality"];
+var COMPLETED_OS_STATUSES = ["concluido", "pronto", "entrega", "entregue"];
+var MAX_COMMENT_LENGTH = 1e3;
+var MAX_RESPONSE_LENGTH = 1e3;
+var MAX_REASON_LENGTH = 500;
+var ReviewError = class extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+};
+var now = () => (/* @__PURE__ */ new Date()).toISOString();
+function reviewDocId(serviceOrderId, employeeId) {
+  return `${serviceOrderId}__${employeeId}`;
+}
+function isValidStar(v) {
+  return typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 5;
+}
+function normPhone(v) {
+  const d = String(v || "").replace(/\D/g, "");
+  return d.length >= 9 ? d.slice(-9) : "";
+}
+function normEmail(v) {
+  return String(v || "").trim().toLowerCase();
+}
+function normNif(v) {
+  return String(v || "").replace(/\s/g, "").toUpperCase();
+}
+function normName(v) {
+  return String(v || "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().replace(/\s+/g, " ").toLowerCase();
+}
+function sanitizeText(v, max) {
+  if (typeof v !== "string") return "";
+  return v.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim().slice(0, max);
+}
+function isSelfReview(client, employee) {
+  if (!client) return false;
+  const cPhones = [normPhone(client.phone), normPhone(client.whatsapp)].filter(Boolean);
+  const ePhone = normPhone(employee.phone);
+  if (ePhone && cPhones.includes(ePhone)) return true;
+  const cEmail = normEmail(client.email);
+  if (cEmail && cEmail === normEmail(employee.email)) return true;
+  const cNif = normNif(client.nif);
+  if (cNif && cNif.length >= 6 && cNif === normNif(employee.nif)) return true;
+  return false;
+}
+function specialtyOf(e) {
+  return (e.function || e.department || e.role || "Assist\xEAncia t\xE9cnica").toString();
+}
+function emptyDistribution() {
+  return { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 };
+}
+function countsInRating(r) {
+  return r.validity === "valid" && r.publicationStatus !== "pending";
+}
+function isCommentPublic(r) {
+  return r.publicationStatus === "published" && r.validity === "valid";
+}
+var round1 = (n) => Math.round(n * 10) / 10;
+function computeAggregate(employee, reviews) {
+  const counted = reviews.filter(countsInRating);
+  const distribution = emptyDistribution();
+  let sum = 0;
+  const catSum = {};
+  const catCount = {};
+  let lastReviewAt = null;
+  for (const r of counted) {
+    sum += r.rating;
+    distribution[String(r.rating)] += 1;
+    for (const k of CATEGORY_KEYS) {
+      const v = r.categories?.[k];
+      if (isValidStar(v)) {
+        catSum[k] = (catSum[k] || 0) + v;
+        catCount[k] = (catCount[k] || 0) + 1;
+      }
+    }
+    if (!lastReviewAt || r.createdAt > lastReviewAt) lastReviewAt = r.createdAt;
+  }
+  const categoryAverages = {};
+  for (const k of CATEGORY_KEYS) {
+    if (catCount[k]) categoryAverages[k] = round1((catSum[k] || 0) / (catCount[k] || 1));
+  }
+  const featured = reviews.filter((r) => isCommentPublic(r) && r.comment).sort((a, b) => a.createdAt < b.createdAt ? 1 : -1)[0];
+  return {
+    employeeId: employee.id,
+    name: employee.name || "T\xE9cnico",
+    photoUrl: employee.photoUrl || null,
+    specialty: specialtyOf(employee),
+    average: counted.length ? round1(sum / counted.length) : 0,
+    count: counted.length,
+    distribution,
+    categoryAverages,
+    lastReviewAt,
+    featuredComment: featured ? { text: featured.comment, rating: featured.rating, createdAt: featured.createdAt, authorDisplayName: featured.authorDisplayName } : null,
+    updatedAt: now()
+  };
+}
+function toPublicReview(r) {
+  const showComment = isCommentPublic(r);
+  return {
+    id: r.id,
+    rating: r.rating,
+    categories: r.categories || {},
+    comment: showComment ? r.comment : "",
+    commentHidden: !showComment && !!r.comment,
+    createdAt: r.createdAt,
+    serviceDate: r.serviceDate,
+    authorDisplayName: r.authorDisplayName || "Cliente verificado",
+    officialResponse: showComment && r.officialResponse ? { text: r.officialResponse.text, authorLabel: r.officialResponse.authorLabel, createdAt: r.officialResponse.createdAt } : null
+  };
+}
+async function resolveParticipants(store, os) {
+  const result = /* @__PURE__ */ new Map();
+  const add = (e, role) => {
+    if (result.has(e.id)) return;
+    result.set(e.id, {
+      employeeId: e.id,
+      name: e.name || "T\xE9cnico",
+      photoUrl: e.photoUrl || null,
+      specialty: specialtyOf(e),
+      participationRole: role,
+      employee: e
+    });
+  };
+  const byName = async (name) => {
+    if (!name || !name.trim()) return null;
+    const matches = await store.findEmployeesByName(name.trim());
+    return matches.length === 1 ? matches[0] : null;
+  };
+  const principalName = normName(os.technician);
+  if (Array.isArray(os.team) && os.team.length > 0) {
+    for (const [idx, m] of os.team.entries()) {
+      let e = null;
+      if (m?.id) e = await store.getEmployee(m.id);
+      if (!e) e = await byName(m?.name);
+      if (!e) continue;
+      const isPrincipal = principalName ? normName(e.name) === principalName : idx === 0;
+      add(e, isPrincipal ? "principal" : "auxiliar");
+    }
+  }
+  const p = await byName(os.technician);
+  if (p) add(p, "principal");
+  const s = await byName(os.secondaryTechnician);
+  if (s) add(s, "auxiliar");
+  return Array.from(result.values()).sort(
+    (a, b) => a.participationRole === b.participationRole ? 0 : a.participationRole === "principal" ? -1 : 1
+  );
+}
+async function loadOwnedCompletedOS(store, clientId, serviceOrderId) {
+  if (!clientId) throw new ReviewError(401, "unauthenticated", "Sess\xE3o de cliente inv\xE1lida.");
+  if (!serviceOrderId || typeof serviceOrderId !== "string" || serviceOrderId.includes("/")) {
+    throw new ReviewError(400, "invalid_os", "Ordem de servi\xE7o inv\xE1lida.");
+  }
+  const os = await store.getServiceOrder(serviceOrderId);
+  if (!os || os.clientId !== clientId) {
+    throw new ReviewError(404, "os_not_found", "Ordem de servi\xE7o n\xE3o encontrada.");
+  }
+  if (!COMPLETED_OS_STATUSES.includes(String(os.status || ""))) {
+    throw new ReviewError(409, "os_not_completed", "S\xF3 \xE9 poss\xEDvel avaliar ap\xF3s a conclus\xE3o do servi\xE7o.");
+  }
+  return os;
+}
+async function getEligibility(store, clientId, serviceOrderId) {
+  const os = await loadOwnedCompletedOS(store, clientId, serviceOrderId);
+  const [participants, existing, client] = await Promise.all([
+    resolveParticipants(store, os),
+    store.listReviewsByServiceOrder(os.id),
+    store.getClient(clientId)
+  ]);
+  const reviewedIds = new Set(existing.map((r) => r.technicianId));
+  return {
+    serviceOrderId: os.id,
+    osNumber: os.osNumber || os.id,
+    serviceDate: os.updatedAt || os.createdAt || null,
+    technicians: participants.filter((p) => !isSelfReview(client, p.employee)).map((p) => ({
+      employeeId: p.employeeId,
+      name: p.name,
+      photoUrl: p.photoUrl,
+      specialty: p.specialty,
+      participationRole: p.participationRole,
+      alreadyReviewed: reviewedIds.has(p.employeeId)
+    }))
+  };
+}
+async function submitReview(store, clientId, input) {
+  if (!isValidStar(input.rating)) {
+    throw new ReviewError(400, "invalid_rating", "A classifica\xE7\xE3o geral (1 a 5 estrelas) \xE9 obrigat\xF3ria.");
+  }
+  const categories = {};
+  if (input.categories && typeof input.categories === "object") {
+    for (const k of CATEGORY_KEYS) {
+      const v = input.categories[k];
+      if (v === void 0 || v === null) continue;
+      if (!isValidStar(v)) throw new ReviewError(400, "invalid_category", `Classifica\xE7\xE3o inv\xE1lida em "${k}".`);
+      categories[k] = v;
+    }
+  }
+  const comment = sanitizeText(input.comment, MAX_COMMENT_LENGTH);
+  if (!input.technicianId || typeof input.technicianId !== "string") {
+    throw new ReviewError(400, "invalid_technician", "T\xE9cnico inv\xE1lido.");
+  }
+  const os = await loadOwnedCompletedOS(store, clientId, input.serviceOrderId);
+  const participants = await resolveParticipants(store, os);
+  const participant = participants.find((p) => p.employeeId === input.technicianId);
+  if (!participant) {
+    throw new ReviewError(403, "not_participant", "Este t\xE9cnico n\xE3o participou nesta interven\xE7\xE3o.");
+  }
+  const client = await store.getClient(clientId);
+  if (isSelfReview(client, participant.employee)) {
+    throw new ReviewError(403, "self_review", "N\xE3o \xE9 permitido avaliar um t\xE9cnico a partir de uma conta associada ao pr\xF3prio t\xE9cnico.");
+  }
+  const settings = await store.getSettings();
+  const createdAt = now();
+  const review = {
+    id: reviewDocId(os.id, participant.employeeId),
+    companyId: os.companyId || "amatec",
+    clientId,
+    technicianId: participant.employeeId,
+    technicianName: participant.name,
+    serviceOrderId: os.id,
+    osNumber: os.osNumber || os.id,
+    scheduleId: os.convertedFromScheduleId || os.originScheduleId || os.scheduleId || null,
+    participationRole: participant.participationRole,
+    rating: input.rating,
+    categories,
+    comment,
+    serviceDate: os.updatedAt || os.createdAt || null,
+    createdAt,
+    publicationStatus: settings.preModeration ? "pending" : "published",
+    validity: "valid",
+    moderationReason: null,
+    moderatedBy: null,
+    moderatedAt: null,
+    internalStatus: input.rating <= 2 ? "em_analise" : "recebida",
+    internalNotes: [],
+    officialResponse: null,
+    authorDisplayName: "Cliente verificado",
+    reportCount: 0
+  };
+  const created = await store.createReviewIfAbsent(review);
+  if (!created) {
+    throw new ReviewError(409, "duplicate", "J\xE1 avaliou este t\xE9cnico para esta ordem de servi\xE7o.");
+  }
+  await store.appendAudit({
+    reviewId: review.id,
+    action: "create",
+    actorId: clientId,
+    actorRole: "client",
+    after: { rating: review.rating, publicationStatus: review.publicationStatus },
+    at: createdAt
+  });
+  await recomputeReputation(store, participant.employeeId);
+  return { id: review.id, publicationStatus: review.publicationStatus };
+}
+async function recomputeReputation(store, employeeId) {
+  if (store.recomputeReputationAtomically) {
+    return store.recomputeReputationAtomically(employeeId, computeAggregate);
+  }
+  const employee = await store.getEmployee(employeeId);
+  if (!employee) return null;
+  const reviews = await store.listReviewsByTechnician(employeeId);
+  const agg = computeAggregate(employee, reviews);
+  await store.setReputation(employeeId, agg);
+  return agg;
+}
+async function getPublicProfile(store, employeeId) {
+  const employee = await store.getEmployee(employeeId);
+  if (!employee) return null;
+  const agg = await store.getReputation(employeeId);
+  return {
+    employeeId,
+    name: employee.name || agg?.name || "T\xE9cnico",
+    photoUrl: employee.photoUrl || null,
+    specialty: specialtyOf(employee),
+    average: agg?.count ? agg.average : 0,
+    count: agg?.count || 0,
+    distribution: agg?.distribution || emptyDistribution(),
+    categoryAverages: agg?.categoryAverages || {},
+    lastReviewAt: agg?.lastReviewAt || null,
+    featuredComment: agg?.featuredComment || null,
+    isNew: !agg || !agg.count
+  };
+}
+async function resolveScheduleTechnicianIds(store, sched) {
+  const ids = /* @__PURE__ */ new Set();
+  if (sched.technicianId) ids.add(sched.technicianId);
+  for (const m of sched.team || []) {
+    if (m?.id) ids.add(m.id);
+    else if (m?.name) {
+      const found = await store.findEmployeesByName(m.name);
+      if (found.length === 1) ids.add(found[0].id);
+    }
+  }
+  return Array.from(ids);
+}
+async function listPublicReviews(store, employeeId, opts = {}) {
+  const limit = Math.min(Math.max(Number(opts.limit) || 10, 1), 50);
+  const all = (await store.listReviewsByTechnician(employeeId)).filter((r) => countsInRating(r)).sort((a, b) => a.createdAt < b.createdAt ? 1 : -1);
+  const filtered = opts.before ? all.filter((r) => r.createdAt < String(opts.before)) : all;
+  const page = filtered.slice(0, limit);
+  return {
+    reviews: page.map(toPublicReview),
+    nextCursor: filtered.length > limit ? page[page.length - 1].createdAt : null
+  };
+}
+var MODERATOR_ROLES = ["admin", "gerente"];
+async function moderateReview(store, actor, reviewId, action, reasonRaw) {
+  if (!MODERATOR_ROLES.includes(actor.role)) throw new ReviewError(403, "forbidden", "Sem permiss\xE3o para moderar avalia\xE7\xF5es.");
+  const reason = sanitizeText(reasonRaw, MAX_REASON_LENGTH);
+  const review = await store.getReview(reviewId);
+  if (!review) throw new ReviewError(404, "not_found", "Avalia\xE7\xE3o n\xE3o encontrada.");
+  if (action !== "publish" && reason.length < 5) {
+    throw new ReviewError(400, "reason_required", "Indique o motivo da decis\xE3o (m\xEDnimo 5 caracteres).");
+  }
+  const patch = {};
+  switch (action) {
+    case "publish":
+      patch.publicationStatus = "published";
+      break;
+    case "hide":
+      patch.publicationStatus = "hidden";
+      break;
+    case "under_review":
+      patch.publicationStatus = "under_review";
+      break;
+    case "invalidate":
+      patch.validity = "invalid";
+      break;
+    case "revalidate":
+      patch.validity = "valid";
+      break;
+    default:
+      throw new ReviewError(400, "invalid_action", "A\xE7\xE3o de modera\xE7\xE3o inv\xE1lida.");
+  }
+  Object.assign(patch, { moderationReason: reason || null, moderatedBy: actor.uid, moderatedAt: now() });
+  const before = { publicationStatus: review.publicationStatus, validity: review.validity };
+  await store.updateReview(reviewId, patch);
+  await store.appendAudit({
+    reviewId,
+    action: `moderate:${action}`,
+    actorId: actor.uid,
+    actorRole: actor.role,
+    reason: reason || null,
+    before,
+    after: { publicationStatus: patch.publicationStatus ?? review.publicationStatus, validity: patch.validity ?? review.validity },
+    at: now()
+  });
+  await recomputeReputation(store, review.technicianId);
+  return { ok: true };
+}
+async function respondToReview(store, actor, reviewId, textRaw) {
+  if (!MODERATOR_ROLES.includes(actor.role)) throw new ReviewError(403, "forbidden", "Sem permiss\xE3o para responder.");
+  const text = sanitizeText(textRaw, MAX_RESPONSE_LENGTH);
+  if (text.length < 2) throw new ReviewError(400, "empty_response", "A resposta n\xE3o pode estar vazia.");
+  const review = await store.getReview(reviewId);
+  if (!review) throw new ReviewError(404, "not_found", "Avalia\xE7\xE3o n\xE3o encontrada.");
+  const officialResponse = {
+    text,
+    authorLabel: "Resposta oficial Ama Tec",
+    createdAt: now(),
+    createdBy: actor.uid
+  };
+  await store.updateReview(reviewId, { officialResponse });
+  await store.appendAudit({
+    reviewId,
+    action: review.officialResponse ? "response:update" : "response:create",
+    actorId: actor.uid,
+    actorRole: actor.role,
+    before: review.officialResponse ? { text: review.officialResponse.text } : null,
+    after: { text },
+    at: now()
+  });
+  await recomputeReputation(store, review.technicianId);
+  return { ok: true };
+}
+var INTERNAL_STATUSES = ["recebida", "em_analise", "reclamacao_associada", "tratada"];
+async function setInternalStatus(store, actor, reviewId, statusRaw, noteRaw) {
+  if (!MODERATOR_ROLES.includes(actor.role)) throw new ReviewError(403, "forbidden", "Sem permiss\xE3o.");
+  const status = String(statusRaw);
+  if (!INTERNAL_STATUSES.includes(status)) throw new ReviewError(400, "invalid_status", "Estado interno inv\xE1lido.");
+  const note = sanitizeText(noteRaw, MAX_REASON_LENGTH);
+  const review = await store.getReview(reviewId);
+  if (!review) throw new ReviewError(404, "not_found", "Avalia\xE7\xE3o n\xE3o encontrada.");
+  const entry = { status, note, by: actor.uid, byName: actor.name, at: now() };
+  await store.updateReview(reviewId, {
+    internalStatus: status,
+    internalNotes: [...review.internalNotes || [], entry]
+  });
+  await store.appendAudit({
+    reviewId,
+    action: "internal_status",
+    actorId: actor.uid,
+    actorRole: actor.role,
+    reason: note || null,
+    before: { internalStatus: review.internalStatus },
+    after: { internalStatus: status },
+    at: now()
+  });
+  return { ok: true };
+}
+async function reportReview(store, reporter, reviewId, reasonRaw) {
+  const reason = sanitizeText(reasonRaw, MAX_REASON_LENGTH);
+  if (reason.length < 5) throw new ReviewError(400, "reason_required", "Descreva o motivo da den\xFAncia.");
+  const review = await store.getReview(reviewId);
+  if (!review || !isCommentPublic(review)) throw new ReviewError(404, "not_found", "Avalia\xE7\xE3o n\xE3o encontrada.");
+  await store.updateReview(reviewId, {
+    publicationStatus: "under_review",
+    reportCount: (review.reportCount || 0) + 1
+  });
+  await store.appendAudit({
+    reviewId,
+    action: "report",
+    actorId: reporter.uid,
+    actorRole: reporter.role,
+    reason,
+    before: { publicationStatus: review.publicationStatus },
+    after: { publicationStatus: "under_review" },
+    at: now()
+  });
+  await recomputeReputation(store, review.technicianId);
+  return { ok: true };
+}
+function toAdminReview(r) {
+  return {
+    ...toPublicReview(r),
+    comment: r.comment,
+    technicianId: r.technicianId,
+    technicianName: r.technicianName,
+    serviceOrderId: r.serviceOrderId,
+    osNumber: r.osNumber,
+    participationRole: r.participationRole,
+    publicationStatus: r.publicationStatus,
+    validity: r.validity,
+    moderationReason: r.moderationReason,
+    moderatedBy: r.moderatedBy,
+    moderatedAt: r.moderatedAt,
+    internalStatus: r.internalStatus,
+    internalNotes: r.internalNotes || [],
+    reportCount: r.reportCount || 0,
+    officialResponse: r.officialResponse
+  };
+}
+
+// server/lib/reviews/routes.ts
+function sendError(res, err) {
+  if (err instanceof ReviewError) return res.status(err.status).json({ error: err.message, code: err.code });
+  console.error("[TechnicianReviews] Erro interno:", err);
+  return res.status(500).json({ error: "Erro interno ao processar a avalia\xE7\xE3o." });
+}
+function bearer(req) {
+  const h = req.headers.authorization;
+  if (!h || !h.startsWith("Bearer ")) return null;
+  return h.split(" ")[1]?.trim() || null;
+}
+function registerTechnicianReviewRoutes(app, deps) {
+  const { store, verifyIdToken, requireStaffRole } = deps;
+  const writeLimiter = rateLimit2({ windowMs: 6e4, limit: 20, standardHeaders: true, legacyHeaders: false });
+  const readLimiter = rateLimit2({ windowMs: 6e4, limit: 120, standardHeaders: true, legacyHeaders: false });
+  const requirePortalClient = async (req, res, next) => {
+    const token = bearer(req);
+    if (!token) return res.status(401).json({ error: "Autentica\xE7\xE3o necess\xE1ria para avaliar." });
+    try {
+      const decoded = await verifyIdToken(token);
+      const clientId = String(decoded.clientId || "");
+      if (decoded.isClientPortal !== true || !clientId || decoded.uid !== clientId) {
+        return res.status(403).json({ error: "Apenas clientes autenticados no portal podem avaliar." });
+      }
+      req.portalClientId = clientId;
+      return next();
+    } catch {
+      return res.status(401).json({ error: "Sess\xE3o inv\xE1lida ou expirada." });
+    }
+  };
+  const requireAnyAuth = async (req, res, next) => {
+    const token = bearer(req);
+    if (!token) return res.status(401).json({ error: "Autentica\xE7\xE3o necess\xE1ria." });
+    try {
+      const decoded = await verifyIdToken(token);
+      req.authUid = decoded.uid;
+      req.authRole = decoded.isClientPortal === true ? "client" : String(decoded.role || "user");
+      return next();
+    } catch {
+      return res.status(401).json({ error: "Sess\xE3o inv\xE1lida ou expirada." });
+    }
+  };
+  app.get("/api/portal/reviews/eligibility/:serviceOrderId", readLimiter, requirePortalClient, async (req, res) => {
+    try {
+      res.json(await getEligibility(store, req.portalClientId, req.params.serviceOrderId));
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+  app.post("/api/portal/reviews", writeLimiter, requirePortalClient, async (req, res) => {
+    try {
+      const { serviceOrderId, technicianId, rating, categories, comment } = req.body || {};
+      const result = await submitReview(store, req.portalClientId, { serviceOrderId, technicianId, rating, categories, comment });
+      res.status(201).json(result);
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+  app.post("/api/portal/reviews/:id/report", writeLimiter, requireAnyAuth, async (req, res) => {
+    try {
+      res.json(await reportReview(store, { uid: req.authUid, role: req.authRole }, req.params.id, req.body?.reason));
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+  app.get("/api/portal/service-orders/:id/technicians", readLimiter, requirePortalClient, async (req, res) => {
+    try {
+      const os = await store.getServiceOrder(req.params.id);
+      if (!os || os.clientId !== req.portalClientId) return res.status(404).json({ error: "Ordem de servi\xE7o n\xE3o encontrada." });
+      const participants = await resolveParticipants(store, os);
+      const profiles = await Promise.all(
+        participants.map(async (p) => ({ ...await getPublicProfile(store, p.employeeId), participationRole: p.participationRole }))
+      );
+      res.json({ technicians: profiles.filter((p) => p && p.employeeId) });
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+  app.get("/api/portal/schedules/:id/technicians", readLimiter, requirePortalClient, async (req, res) => {
+    try {
+      const sched = await store.getSchedule(req.params.id);
+      if (!sched || sched.clientId !== req.portalClientId) return res.status(404).json({ error: "Agendamento n\xE3o encontrado." });
+      const ids = await resolveScheduleTechnicianIds(store, sched);
+      const profiles = (await Promise.all(ids.map((id) => getPublicProfile(store, id)))).filter(Boolean);
+      res.json({ technicians: profiles });
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+  app.get("/api/portal/technicians/:employeeId/reputation", readLimiter, requireAnyAuth, async (req, res) => {
+    try {
+      const profile = await getPublicProfile(store, req.params.employeeId);
+      if (!profile) return res.status(404).json({ error: "T\xE9cnico n\xE3o encontrado." });
+      res.json(profile);
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+  app.get("/api/portal/technicians/:employeeId/reviews", readLimiter, requireAnyAuth, async (req, res) => {
+    try {
+      res.json(
+        await listPublicReviews(store, req.params.employeeId, {
+          limit: Number(req.query.limit) || 10,
+          before: typeof req.query.before === "string" ? req.query.before : void 0
+        })
+      );
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+  const adminOnly = requireStaffRole(["admin", "gerente"]);
+  const actorOf = (req) => {
+    const u = req.user || {};
+    return { uid: String(u.uid || ""), role: String(u.role || ""), name: u.email ? String(u.email).split("@")[0] : void 0 };
+  };
+  app.get("/api/admin/technician-reviews", adminOnly, async (req, res) => {
+    try {
+      const status = typeof req.query.status === "string" && req.query.status ? req.query.status : void 0;
+      const list = await store.listReviews({
+        technicianId: typeof req.query.technicianId === "string" && req.query.technicianId ? req.query.technicianId : void 0,
+        osNumber: typeof req.query.osNumber === "string" && req.query.osNumber ? req.query.osNumber.trim().toUpperCase() : void 0,
+        publicationStatus: status,
+        limit: 200
+      });
+      res.json({ reviews: list.map(toAdminReview) });
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+  app.post("/api/admin/technician-reviews/:id/moderate", adminOnly, async (req, res) => {
+    try {
+      res.json(await moderateReview(store, actorOf(req), req.params.id, req.body?.action, req.body?.reason));
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+  app.post("/api/admin/technician-reviews/:id/response", adminOnly, async (req, res) => {
+    try {
+      res.json(await respondToReview(store, actorOf(req), req.params.id, req.body?.text));
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+  app.post("/api/admin/technician-reviews/:id/internal-status", adminOnly, async (req, res) => {
+    try {
+      res.json(await setInternalStatus(store, actorOf(req), req.params.id, req.body?.status, req.body?.note));
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+}
+
+// server/lib/reviews/firestoreReviewStore.ts
+var REVIEWS_COLLECTION = "technicianReviews";
+var REPUTATION_COLLECTION = "technicianReputation";
+var AUDIT_COLLECTION = "technicianReviewAudit";
+function safeId(id) {
+  return typeof id === "string" && id.length > 0 && id.length < 300 && !id.includes("/");
+}
+function createFirestoreReviewStore(db) {
+  const getDoc = async (col, id) => {
+    if (!safeId(id)) return null;
+    const snap = await db.collection(col).doc(id).get();
+    return snap.exists ? { id: snap.id, ...snap.data() } : null;
+  };
+  return {
+    getServiceOrder: (id) => getDoc("serviceOrders", id),
+    getSchedule: (id) => getDoc("serviceSchedules", id),
+    getClient: (id) => getDoc("clients", id),
+    getEmployee: (id) => getDoc("employees", id),
+    async findEmployeesByName(name) {
+      const snap = await db.collection("employees").where("name", "==", name).limit(3).get();
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    },
+    getReview: (id) => getDoc(REVIEWS_COLLECTION, id),
+    async createReviewIfAbsent(review) {
+      const { id, ...data } = review;
+      try {
+        await db.collection(REVIEWS_COLLECTION).doc(id).create(data);
+        return true;
+      } catch (err) {
+        if (err?.code === 6 || /already exists/i.test(String(err?.message))) return false;
+        throw err;
+      }
+    },
+    async updateReview(id, patch) {
+      const { id: _ignored, ...data } = patch;
+      await db.collection(REVIEWS_COLLECTION).doc(id).update(data);
+    },
+    async listReviewsByTechnician(employeeId) {
+      const snap = await db.collection(REVIEWS_COLLECTION).where("technicianId", "==", employeeId).get();
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    },
+    async listReviewsByServiceOrder(serviceOrderId) {
+      const snap = await db.collection(REVIEWS_COLLECTION).where("serviceOrderId", "==", serviceOrderId).get();
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    },
+    async listReviews({ technicianId, osNumber, publicationStatus, limit }) {
+      let q = db.collection(REVIEWS_COLLECTION);
+      if (technicianId) q = q.where("technicianId", "==", technicianId);
+      else if (osNumber) q = q.where("osNumber", "==", osNumber);
+      else if (publicationStatus) q = q.where("publicationStatus", "==", publicationStatus);
+      const snap = await q.limit(500).get();
+      let list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      if (osNumber) list = list.filter((r) => r.osNumber === osNumber);
+      if (publicationStatus) list = list.filter((r) => r.publicationStatus === publicationStatus);
+      list.sort((a, b) => a.createdAt < b.createdAt ? 1 : -1);
+      return list.slice(0, limit);
+    },
+    getReputation: (id) => getDoc(REPUTATION_COLLECTION, id),
+    async setReputation(employeeId, aggregate) {
+      await db.collection(REPUTATION_COLLECTION).doc(employeeId).set(aggregate);
+    },
+    async appendAudit(entry) {
+      await db.collection(AUDIT_COLLECTION).add(entry);
+    },
+    async getSettings() {
+      const snap = await db.collection("settings").doc("technicianReviews").get();
+      const data = snap.exists ? snap.data() || {} : {};
+      return { preModeration: data.preModeration === true };
+    },
+    async recomputeReputationAtomically(employeeId, compute) {
+      if (!safeId(employeeId)) return null;
+      return db.runTransaction(async (tx) => {
+        const empSnap = await tx.get(db.collection("employees").doc(employeeId));
+        if (!empSnap.exists) return null;
+        const reviewsSnap = await tx.get(db.collection(REVIEWS_COLLECTION).where("technicianId", "==", employeeId));
+        const employee = { id: empSnap.id, ...empSnap.data() };
+        const reviews = reviewsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        const agg = compute(employee, reviews);
+        tx.set(db.collection(REPUTATION_COLLECTION).doc(employeeId), agg);
+        return agg;
+      });
+    }
+  };
+}
+
 // server.ts
 dotenv.config();
 if (process.env.NODE_ENV === "production" && process.env.AGT_MODE === "mock") {
@@ -1192,6 +2031,20 @@ async function createApiApp() {
       adminConfigured: isServiceAccountConfigured(),
       environment: process.env.VERCEL ? "vercel" : process.env.NODE_ENV || "development"
     });
+  });
+  registerFileRoutes(app, {
+    verifyIdToken: (token) => adminAuth.verifyIdToken(token),
+    getUserProfile: async (uid) => {
+      const snap = await adminDb.collection("users").doc(uid).get();
+      if (!snap.exists) return null;
+      const d = snap.data() || {};
+      return {
+        role: d.role,
+        isSuperAdmin: d.isSuperAdmin === true,
+        active: !(d.active === false || d.disabled === true || d.status === "inactive")
+      };
+    },
+    masterAdminEmails: (process.env.AGT_MASTER_ADMIN_EMAILS || "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean)
   });
   app.post("/api/portal/generate-token", async (req, res) => {
     const { osCode, pinDigits } = req.body;
@@ -1367,10 +2220,10 @@ async function createApiApp() {
   const portalLookupRateLimits = /* @__PURE__ */ new Map();
   const portalPinAttemptTracker = /* @__PURE__ */ new Map();
   function checkPortalRateLimit(ip) {
-    const now = Date.now();
+    const now2 = Date.now();
     const entry = portalLookupRateLimits.get(ip);
-    if (!entry || entry.resetAt <= now) {
-      portalLookupRateLimits.set(ip, { count: 1, resetAt: now + 6e4 });
+    if (!entry || entry.resetAt <= now2) {
+      portalLookupRateLimits.set(ip, { count: 1, resetAt: now2 + 6e4 });
       return true;
     }
     if (entry.count >= 25) {
@@ -1380,23 +2233,23 @@ async function createApiApp() {
     return true;
   }
   function checkPinLock(targetKey) {
-    const now = Date.now();
+    const now2 = Date.now();
     const tracker = portalPinAttemptTracker.get(targetKey);
     if (!tracker) return { locked: false, remainingSec: 0 };
-    if (tracker.lockUntil > now) {
-      return { locked: true, remainingSec: Math.ceil((tracker.lockUntil - now) / 1e3) };
+    if (tracker.lockUntil > now2) {
+      return { locked: true, remainingSec: Math.ceil((tracker.lockUntil - now2) / 1e3) };
     }
-    if (tracker.lockUntil <= now && tracker.lockUntil > 0) {
+    if (tracker.lockUntil <= now2 && tracker.lockUntil > 0) {
       portalPinAttemptTracker.delete(targetKey);
     }
     return { locked: false, remainingSec: 0 };
   }
   function recordFailedPinAttempt(targetKey) {
-    const now = Date.now();
+    const now2 = Date.now();
     const tracker = portalPinAttemptTracker.get(targetKey) || { failedCount: 0, lockUntil: 0 };
     tracker.failedCount += 1;
     if (tracker.failedCount >= 5) {
-      tracker.lockUntil = now + 3e5;
+      tracker.lockUntil = now2 + 3e5;
     }
     portalPinAttemptTracker.set(targetKey, tracker);
     return tracker.failedCount;
@@ -1664,15 +2517,15 @@ async function createApiApp() {
     try {
       const clientIp = req.ip || req.headers["x-forwarded-for"] || "anonymous";
       const ipKey = String(clientIp);
-      const now = Date.now();
+      const now2 = Date.now();
       const currentLimit = clientLookupRateLimits.get(ipKey);
-      if (currentLimit && currentLimit.resetAt > now) {
+      if (currentLimit && currentLimit.resetAt > now2) {
         if (currentLimit.count >= 20) {
           return res.status(429).json({ error: "Demasiadas consultas de verifica\xE7\xE3o. Aguarde 1 minuto." });
         }
         currentLimit.count += 1;
       } else {
-        clientLookupRateLimits.set(ipKey, { count: 1, resetAt: now + 6e4 });
+        clientLookupRateLimits.set(ipKey, { count: 1, resetAt: now2 + 6e4 });
       }
       const { phone } = req.body;
       if (!phone || typeof phone !== "string") {
@@ -1730,7 +2583,7 @@ async function createApiApp() {
       return res.status(500).json({ error: "Erro ao verificar telefone, tente novamente." });
     }
   });
-  const signatureRateLimiter = rateLimit({
+  const signatureRateLimiter = rateLimit3({
     windowMs: 60 * 1e3,
     // 1 minuto
     max: 30,
@@ -1739,7 +2592,7 @@ async function createApiApp() {
     legacyHeaders: false,
     message: { error: "Demasiados pedidos de assinatura fiscal. Tente novamente em 1 minuto." }
   });
-  const emissionRateLimiter = rateLimit({
+  const emissionRateLimiter = rateLimit3({
     windowMs: 60 * 1e3,
     // 1 minuto
     max: 30,
@@ -1748,7 +2601,7 @@ async function createApiApp() {
     legacyHeaders: false,
     message: { error: "Demasiados pedidos de emiss\xE3o de faturas. Limite excedido." }
   });
-  const submissionRateLimiter = rateLimit({
+  const submissionRateLimiter = rateLimit3({
     windowMs: 5 * 60 * 1e3,
     // 5 minutos
     max: 15,
@@ -1837,6 +2690,11 @@ async function createApiApp() {
       }
     };
   };
+  registerTechnicianReviewRoutes(app, {
+    store: createFirestoreReviewStore(adminDb),
+    verifyIdToken: (token) => adminAuth.verifyIdToken(token),
+    requireStaffRole
+  });
   app.post("/api/agt/invoice/sign", requireAgtRole(["admin", "gerente", "financeiro"]), signatureRateLimiter, async (req, res) => {
     const { invoiceId } = req.body;
     if (!invoiceId || typeof invoiceId !== "string") {
@@ -1869,9 +2727,9 @@ async function createApiApp() {
           throw err;
         }
         const grossTotal = Number(invData.totalAmount);
-        const now = /* @__PURE__ */ new Date();
-        const dateStr = now.toISOString().split("T")[0];
-        const systemEntryDate = now.toISOString().split(".")[0];
+        const now2 = /* @__PURE__ */ new Date();
+        const dateStr = now2.toISOString().split("T")[0];
+        const systemEntryDate = now2.toISOString().split(".")[0];
         const series = invData.series || invData.serie || invoiceNo.split("/")[0] || "FT_2026";
         let prevHash = "";
         const prevQuery = adminDb.collection("invoices").where("serie", "==", series).orderBy("systemEntryDate", "desc").limit(10);
@@ -1935,9 +2793,9 @@ async function createApiApp() {
       if (!prevHash) {
         prevHash = "INICIAL_ZERO_SEED_2026";
       }
-      const now = /* @__PURE__ */ new Date();
-      const systemEntryDate = now.toISOString().split(".")[0];
-      const dateStr = invoiceData?.date || now.toISOString().split("T")[0];
+      const now2 = /* @__PURE__ */ new Date();
+      const systemEntryDate = now2.toISOString().split(".")[0];
+      const dateStr = invoiceData?.date || now2.toISOString().split("T")[0];
       const grossTotal = Number(invoiceData?.totalAmount || invoiceData?.netTotal || 0);
       const privateKeyPem = await getAgtSigningPrivateKey();
       const { hash, hashControl } = calculateAgtSignature(
@@ -1960,7 +2818,7 @@ async function createApiApp() {
         softwareCertificateNo: EFFECTIVE_SOFTWARE_CERT_NO,
         status: invoiceData?.status || "pago",
         isContingency: true,
-        createdAt: now.toISOString(),
+        createdAt: now2.toISOString(),
         serverCreatedAt: admin3.firestore.FieldValue.serverTimestamp()
       };
       const docRef = await adminDb.collection("invoices").add(certifiedData);

@@ -35,11 +35,11 @@ import {
   serverTimestamp,
   where
 } from 'firebase/firestore';
-import { ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
 import { db, storage } from '../firebase';
 import { InternalDocument, InternalDocumentAcknowledgement, AppUser, Employee, UserRole } from '../types';
 import { canManageInternalDocuments } from '../utils/rbac';
 
+import { uploadFile } from '../lib/fileStorage';
 export const SYSTEM_DEFAULT_DOCUMENTS: InternalDocument[] = [
   {
     id: 'default_ni_ofc_001',
@@ -533,41 +533,9 @@ export function InternalDocumentsView({
         const fallbackDataUrl = await readFileAsDataUrl(selectedFile);
 
         try {
-          const storageRef = ref(storage, filePath);
-          const uploadTask = uploadBytesResumable(storageRef, selectedFile);
-
-          const storagePromise = new Promise<string>((resolve, reject) => {
-            const timeoutId = setTimeout(() => {
-              uploadTask.cancel();
-              reject(new Error('Timeout no Firebase Storage (servidor não respondeu em 5s)'));
-            }, 5000);
-
-            uploadTask.on(
-              'state_changed',
-              (snapshot) => {
-                const progress = Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100);
-                console.log(`[Storage Upload Progress] ${progress}% (${snapshot.bytesTransferred}/${snapshot.totalBytes} bytes) - Estado: ${snapshot.state}`);
-                setUploadProgress(progress);
-              },
-              (error) => {
-                clearTimeout(timeoutId);
-                console.warn('[Storage Upload Warning]', error);
-                reject(error);
-              },
-              async () => {
-                clearTimeout(timeoutId);
-                try {
-                  const downloadUrl = await getDownloadURL(uploadTask.snapshot.ref);
-                  console.log('[Storage Upload Success] URL obtido:', downloadUrl);
-                  resolve(downloadUrl);
-                } catch (err) {
-                  reject(err);
-                }
-              }
-            );
-          });
-
-          finalFileUrl = await storagePromise;
+          setUploadProgress(10);
+          finalFileUrl = await uploadFile(filePath, selectedFile, 'application/pdf');
+          setUploadProgress(100);
         } catch (storageErr) {
           console.warn('[Storage Fallback] Falha/Timeout no Firebase Storage. A guardar PDF diretamente como Data URL:', storageErr);
           finalFileUrl = fallbackDataUrl;

@@ -2,11 +2,11 @@ import React, { useState } from "react";
 import { Wrench, Upload, MapPin, CheckCircle2, ArrowLeft, Loader2, X, Camera, AlertCircle } from "lucide-react";
 import { db, storage, auth } from "../../firebase";
 import { collection, addDoc } from "firebase/firestore";
-import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { ClientRequestServiceData } from "../../types";
 import { REPAIRED_EQUIPMENT_CATEGORIES, ALL_REPAIRED_EQUIPMENT_ITEMS } from "../../data/equipmentCategories";
 import { getConnectAttribution } from "../../lib/connectAnalytics";
 
+import { uploadFile } from "../../lib/fileStorage";
 interface ServiceRequestFormProps {
   clientId?: string | null;
   clientName?: string;
@@ -71,9 +71,10 @@ export function ServiceRequestForm({
       const fileUrls: string[] = [];
       for (const file of files) {
         try {
-          const fileRef = ref(storage, `client_requests/${Date.now()}_${file.name.replace(/[^a-zA-Z0-9.-]/g, "_")}`);
-          const snapshot = await uploadBytes(fileRef, file);
-          const downloadUrl = await getDownloadURL(snapshot.ref);
+          const downloadUrl = await uploadFile(
+            `client_requests/${Date.now()}_${file.name.replace(/[^a-zA-Z0-9.-]/g, "_")}`,
+            file,
+          );
           fileUrls.push(downloadUrl);
         } catch (storageErr) {
           console.warn("[ServiceRequestForm] Storage upload error, falling back:", storageErr);
