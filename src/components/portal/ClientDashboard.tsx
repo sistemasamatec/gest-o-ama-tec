@@ -1,6 +1,7 @@
 import React from "react";
 import { Wrench, ShoppingBag, MessageSquare, Clock, CheckCircle2, ChevronRight, AlertCircle, Calendar, MapPin, User, Sparkles, Layers, Lightbulb, HelpCircle } from "lucide-react";
 import { ServiceOrder, ServiceSchedule, Client } from "../../types";
+import { extractLuandaDateAndTime, getScheduleStatusMeta } from "../../lib/schedulingUtils";
 
 interface ClientDashboardProps {
   clientData: Client | null;
@@ -326,7 +327,7 @@ export function ClientDashboard({
                 <div>
                   <div className="flex items-center gap-2 mb-1">
                     <span className="text-xs font-mono font-bold text-cyan-600 dark:text-cyan-400">
-                      OS-{os.osNumber}
+                      {os.osNumber?.startsWith("OS-") ? os.osNumber : `OS-${os.osNumber}`}
                     </span>
                     <span className="text-xs font-bold text-slate-900 dark:text-white">
                       {os.equipmentType || "Equipamento"} - {os.brand} {os.model}
@@ -363,45 +364,65 @@ export function ClientDashboard({
             </span>
           </div>
           <div className="space-y-3">
-            {upcomingSchedules.map((sched) => (
-              <div
-                key={sched.id}
-                onClick={() => onSelectSchedule?.(sched)}
-                className={`p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 flex items-center justify-between gap-3 ${
-                  onSelectSchedule ? "hover:bg-slate-100 dark:hover:bg-slate-800/70 cursor-pointer transition-all" : ""
-                }`}
-              >
-                <div>
-                  <div className="flex items-center gap-2 mb-1">
-                    {sched.osNumber && (
-                      <span className="text-xs font-mono font-bold text-cyan-600 dark:text-cyan-400">
-                        {sched.osNumber}
+            {upcomingSchedules.map((sched) => {
+              const statusMeta = getScheduleStatusMeta(sched.status);
+              const { datePart, timePart } = extractLuandaDateAndTime(sched.scheduledDate);
+              const confirmedTechName =
+                sched.technicianAssignmentStatus === "confirmed"
+                  ? sched.technicianName || sched.team?.[0]?.name
+                  : null;
+              return (
+                <div
+                  key={sched.id}
+                  onClick={() => onSelectSchedule?.(sched)}
+                  className={`p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 flex items-center justify-between gap-3 ${
+                    onSelectSchedule ? "hover:bg-slate-100 dark:hover:bg-slate-800/70 cursor-pointer transition-all" : ""
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 mb-1 flex-wrap">
+                      {(sched.scheduleNumber || sched.osNumber) && (
+                        <span className="text-xs font-mono font-bold text-cyan-600 dark:text-cyan-400">
+                          {sched.scheduleNumber || sched.osNumber}
+                        </span>
+                      )}
+                      <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                        {sched.device || sched.desiredService || sched.serviceType || "Atendimento Técnico"}
                       </span>
+                    </div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-3 mt-1">
+                      <span className="inline-flex items-center gap-1 tabular-nums">
+                        <Calendar className="w-3.5 h-3.5" />
+                        {datePart.split("-").reverse().join("/")} às {timePart}
+                      </span>
+                      {sched.durationMinutes && (
+                        <span className="inline-flex items-center gap-1 tabular-nums">
+                          <Clock className="w-3.5 h-3.5" />
+                          {sched.durationMinutes} min
+                        </span>
+                      )}
+                      <span className="inline-flex items-center gap-1">
+                        <User className="w-3.5 h-3.5" />
+                        {confirmedTechName ? confirmedTechName : "Técnico por confirmar"}
+                      </span>
+                    </div>
+                    {sched.defect && (
+                      <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 line-clamp-1">
+                        {sched.defect}
+                      </p>
                     )}
-                    <span className="text-xs font-bold text-slate-900 dark:text-white">
-                      {sched.device || sched.serviceType || "Atendimento Técnico"}
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className={`px-2.5 py-1 text-[11px] font-semibold rounded-full ${statusMeta.badgeClass}`}>
+                      {statusMeta.portalLabel}
                     </span>
+                    {onSelectSchedule && (
+                      <ChevronRight className="w-4 h-4 text-slate-400" />
+                    )}
                   </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2 mt-1">
-                    <Calendar className="w-3.5 h-3.5" />
-                    <span>{new Date(sched.scheduledDate).toLocaleDateString("pt-PT")} às {(sched as any).scheduledTime || (sched as any).timeSlot || "09:00"}</span>
-                  </div>
-                  {sched.defect && (
-                    <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 line-clamp-1">
-                      {sched.defect}
-                    </p>
-                  )}
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-1 text-[11px] font-semibold rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                    {sched.status === "pending" ? "Pendente de Confirmação" : sched.status === "confirmado" ? "Confirmado" : sched.status}
-                  </span>
-                  {onSelectSchedule && (
-                    <ChevronRight className="w-4 h-4 text-slate-400" />
-                  )}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

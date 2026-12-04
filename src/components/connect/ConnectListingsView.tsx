@@ -1056,7 +1056,7 @@ export function ConnectListingsView({ currentUserData, loading: externalLoading 
             initial={{ opacity: 0, y: -20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -20 }}
-            className={`fixed top-5 right-5 z-50 px-4 py-3 rounded-2xl shadow-xl flex items-center gap-3 text-xs font-bold border backdrop-blur-md ${
+            className={`fixed top-5 right-5 z-[99999] px-4 py-3 rounded-2xl shadow-xl flex items-center gap-3 text-xs font-bold border backdrop-blur-md ${
               feedback.type === "success"
                 ? "bg-emerald-500/90 text-white border-emerald-400"
                 : "bg-red-500/90 text-white border-red-400"

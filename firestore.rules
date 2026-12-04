@@ -27,6 +27,7 @@ service cloud.firestore {
     function isStaff() { return hasRole(['admin', 'gerente', 'financeiro', 'caixa', 'vendedor', 'tecnico']); }
     function isManagement() { return hasRole(['admin', 'gerente']) || isSuperAdmin(); }
     function isHR() { return hasRole(['admin', 'gerente', 'rh']) || isSuperAdmin(); }
+    function isSchedulerStaff() { return hasRole(['admin', 'gerente', 'atendente', 'gestor', 'financeiro', 'vendedor', 'caixa', 'rh']) || isManagement(); }
 
     // ========================================================================
     // 2. FUNÇÕES DE ISOLAMENTO MULTI-TENANT E TESTES
@@ -258,14 +259,44 @@ service cloud.firestore {
     }
     match /serviceSchedules/{id=**} {
       allow read: if canReadTenant(resource.data) || isPortalClientOwner(resource.data);
-      allow create: if canWriteTenant(request.resource.data) && (isStaff() || isManagement());
-      allow update: if canReadTenant(resource.data) && (isStaff() || isManagement()) && 
-                    request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-                      'status', 'scheduledDate', 'endDate', 'technicianId', 'team', 'vehicleId', 
-                      'color', 'priority', 'location', 'observations', 'defect', 'device', 
-                      'updatedAt', 'osNumber', 'secureToken', 'accessCode', 'originBookingId', 
-                      'technicianAssignmentStatus', 'clientName', 'clientPhone'
-                    ]);
+      allow create: if canWriteTenant(request.resource.data) && isSchedulerStaff();
+      allow update: if canReadTenant(resource.data) && (
+        (isSchedulerStaff() && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'scheduledDate', 'endDate', 'durationMinutes', 'timezone',
+          'technicianId', 'technicianName', 'technicianIds', 'technicianNames', 'team',
+          'vehicleId', 'color', 'priority', 'location', 'locationType', 'addressDetails',
+          'serviceCategory', 'serviceType', 'desiredService', 'equipmentType', 'equipmentBrand',
+          'equipmentModel', 'equipmentSerial', 'observations', 'specialInstructions',
+          'defect', 'device', 'photos', 'updatedAt', 'osNumber', 'scheduleNumber',
+          'secureToken', 'accessCode', 'originBookingId', 'technicianAssignmentStatus',
+          'clientName', 'clientPhone', 'clientAltPhone', 'clientEmail',
+          'statusHistory', 'availabilityOverrideReason', 'serviceOrderId', 'serviceOrderNumber',
+          'slotLockKeys', 'rescheduledCount', 'lastRescheduledAt', 'lastRescheduledReason',
+          'cancellationReason', 'cancelledAt', 'cancelledBy', 'cancelledByUid',
+          'rescheduleRequest', 'cancelRequest'
+        ])) ||
+        (hasRole(['tecnico']) && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'observations', 'statusHistory', 'updatedAt', 'photos'
+        ]))
+      );
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
+    match /schedule_slot_locks/{lockId=**} {
+      allow read: if isAuthenticated() && (resource == null || isTenantAllowed(resource.data));
+      allow create: if canWriteTenant(request.resource.data) && isSchedulerStaff();
+      allow update: if canReadTenant(resource.data) && isSchedulerStaff();
+      allow delete: if canReadTenant(resource.data) && (isSchedulerStaff() || isManagement());
+    }
+    match /schedule_blocks/{blockId=**} {
+      allow read: if canReadTenant(resource.data);
+      allow create: if canWriteTenant(request.resource.data) && (hasRole(['admin', 'gerente', 'rh', 'gestor']) || isManagement());
+      allow update: if canReadTenant(resource.data) && (hasRole(['admin', 'gerente', 'rh', 'gestor']) || isManagement());
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
+    match /schedule_service_types/{configId=**} {
+      allow read: if canReadTenant(resource.data);
+      allow create: if canWriteTenant(request.resource.data) && (hasRole(['admin', 'gerente', 'gestor']) || isManagement());
+      allow update: if canReadTenant(resource.data) && (hasRole(['admin', 'gerente', 'gestor']) || isManagement());
       allow delete: if canReadTenant(resource.data) && isManagement();
     }
     match /notifications/{id=**} {
@@ -360,9 +391,9 @@ service cloud.firestore {
       allow delete: if canReadTenant(resource.data) && isManagement();
     }
     match /counters/{counterId} {
-      allow read: if isAuthenticated() && (isStaff() || isPortalClient());
-      allow create: if isAuthenticated() && (isStaff() || isPortalClient()) && request.resource.data.lastSeq == 1 && request.resource.data.keys().hasOnly(['lastSeq']);
-      allow update: if isAuthenticated() && (isStaff() || isPortalClient()) && request.resource.data.lastSeq == resource.data.lastSeq + 1 && request.resource.data.keys().hasOnly(['lastSeq']);
+      allow read: if isAuthenticated() && (isStaff() || isSchedulerStaff() || isPortalClient());
+      allow create: if isAuthenticated() && (isStaff() || isSchedulerStaff() || isPortalClient()) && request.resource.data.lastSeq == 1 && request.resource.data.keys().hasOnly(['lastSeq']);
+      allow update: if isAuthenticated() && (isStaff() || isSchedulerStaff() || isPortalClient()) && request.resource.data.lastSeq == resource.data.lastSeq + 1 && request.resource.data.keys().hasOnly(['lastSeq']);
       allow delete: if false;
     }
     match /schedules/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }

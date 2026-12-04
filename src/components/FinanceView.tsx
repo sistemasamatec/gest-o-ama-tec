@@ -74,6 +74,7 @@ import {
 import { BankReconciliation } from "./BankReconciliation";
 import { DREExecutivoView } from "./DREExecutivoView";
 import { OperationalAccountsView } from "./OperationalAccountsView";
+import { FinanceExecutiveHub, type ExecutiveHubSubView } from "./finance/FinanceExecutiveHub";
 import { reconcileConvertedProformaTransactions } from "../lib/proformaConversion";
 import { db, auth } from "../firebase";
 import { useAudit } from "../hooks/useAudit";
@@ -136,7 +137,9 @@ interface FinanceViewProps {
   exportPayrollToExcel: (data: Payroll[]) => void;
   onBulkCreatePayroll?: () => void;
   onPayPayroll?: (payroll: Payroll) => void;
-  initialSubTab?: "transactions" | "invoices" | "reports" | "payroll";
+  initialSubTab?: "executivo" | "transactions" | "invoices" | "reports" | "payroll";
+  initialHubView?: ExecutiveHubSubView;
+  onOpenSettings?: () => void;
   onAddIncome?: () => void;
   onAddExpense?: () => void;
   onAiAnalysis?: () => void;
@@ -298,6 +301,8 @@ export function FinanceView({
   onBulkCreatePayroll,
   onPayPayroll,
   initialSubTab = "transactions",
+  initialHubView = "resumo",
+  onOpenSettings,
   onAddIncome,
   onAddExpense,
   onAiAnalysis,
@@ -306,6 +311,7 @@ export function FinanceView({
 }: FinanceViewProps) {
   const { logAction } = useAudit();
   const [activeSubTab, setActiveSubTab] = useState<
+    | "executivo"
     | "transactions"
     | "invoices"
     | "reports"
@@ -318,12 +324,19 @@ export function FinanceView({
     | "audit"
     | "notificacoes"
   >(initialSubTab);
+  const [hubInitialView, setHubInitialView] = useState<ExecutiveHubSubView>(initialHubView);
 
   useEffect(() => {
     if (initialSubTab) {
       setActiveSubTab(initialSubTab);
     }
   }, [initialSubTab]);
+
+  useEffect(() => {
+    if (initialHubView) {
+      setHubInitialView(initialHubView);
+    }
+  }, [initialHubView]);
 
   const normalizedRole = String(currentUserRole || "").trim().toLowerCase();
   const canViewManagementFinance = ["admin", "gerente", "financeiro"].includes(normalizedRole);
@@ -2010,9 +2023,9 @@ export function FinanceView({
   return (
     <div className="space-y-6">
       {/* Tax Dashboard Section */}
-      <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+      <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 tabular-nums">
         <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex flex-col justify-center min-h-[110px]">
-          <p className="text-2xl font-display font-bold text-brand-primary dark:text-blue-400 tracking-tight">
+          <p className="text-2xl font-display font-bold text-brand-primary dark:text-blue-400 tracking-tight tabular-nums">
             Kz {safeFmt(taxStats.totalIva)}
           </p>
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mt-1">
@@ -2020,7 +2033,7 @@ export function FinanceView({
           </p>
         </div>
         <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex flex-col justify-center min-h-[110px]">
-          <p className="text-2xl font-display font-bold text-brand-danger dark:text-red-400 tracking-tight">
+          <p className="text-2xl font-display font-bold text-brand-danger dark:text-red-400 tracking-tight tabular-nums">
             Kz {safeFmt(taxStats.totalRetention)}
           </p>
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mt-1">
@@ -2028,7 +2041,7 @@ export function FinanceView({
           </p>
         </div>
         <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex flex-col justify-center min-h-[110px]">
-          <p className="text-2xl font-display font-bold text-slate-900 dark:text-white tracking-tight">
+          <p className="text-2xl font-display font-bold text-slate-900 dark:text-white tracking-tight tabular-nums">
             Kz {safeFmt(taxStats.totalNet)}
           </p>
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mt-1">
@@ -2134,6 +2147,12 @@ export function FinanceView({
           <div className="w-full md:w-auto overflow-x-auto custom-scrollbar pb-2 md:pb-0 -mx-4 px-4 md:mx-0 md:px-0">
             <div className="flex bg-white dark:bg-slate-800 p-1.5 rounded-2xl gap-1 border border-slate-200/50 dark:border-slate-700/50 w-max shrink-0 mt-2 md:mt-0">
               {[
+                {
+                  id: "executivo",
+                  label: "Painel Executivo",
+                  icon: BarChart3,
+                  color: "text-brand-accent",
+                },
                 {
                   id: "transactions",
                   label: "Transações",
@@ -2514,7 +2533,24 @@ export function FinanceView({
         )}
       </div>
 
-      {activeSubTab === "dre-executivo" ? (
+      {activeSubTab === "executivo" ? (
+        <FinanceExecutiveHub
+          transactions={rawTransactions}
+          invoices={rawInvoices}
+          stats={stats}
+          bankBalance={bankBalance}
+          cutoffSettings={cutoffSettings}
+          companyInfo={companyInfo}
+          currentUser={currentUser}
+          initialView={hubInitialView}
+          onAddIncome={onAddIncome}
+          onAddExpense={onAddExpense}
+          onAddInvoice={onAddInvoice}
+          onOpenOperationalAccounts={() => setActiveSubTab("gestao-operacional")}
+          onOpenSettings={onOpenSettings}
+          showToast={showToast}
+        />
+      ) : activeSubTab === "dre-executivo" ? (
         <DREExecutivoView transactions={transactions} invoices={invoices} payrolls={payrolls} />
       ) : activeSubTab === "fluxo-caixa" ? (
         <div className="space-y-6 max-w-[1600px] mx-auto">

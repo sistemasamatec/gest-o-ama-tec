@@ -23,6 +23,23 @@ import { OFFICIAL_COMPANY_INFO } from "./src/config/company.ts";
 import { resolveAgtRole } from "./src/lib/agtRoleResolver.ts";
 import { registerTechnicianReviewRoutes } from "./server/lib/reviews/routes.ts";
 import { createFirestoreReviewStore } from "./server/lib/reviews/firestoreReviewStore.ts";
+import {
+  SchedulingHttpError,
+  cancelScheduleServer,
+  checkAvailabilityServer,
+  convertScheduleToOSServer,
+  createScheduleServer,
+  dispatchScheduleNotificationServer,
+  getNotificationChannelStatus,
+  handlePortalScheduleRequestServer,
+  updateScheduleServer,
+} from "./server/lib/scheduling/schedulingHandlers.ts";
+import { buildSanitizedPortalScheduleView } from "./src/lib/schedulingUtils.ts";
+import {
+  isAdminPermissionError,
+  lookupPortalRecordServer,
+  resolvePortalClientContact,
+} from "./server/lib/portalLookup.ts";
 export { resolveAgtRole };
 
 dotenv.config();
@@ -119,93 +136,36 @@ export async function createApiApp(): Promise<express.Express> {
       let targetClientAccessPin: string = "";
       let matchedOsDocRef: any = null;
 
-      // 1. Search Service Orders via Admin SDK
-      let osSnap = await adminDb.collection("serviceOrders").where("osNumber", "==", cleanOsCode).limit(1).get();
-      if (osSnap.empty) {
-        osSnap = await adminDb.collection("serviceOrders").where("osNumber", "==", cleanOsCode.toUpperCase()).limit(1).get();
+      // 1-2. Pesquisa unificada em serviceOrders, serviceSchedules e bookings (com todas as variantes de código)
+      const lookupMatch = await lookupPortalRecordServer(adminDb, cleanOsCode);
+      if (lookupMatch) {
+        if (lookupMatch.collectionName === "serviceOrders") {
+          matchedOsDocRef = lookupMatch.docRef;
+        }
+        const contactInfo = await resolvePortalClientContact(adminDb, lookupMatch.foundDoc);
+        targetClientId = contactInfo.clientId;
+        targetClientPhone = contactInfo.clientPhone;
+        targetClientWhatsapp = contactInfo.clientWhatsapp;
+        targetClientName = contactInfo.clientName;
+        targetClientAccessPin = contactInfo.clientAccessPin;
       }
 
-      if (!osSnap.empty) {
-        matchedOsDocRef = osSnap.docs[0].ref;
-        const osData = osSnap.docs[0].data() || {};
-        targetClientId = osData.clientId || null;
-        targetClientPhone = osData.clientPhone || "";
-        targetClientWhatsapp = osData.clientWhatsapp || "";
-        targetClientName = osData.clientName || "";
-      } else {
-        // Try direct document ID in serviceOrders
-        try {
-          const directOsDoc = await adminDb.collection("serviceOrders").doc(cleanOsCode).get();
-          if (directOsDoc.exists) {
-            matchedOsDocRef = directOsDoc.ref;
-            const osData = directOsDoc.data() || {};
-            targetClientId = osData.clientId || null;
-            targetClientPhone = osData.clientPhone || "";
-            targetClientWhatsapp = osData.clientWhatsapp || "";
-            targetClientName = osData.clientName || "";
-          }
-        } catch (_) {}
-      }
-
-      // 2. Search Service Schedules (serviceSchedules collection)
-      if (!targetClientId && !targetClientPhone) {
-        let schedSnap = await adminDb.collection("serviceSchedules").where("osNumber", "==", cleanOsCode).limit(1).get();
-        if (schedSnap.empty) {
-          schedSnap = await adminDb.collection("serviceSchedules").where("osNumber", "==", cleanOsCode.toUpperCase()).limit(1).get();
-        }
-        if (schedSnap.empty) {
-          schedSnap = await adminDb.collection("serviceSchedules").where("accessCode", "==", cleanOsCode.toUpperCase()).limit(1).get();
-        }
-        if (!schedSnap.empty) {
-          const schedData = schedSnap.docs[0].data() || {};
-          targetClientId = schedData.clientId || null;
-          targetClientPhone = schedData.clientPhone || schedData.phone || "";
-          targetClientWhatsapp = schedData.clientWhatsapp || "";
-          targetClientName = schedData.clientName || "";
-        } else {
-          try {
-            const directSchedDoc = await adminDb.collection("serviceSchedules").doc(cleanOsCode).get();
-            if (directSchedDoc.exists) {
-              const schedData = directSchedDoc.data() || {};
-              targetClientId = schedData.clientId || null;
-              targetClientPhone = schedData.clientPhone || schedData.phone || "";
-              targetClientWhatsapp = schedData.clientWhatsapp || "";
-              targetClientName = schedData.clientName || "";
-            }
-          } catch (_) {}
-        }
-      }
-
-      // 3. Search direct Clients document
-      if (!targetClientId) {
+      // 3. Fallback: pesquisa direta na coleção clients quando o código for o ID do cliente
+      if (!targetClientId && !cleanOsCode.includes("/")) {
         try {
           const clientDoc = await adminDb.collection("clients").doc(cleanOsCode).get();
           if (clientDoc.exists) {
             targetClientId = clientDoc.id;
             const cData = clientDoc.data() || {};
-            targetClientPhone = cData.phone || "";
-            targetClientWhatsapp = cData.whatsapp || "";
-            targetClientName = cData.name || "";
-            targetClientAccessPin = cData.accessPin || "";
-          }
-        } catch (_) {}
-      }
-
-      // Fetch client details if targetClientId exists
-      if (targetClientId) {
-        try {
-          const clientDoc = await adminDb.collection("clients").doc(targetClientId).get();
-          if (clientDoc.exists) {
-            const cData = clientDoc.data() || {};
             targetClientPhone = cData.phone || targetClientPhone;
             targetClientWhatsapp = cData.whatsapp || targetClientWhatsapp;
             targetClientName = cData.name || targetClientName;
-            targetClientAccessPin = cData.accessPin || "";
+            targetClientAccessPin = cData.accessPin || targetClientAccessPin;
           }
         } catch (_) {}
       }
 
-      if (!targetClientId && !targetClientPhone) {
+      if (!targetClientId && !targetClientPhone && !targetClientWhatsapp) {
         return res.status(404).json({ error: "Ordem de Serviço ou Cliente não encontrado." });
       }
 
@@ -290,6 +250,12 @@ export async function createApiApp(): Promise<express.Express> {
       });
     } catch (err: any) {
       console.error("[GenerateClientToken] Error generating token:", err);
+      if (isAdminPermissionError(err)) {
+        return res.status(503).json({
+          error: "Servidor sem permissões de acesso ao Firestore neste ambiente de pré-visualização.",
+          code: "ADMIN_PERMISSION_DENIED",
+        });
+      }
       return res.status(500).json({ error: "Erro interno ao validar dados e gerar token: " + err.message });
     }
   });
@@ -525,57 +491,33 @@ export async function createApiApp(): Promise<express.Express> {
     }
 
     try {
-      let foundDoc: any = null;
-      let docType: "order" | "schedule" = "schedule";
+      const lookupMatch = await lookupPortalRecordServer(adminDb, cleanTerm);
 
-      // 1. Tentar em serviceOrders
-      const osSnap = await adminDb.collection("serviceOrders").where("osNumber", "==", cleanTermUpper).limit(1).get();
-      if (!osSnap.empty) {
-        foundDoc = { id: osSnap.docs[0].id, ...osSnap.docs[0].data() };
-        docType = "order";
-      } else {
-        try {
-          const directOs = await adminDb.collection("serviceOrders").doc(cleanTerm).get();
-          if (directOs.exists) {
-            foundDoc = { id: directOs.id, ...directOs.data() };
-            docType = "order";
-          }
-        } catch (_) {}
-      }
-
-      // 2. Se não encontrou em serviceOrders, tentar em serviceSchedules
-      if (!foundDoc) {
-        const schedSnap = await adminDb.collection("serviceSchedules").where("osNumber", "==", cleanTermUpper).limit(1).get();
-        if (!schedSnap.empty) {
-          foundDoc = { id: schedSnap.docs[0].id, ...schedSnap.docs[0].data() };
-        } else {
-          const accessSnap = await adminDb.collection("serviceSchedules").where("accessCode", "==", cleanTermUpper).limit(1).get();
-          if (!accessSnap.empty) {
-            foundDoc = { id: accessSnap.docs[0].id, ...accessSnap.docs[0].data() };
-          } else {
-            try {
-              const directSched = await adminDb.collection("serviceSchedules").doc(cleanTerm).get();
-              if (directSched.exists) {
-                foundDoc = { id: directSched.id, ...directSched.data() };
-              }
-            } catch (_) {}
-          }
-        }
-      }
-
-      if (!foundDoc) {
+      if (!lookupMatch) {
         return res.status(404).json({ error: "Nenhum registo encontrado com o identificador fornecido." });
       }
 
-      // 3. Validação do PIN (se fornecido)
-      const registeredPhone = foundDoc.clientPhone || foundDoc.phone || foundDoc.whatsapp || "";
-      const cleanDigits = registeredPhone.replace(/\D/g, "");
-      const expectedLast4 = cleanDigits.length >= 4 ? cleanDigits.slice(-4) : cleanDigits;
+      const foundDoc = lookupMatch.foundDoc;
+      const docType = lookupMatch.docType;
+
+      // 3. Validação do PIN (resolvendo também telefone/WhatsApp/PIN da ficha clients/{clientId})
+      const contactInfo = await resolvePortalClientContact(adminDb, foundDoc);
+      const cleanPhoneDigits = (contactInfo.clientPhone || "").replace(/\D/g, "");
+      const cleanWaDigits = (contactInfo.clientWhatsapp || "").replace(/\D/g, "");
+      const expectedLast4Phone = cleanPhoneDigits.length >= 4 ? cleanPhoneDigits.slice(-4) : cleanPhoneDigits;
+      const expectedLast4Wa = cleanWaDigits.length >= 4 ? cleanWaDigits.slice(-4) : cleanWaDigits;
+      const maskedSourceDigits = cleanPhoneDigits || cleanWaDigits;
+      const maskedLast4 = expectedLast4Phone || expectedLast4Wa;
 
       let isVerified = false;
       if (pinDigits && typeof pinDigits === "string") {
         const cleanPin = pinDigits.trim();
-        if (cleanPin === expectedLast4 || (foundDoc.accessCode && cleanPin === foundDoc.accessCode)) {
+        if (
+          (expectedLast4Phone && cleanPin === expectedLast4Phone) ||
+          (expectedLast4Wa && cleanPin === expectedLast4Wa) ||
+          (foundDoc.accessCode && cleanPin === String(foundDoc.accessCode).trim()) ||
+          (contactInfo.clientAccessPin && cleanPin === String(contactInfo.clientAccessPin).trim())
+        ) {
           isVerified = true;
         } else {
           // PIN incorreto: incrementa contador de tentativas falhadas
@@ -602,18 +544,33 @@ export async function createApiApp(): Promise<express.Express> {
           requiresPin: true,
           type: docType,
           id: foundDoc.id,
-          maskedPhone: cleanDigits.length >= 4 ? `•••••${expectedLast4}` : "••••",
-          clientName: (foundDoc.clientName || "Cliente").split(" ")[0]
+          osNumber: foundDoc.osNumber || foundDoc.scheduleNumber || cleanTermUpper,
+          maskedPhone: maskedSourceDigits.length >= 4 ? `•••••${maskedLast4}` : "••••",
+          clientName: (contactInfo.clientName || foundDoc.clientName || "Cliente").split(" ")[0]
         });
       }
 
       // PIN verificado com sucesso: limpar tentativas falhadas
       clearFailedPinAttempts(cleanTermUpper);
 
-      // Sanitizar dados retornados para o cliente (eliminar segredos internos)
-      const sanitizedRecord = { ...foundDoc };
+      // Sanitizar dados retornados para o cliente (eliminar segredos internos e dados privados de equipa)
+      let sanitizedRecord: Record<string, any> = { ...foundDoc };
+      if (!sanitizedRecord.clientPhone && contactInfo.clientPhone) {
+        sanitizedRecord.clientPhone = contactInfo.clientPhone;
+      }
+      if (!sanitizedRecord.clientName && contactInfo.clientName) {
+        sanitizedRecord.clientName = contactInfo.clientName;
+      }
       delete sanitizedRecord.secureToken;
       delete sanitizedRecord.hash;
+      if (docType === "schedule") {
+        let empList: any[] = [];
+        try {
+          const empSnap = await adminDb.collection("employees").get();
+          empList = empSnap.docs.map((d: any) => ({ id: d.id, ...d.data() }));
+        } catch (_) {}
+        sanitizedRecord = buildSanitizedPortalScheduleView(sanitizedRecord as any, empList);
+      }
 
       try {
         await adminDb.collection("audit_logs").add({
@@ -623,7 +580,7 @@ export async function createApiApp(): Promise<express.Express> {
           details: {
             docId: foundDoc.id,
             type: docType,
-            osNumber: foundDoc.osNumber || null
+            osNumber: foundDoc.osNumber || foundDoc.scheduleNumber || null
           },
           createdAt: new Date().toISOString()
         });
@@ -637,7 +594,61 @@ export async function createApiApp(): Promise<express.Express> {
       });
     } catch (err: any) {
       console.error("[LookupSchedule] Erro:", err);
+      if (isAdminPermissionError(err)) {
+        return res.status(503).json({
+          error: "Servidor de consulta pública sem permissões de acesso ao Firestore neste ambiente.",
+          code: "ADMIN_PERMISSION_DENIED",
+        });
+      }
       return res.status(500).json({ error: "Erro interno na consulta: " + err.message });
+    }
+  });
+
+  // --- CLIENT PORTAL: RESCHEDULE / CANCEL REQUEST ENDPOINT ---
+  app.post("/api/portal/schedule-request", async (req, res) => {
+    const clientIp = String(req.ip || req.headers["x-forwarded-for"] || "anonymous");
+    if (!checkPortalRateLimit(clientIp)) {
+      return res.status(429).json({ error: "Demasiados pedidos no portal. Aguarde 1 minuto." });
+    }
+
+    try {
+      let authenticatedClientId: string | null = null;
+      const authHeader = req.headers.authorization;
+      if (authHeader && authHeader.startsWith("Bearer ")) {
+        const token = authHeader.split(" ")[1]?.trim();
+        if (token) {
+          try {
+            const decoded = await adminAuth.verifyIdToken(token);
+            authenticatedClientId = (decoded as any).clientId || decoded.uid;
+          } catch (_) {}
+        }
+      }
+
+      const { scheduleId, requestType, reason, requestedDate, requestedTime, pinDigits } = req.body || {};
+      if (!scheduleId || !requestType || !["reschedule", "cancel"].includes(requestType)) {
+        return res.status(400).json({ error: "Parâmetros inválidos para o pedido de alteração." });
+      }
+
+      const result = await handlePortalScheduleRequestServer(adminDb, {
+        scheduleId,
+        requestType,
+        reason,
+        requestedDate,
+        requestedTime,
+        authenticatedClientId,
+        pinDigits,
+      });
+
+      return res.json(result);
+    } catch (err: any) {
+      if (err instanceof SchedulingHttpError) {
+        return res.status(err.statusCode).json({ error: err.message, ...(err.details || {}) });
+      }
+      const msg = String(err?.message || err);
+      if (!isServiceAccountConfigured() && (msg.includes("default credentials") || msg.includes("PERMISSION_DENIED"))) {
+        return res.status(503).json({ error: "Servidor Admin SDK sem credenciais neste ambiente.", code: "ADMIN_NOT_CONFIGURED" });
+      }
+      return res.status(500).json({ error: "Erro ao submeter pedido: " + msg });
     }
   });
 
@@ -782,31 +793,47 @@ export async function createApiApp(): Promise<express.Express> {
         return res.status(403).json({ error: "Acesso interdito: O seu papel não tem permissão para aceder a operações fiscais AGT." });
       }
 
+      let decodedToken: admin.auth.DecodedIdToken;
       try {
-        const decodedToken = await adminAuth.verifyIdToken(token);
-
-        // Emails master obtidos exclusivamente via env AGT_MASTER_ADMIN_EMAILS
-        const masterAdminEmails = (process.env.AGT_MASTER_ADMIN_EMAILS || "")
-          .split(",")
-          .map(e => e.trim().toLowerCase())
-          .filter(Boolean);
-
-        // Ler documento da coleção users no Firestore via Admin SDK
-        const userDoc = await adminDb.collection("users").doc(decodedToken.uid).get();
-        const userData = userDoc.exists ? userDoc.data() : null;
-
-        // Determinar papel fiscal através da função pura resolveAgtRole
-        const resolvedRole = resolveAgtRole(decodedToken, userData, masterAdminEmails, allowedRoles);
-
-        if (resolvedRole) {
-          (req as any).user = { uid: decodedToken.uid, email: decodedToken.email, role: resolvedRole };
-          return next();
-        }
-
-        return res.status(403).json({ error: "Acesso interdito: O seu papel não tem permissão para aceder a operações fiscais AGT." });
+        decodedToken = await adminAuth.verifyIdToken(token);
       } catch (err: any) {
         return res.status(401).json({ error: "Não autorizado: Token inválido ou expirado." });
       }
+
+      // Emails master obtidos exclusivamente via env AGT_MASTER_ADMIN_EMAILS
+      const masterAdminEmails = (process.env.AGT_MASTER_ADMIN_EMAILS || "")
+        .split(",")
+        .map(e => e.trim().toLowerCase())
+        .filter(Boolean);
+
+      let userData: Record<string, any> | null = null;
+      try {
+        // Ler documento da coleção users no Firestore via Admin SDK
+        const userDoc = await adminDb.collection("users").doc(decodedToken.uid).get();
+        userData = userDoc.exists ? userDoc.data() || null : null;
+      } catch (dbErr: any) {
+        if (isAdminPermissionError(dbErr)) {
+          const fallbackRole = resolveAgtRole(decodedToken, null, masterAdminEmails, allowedRoles);
+          if (!fallbackRole) {
+            return res.status(503).json({
+              error: "Admin SDK não configurado neste ambiente.",
+              code: "ADMIN_NOT_CONFIGURED",
+            });
+          }
+        } else {
+          return res.status(500).json({ error: "Erro ao validar perfil fiscal do utilizador." });
+        }
+      }
+
+      // Determinar papel fiscal através da função pura resolveAgtRole
+      const resolvedRole = resolveAgtRole(decodedToken, userData, masterAdminEmails, allowedRoles);
+
+      if (resolvedRole) {
+        (req as any).user = { uid: decodedToken.uid, email: decodedToken.email, role: resolvedRole };
+        return next();
+      }
+
+      return res.status(403).json({ error: "Acesso interdito: O seu papel não tem permissão para aceder a operações fiscais AGT." });
     };
   };
 
@@ -838,37 +865,53 @@ export async function createApiApp(): Promise<express.Express> {
         return res.status(403).json({ error: `Acesso interdito: Papel '${mockRole}' não autorizado.` });
       }
 
+      let decodedToken: admin.auth.DecodedIdToken;
       try {
-        const decodedToken = await adminAuth.verifyIdToken(token);
-        const userEmail = (decodedToken.email || "").toLowerCase();
-        const extraMasters = (process.env.AGT_MASTER_ADMIN_EMAILS || "")
-          .split(",")
-          .map(e => e.trim().toLowerCase())
-          .filter(Boolean);
-        const isMasterAdmin =
-          (decodedToken.email_verified === true || Boolean(decodedToken.email)) &&
-          (userEmail === "josuefranciscojaime@gmail.com" ||
-            userEmail === "amatec.electronica@gmail.com" ||
-            extraMasters.includes(userEmail));
-
-        const userDoc = await adminDb.collection("users").doc(decodedToken.uid).get();
-        const userData = userDoc.exists ? userDoc.data() : null;
-
-        const role = isMasterAdmin
-          ? (userEmail === "amatec.electronica@gmail.com" ? "gerente" : "admin")
-          : String(decodedToken.role || userData?.role || userData?.profile || "").toLowerCase();
-        const companyId = String(userData?.companyId || "amatec");
-        const branchId = userData?.branchId || null;
-
-        if (role && allowedRoles.includes(role)) {
-          (req as any).user = { uid: decodedToken.uid, email: decodedToken.email, role, companyId, branchId };
-          return next();
-        }
-
-        return res.status(403).json({ error: `Acesso interdito: O papel '${role || "sem_perfil"}' não tem permissão para esta operação.` });
+        decodedToken = await adminAuth.verifyIdToken(token);
       } catch (err: any) {
         return res.status(401).json({ error: "Não autorizado: Token inválido ou expirado." });
       }
+
+      const userEmail = (decodedToken.email || "").toLowerCase();
+      const extraMasters = (process.env.AGT_MASTER_ADMIN_EMAILS || "")
+        .split(",")
+        .map(e => e.trim().toLowerCase())
+        .filter(Boolean);
+      const isMasterAdmin =
+        (decodedToken.email_verified === true || Boolean(decodedToken.email)) &&
+        (userEmail === "josuefranciscojaime@gmail.com" ||
+          userEmail === "amatec.electronica@gmail.com" ||
+          extraMasters.includes(userEmail));
+
+      let userData: Record<string, any> | null = null;
+      try {
+        const userDoc = await adminDb.collection("users").doc(decodedToken.uid).get();
+        userData = userDoc.exists ? userDoc.data() || null : null;
+      } catch (dbErr: any) {
+        if (isAdminPermissionError(dbErr)) {
+          if (!isMasterAdmin && !decodedToken.role) {
+            return res.status(503).json({
+              error: "Admin SDK não configurado neste ambiente.",
+              code: "ADMIN_NOT_CONFIGURED",
+            });
+          }
+        } else {
+          return res.status(500).json({ error: "Erro ao validar perfil do utilizador no servidor." });
+        }
+      }
+
+      const role = isMasterAdmin
+        ? (userEmail === "amatec.electronica@gmail.com" ? "gerente" : "admin")
+        : String(decodedToken.role || userData?.role || userData?.profile || "").toLowerCase();
+      const companyId = String(userData?.companyId || "amatec");
+      const branchId = userData?.branchId || null;
+
+      if (role && allowedRoles.includes(role)) {
+        (req as any).user = { uid: decodedToken.uid, email: decodedToken.email, role, companyId, branchId };
+        return next();
+      }
+
+      return res.status(403).json({ error: `Acesso interdito: O papel '${role || "sem_perfil"}' não tem permissão para esta operação.` });
     };
   };
 
@@ -1479,6 +1522,118 @@ export async function createApiApp(): Promise<express.Express> {
       res.status(code).json({ error: err.message || "Erro interno ao evoluir pedido para agendamento." });
     }
   });
+
+  // --- MÓDULO PROFISSIONAL DE AGENDAMENTOS (AMA TEC 365) ---
+  const handleSchedulingError = (res: express.Response, err: any, fallbackMessage: string) => {
+    if (err instanceof SchedulingHttpError) {
+      return res.status(err.statusCode).json({ error: err.message, ...(err.details || {}) });
+    }
+    const msg = String(err?.message || err);
+    if (
+      isAdminPermissionError(err) ||
+      (!isServiceAccountConfigured() &&
+        (msg.includes("default credentials") || msg.includes("PERMISSION_DENIED") || msg.includes("UNAUTHENTICATED")))
+    ) {
+      return res.status(503).json({
+        error: "Admin SDK não configurado neste ambiente.",
+        code: "ADMIN_NOT_CONFIGURED",
+      });
+    }
+    return res.status(500).json({ error: msg || fallbackMessage });
+  };
+
+  app.post(
+    "/api/schedules/check-availability",
+    requireStaffRole(["admin", "gerente", "atendente", "tecnico", "gestor", "financeiro", "vendedor"]),
+    async (req, res) => {
+      try {
+        const result = await checkAvailabilityServer(adminDb, req.body || {});
+        return res.json({ success: true, ...result });
+      } catch (err: any) {
+        return handleSchedulingError(res, err, "Erro ao verificar disponibilidade.");
+      }
+    }
+  );
+
+  app.post(
+    "/api/schedules",
+    requireStaffRole(["admin", "gerente", "atendente", "gestor", "financeiro", "vendedor", "tecnico"]),
+    async (req, res) => {
+      try {
+        const operator = (req as any).user;
+        const schedule = await createScheduleServer(adminDb, operator, req.body || {});
+        return res.status(201).json({ success: true, schedule });
+      } catch (err: any) {
+        return handleSchedulingError(res, err, "Erro ao criar agendamento.");
+      }
+    }
+  );
+
+  app.patch(
+    "/api/schedules/:id",
+    requireStaffRole(["admin", "gerente", "atendente", "gestor", "financeiro", "vendedor", "tecnico"]),
+    async (req, res) => {
+      try {
+        const operator = (req as any).user;
+        const schedule = await updateScheduleServer(adminDb, operator, req.params.id, req.body || {});
+        return res.json({ success: true, schedule });
+      } catch (err: any) {
+        return handleSchedulingError(res, err, "Erro ao atualizar agendamento.");
+      }
+    }
+  );
+
+  app.post(
+    "/api/schedules/:id/cancel",
+    requireStaffRole(["admin", "gerente", "atendente", "gestor", "financeiro", "vendedor", "tecnico"]),
+    async (req, res) => {
+      try {
+        const operator = (req as any).user;
+        const schedule = await cancelScheduleServer(adminDb, operator, req.params.id, req.body?.reason || "");
+        return res.json({ success: true, schedule });
+      } catch (err: any) {
+        return handleSchedulingError(res, err, "Erro ao cancelar agendamento.");
+      }
+    }
+  );
+
+  app.post(
+    "/api/schedules/:id/convert-to-os",
+    requireStaffRole(["admin", "gerente", "atendente", "gestor", "financeiro", "vendedor"]),
+    async (req, res) => {
+      try {
+        const operator = (req as any).user;
+        const result = await convertScheduleToOSServer(adminDb, operator, req.params.id);
+        return res.json({ success: true, ...result });
+      } catch (err: any) {
+        return handleSchedulingError(res, err, "Erro ao converter agendamento em OS.");
+      }
+    }
+  );
+
+  app.get(
+    "/api/schedules/notifications/status",
+    requireStaffRole(["admin", "gerente", "atendente", "gestor", "financeiro", "vendedor", "tecnico"]),
+    (_req, res) => {
+      return res.json({
+        success: true,
+        channels: getNotificationChannelStatus(),
+      });
+    }
+  );
+
+  app.post(
+    "/api/schedules/notifications/dispatch",
+    requireStaffRole(["admin", "gerente", "atendente", "gestor", "financeiro", "vendedor"]),
+    async (req, res) => {
+      try {
+        const result = await dispatchScheduleNotificationServer(adminDb, req.body || {});
+        return res.json({ success: true, ...result });
+      } catch (err: any) {
+        return handleSchedulingError(res, err, "Erro ao registar notificação.");
+      }
+    }
+  );
 
   // 4. SAF-T Generator and Validator Endpoint
   app.get("/api/agt/saft/generate", requireAgtRole(["admin", "gerente", "financeiro"]), async (req, res) => {
@@ -2470,9 +2625,40 @@ async function startServer() {
   if (process.env.NODE_ENV !== "production") {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false, ws: false },
       appType: "spa",
     });
+
+    // Como o HMR está desativado (hmr: false), evitar que @vite/client tente abrir WebSocket na porta 24678
+    app.get("/@vite/client", async (_req, res, next) => {
+      try {
+        const result = await vite.transformRequest("/@vite/client");
+        if (!result) return next();
+        const patchedCode = result.code
+          .replace(
+            /transport\.connect\(createHMRHandler\(handleMessage\)\);?/,
+            "/* HMR disabled: WebSocket transport.connect skipped */"
+          )
+          .replace(
+            /throw new Error\(["']send was called before connect["']\);?/g,
+            "return; /* HMR disabled */"
+          )
+          .replace(
+            /throw new Error\(["']invoke was called before connect["']\);?/g,
+            "return undefined; /* HMR disabled */"
+          );
+        res
+          .status(200)
+          .set({
+            "Content-Type": "application/javascript; charset=utf-8",
+            "Cache-Control": "no-cache",
+          })
+          .end(patchedCode);
+      } catch (e) {
+        next(e);
+      }
+    });
+
     app.use(vite.middlewares);
 
     app.get('*', async (req, res, next) => {

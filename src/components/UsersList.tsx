@@ -276,7 +276,7 @@ export function UsersList({
     <div className="space-y-6">
       {toastMessage && (
         <div
-          className={`fixed top-4 right-4 z-[100] px-6 py-3 rounded-xl font-bold shadow-lg text-white ${toastMessage.type === "success" ? "bg-emerald-500" : "bg-red-500"}`}
+          className={`fixed top-4 right-4 z-[99999] px-6 py-3 rounded-xl font-bold shadow-lg text-white ${toastMessage.type === "success" ? "bg-emerald-500" : "bg-red-500"}`}
         >
           {toastMessage.message}
         </div>

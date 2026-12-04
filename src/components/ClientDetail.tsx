@@ -13,10 +13,14 @@ import {
   TrendingUp,
   Plus,
   Loader2,
+  Calendar,
+  CalendarPlus,
+  Clock,
 } from "lucide-react";
 import {
   Client,
   ServiceOrder,
+  ServiceSchedule,
   Equipment,
   Tab,
   ViewState,
@@ -25,10 +29,15 @@ import {
 import { usePermission } from "../hooks/usePermission";
 import { db } from "../firebase";
 import { collection, query, where, onSnapshot } from "firebase/firestore";
+import {
+  extractLuandaDateAndTime,
+  getScheduleStatusMeta,
+} from "../lib/schedulingUtils";
 
 interface ClientDetailProps {
   client: Client;
   orders: ServiceOrder[];
+  schedules?: ServiceSchedule[];
   equipment: Equipment[];
   transactions?: Transaction[];
   onBack: () => void;
@@ -36,11 +45,13 @@ interface ClientDetailProps {
   onUpdate?: (data: any) => void;
   onDelete?: () => void;
   onEdit?: () => void;
+  onScheduleService?: (client: Client) => void;
 }
 
 export function ClientDetail({
   client,
   orders,
+  schedules = [],
   equipment: propEquipment,
   transactions = [],
   onBack,
@@ -48,6 +59,7 @@ export function ClientDetail({
   onUpdate,
   onDelete,
   onEdit,
+  onScheduleService,
 }: ClientDetailProps) {
   const { role } = usePermission();
   const [activeSubTab, setActiveSubTab] = useState<"dados" | "equipamentos" | "historico" | "financeiro">("dados");
@@ -225,6 +237,16 @@ export function ClientDetail({
           >
             <MapPin size={20} />
           </button>
+          {onScheduleService && (
+            <button
+              onClick={() => onScheduleService(client)}
+              className="flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-2xl transition-colors shadow-sm"
+              title="Agendar Serviço Técnico"
+            >
+              <CalendarPlus size={18} />
+              <span>Novo Agendamento</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -445,22 +467,65 @@ export function ClientDetail({
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-slate-900 dark:text-white transition-colors">
-                Histórico de Serviços
+                Histórico de Serviços & Agendamentos
               </h3>
               <button
-                onClick={() =>
-                  onNavigate("os", {
-                    type: "add",
-                    tab: "os",
-                    initialData: { clientId: client.id, status: "aberto" },
-                  })
-                }
+                onClick={() => {
+                  if (onScheduleService) {
+                    onScheduleService(client);
+                  } else {
+                    onNavigate("os", {
+                      type: "add",
+                      tab: "os",
+                      initialData: { clientId: client.id, status: "aberto" },
+                    });
+                  }
+                }}
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 font-bold text-[10px] uppercase tracking-wider rounded-lg hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors"
               >
                 <Plus size={14} />
                 Agendar Serviço
               </button>
             </div>
+
+            {schedules.length > 0 && (
+              <div className="space-y-2 pb-2">
+                <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                  Agendamentos ({schedules.length})
+                </p>
+                {schedules.map((sched) => {
+                  const meta = getScheduleStatusMeta(sched.status);
+                  const { datePart, timePart } = extractLuandaDateAndTime(sched.scheduledDate);
+                  return (
+                    <div
+                      key={sched.id}
+                      onClick={() => onNavigate("schedules", { type: "list" })}
+                      className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-indigo-100 dark:border-indigo-900/40 shadow-sm flex justify-between items-center hover:shadow-md transition-all cursor-pointer"
+                    >
+                      <div className="text-left min-w-0">
+                        <div className="flex items-center gap-2">
+                          <Calendar size={13} className="text-indigo-500 shrink-0" />
+                          <p className="text-xs font-bold text-indigo-600 dark:text-indigo-400">
+                            {sched.scheduleNumber || sched.osNumber || sched.id}
+                          </p>
+                        </div>
+                        <p className="text-sm font-medium text-slate-700 dark:text-slate-300 truncate max-w-[240px] sm:max-w-[420px] mt-0.5">
+                          {sched.device || sched.desiredService || sched.defect}
+                        </p>
+                        <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5 flex items-center gap-1.5">
+                          <Clock size={10} />
+                          {datePart} às {timePart}
+                          {sched.technicianName ? ` • ${sched.technicianName}` : ""}
+                        </p>
+                      </div>
+                      <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${meta.badgeClass}`}>
+                        {meta.label}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="space-y-3">
               {orders.length > 0 ? (

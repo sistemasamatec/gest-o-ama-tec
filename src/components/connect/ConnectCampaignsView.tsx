@@ -339,7 +339,7 @@ export function ConnectCampaignsView({ currentUserData }: ConnectCampaignsViewPr
             initial={{ opacity: 0, y: -20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -20 }}
-            className={`fixed top-5 right-5 z-50 px-4 py-3 rounded-2xl shadow-xl border flex items-center gap-3 text-sm font-semibold ${
+            className={`fixed top-5 right-5 z-[99999] px-4 py-3 rounded-2xl shadow-xl border flex items-center gap-3 text-sm font-semibold ${
               toastMessage.type === "success"
                 ? "bg-emerald-950/90 text-emerald-300 border-emerald-500/40 backdrop-blur-md"
                 : "bg-rose-950/90 text-rose-300 border-rose-500/40 backdrop-blur-md"

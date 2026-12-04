@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { RefreshCw, X, Sparkles } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 export const PwaUpdateToast: React.FC = () => {
   const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);
+  const updateSWRef = useRef<((reloadPage?: boolean) => Promise<void>) | null>(null);
   const [showReload, setShowReload] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
 
@@ -13,9 +14,21 @@ export const PwaUpdateToast: React.FC = () => {
     let refreshing = false;
     const hadControllerAtStart = Boolean(navigator.serviceWorker.controller);
 
-    // Escuta quando o novo SW assume o controlo (após skipWaiting acionado pelo utilizador)
+    // Listen for VitePWA custom event from main.tsx registerSW
+    const handleVitePwaUpdate = (event: Event) => {
+      const customEvent = event as CustomEvent<{
+        updateSW?: (reloadPage?: boolean) => Promise<void>;
+      }>;
+      if (customEvent.detail?.updateSW) {
+        updateSWRef.current = customEvent.detail.updateSW;
+      }
+      setShowReload(true);
+    };
+
+    window.addEventListener('amatec-pwa-update-available', handleVitePwaUpdate);
+
+    // Listen when new SW activates after SKIP_WAITING
     const handleControllerChange = () => {
-      // Se não havia controller inicial (primeira instalação do SW), não recarregar
       if (!hadControllerAtStart) return;
 
       const lastReload = Number(sessionStorage.getItem('pwa_last_reload') || 0);
@@ -37,13 +50,11 @@ export const PwaUpdateToast: React.FC = () => {
     navigator.serviceWorker.getRegistration().then((registration) => {
       if (!registration) return;
 
-      // 1. Se já existir um worker à espera em background
       if (registration.waiting) {
         setWaitingWorker(registration.waiting);
         setShowReload(true);
       }
 
-      // 2. Se for detetada uma nova atualização durante a navegação
       registration.addEventListener('updatefound', () => {
         const newWorker = registration.installing;
         if (!newWorker) return;
@@ -58,14 +69,16 @@ export const PwaUpdateToast: React.FC = () => {
     });
 
     return () => {
+      window.removeEventListener('amatec-pwa-update-available', handleVitePwaUpdate);
       navigator.serviceWorker.removeEventListener('controllerchange', handleControllerChange);
     };
   }, []);
 
   const handleUpdate = () => {
     setIsUpdating(true);
-    if (waitingWorker) {
-      // Envia a instrução ao novo SW para ativar
+    if (updateSWRef.current) {
+      void updateSWRef.current(true);
+    } else if (waitingWorker) {
       waitingWorker.postMessage({ type: 'SKIP_WAITING' });
     } else {
       window.location.reload();
@@ -73,7 +86,6 @@ export const PwaUpdateToast: React.FC = () => {
   };
 
   const handleDismiss = () => {
-    // Fecha o aviso sem forçar recarregamento — utilizador continua a trabalhar sem perder dados
     setShowReload(false);
   };
 
@@ -86,7 +98,7 @@ export const PwaUpdateToast: React.FC = () => {
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 20, scale: 0.95 }}
           transition={{ duration: 0.25, ease: 'easeOut' }}
-          className="fixed bottom-5 right-5 z-[9999] max-w-sm w-[calc(100vw-2.5rem)] sm:w-auto"
+          className="fixed bottom-5 right-5 z-[99990] max-w-sm w-[calc(100vw-2.5rem)] sm:w-auto"
         >
           <div className="bg-slate-900/95 dark:bg-slate-800/95 backdrop-blur-md border border-slate-700/80 text-white p-4 rounded-2xl shadow-2xl flex items-start gap-3.5">
             <div className="w-9 h-9 rounded-xl bg-blue-600/20 text-blue-400 flex items-center justify-center flex-shrink-0 border border-blue-500/30">

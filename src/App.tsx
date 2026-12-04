@@ -6,6 +6,7 @@ import { createIdempotentTransaction, getAccountIdForPaymentMethod, updateFinanc
  */
 
 import React, { useState, useMemo, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { useAppStore } from "./store";
 import {
   LayoutDashboard,
@@ -160,6 +161,7 @@ import { CreditDebitNoteModal } from "./components/CreditDebitNoteModal";
 import { ConvertProformaModal } from "./components/ConvertProformaModal";
 import { convertProformaToFinalInvoice } from "./lib/proformaConversion";
 import { PwaUpdateToast } from "./components/PwaUpdateToast";
+import { OfflineIndicator } from "./components/OfflineIndicator";
 const SettingsView = lazyWithRetry(() => import("./components/SettingsView"), "SettingsView");
 const BookingsView = lazyWithRetry(() => import("./components/BookingsView"), "BookingsView");
 import { NavButton } from "./components/NavButton";
@@ -205,7 +207,12 @@ import {
   Lead,
   Booking,
   PaymentMethod,
+  ScheduleOrigin,
+  ScheduleServiceTypeConfig,
+  TechnicianWorkBlock,
 } from "./types";
+import { ScheduleFormModal } from "./components/schedules/ScheduleFormModal";
+import { convertScheduleToOSUnified } from "./services/schedulingService";
 import { OFFICIAL_COMPANY_INFO, mergeWithOfficialCompanyInfo } from "./config/company";
 import { auth, db, firebaseConfig } from "./firebase";
 import {
@@ -738,6 +745,20 @@ function App() {
       ? activeBranchId
       : mainBranchId || null;
 
+  const [workBlocks, setWorkBlocks] = useState<TechnicianWorkBlock[]>([]);
+  const [serviceTypeConfigs, setServiceTypeConfigs] = useState<ScheduleServiceTypeConfig[]>([]);
+  const [globalScheduleModal, setGlobalScheduleModal] = useState<{
+    open: boolean;
+    origin: ScheduleOrigin;
+    client?: Client | null;
+    order?: ServiceOrder | null;
+  }>({ open: false, origin: "agendamentos" });
+  const [financeSubTabOverride, setFinanceSubTabOverride] = useState<{
+    subTab: "executivo" | "transactions" | "invoices" | "reports" | "payroll";
+    hubView?: "resumo" | "metas" | "contas" | "relatorios" | "configuracoes";
+  } | null>(null);
+  const [settingsSubTabOverride, setSettingsSubTabOverride] = useState<string | null>(null);
+
   const [showInvoiceModal, setShowInvoiceModal] = useState(false);
   const [showDirectInvoiceModal, setShowDirectInvoiceModal] = useState(false);
   const [showCreditDebitModal, setShowCreditDebitModal] = useState(false);
@@ -765,6 +786,7 @@ function App() {
     currentUserData,
     companyInfo: contextCompanyInfo,
     authLoading,
+    isClientPortalSession,
     authError,
     clearAuthError,
   } = useAuth();
@@ -858,13 +880,13 @@ function App() {
 
     const role = (currentUserData.role || "").trim().toLowerCase();
 
-    const canReadLeads = ["admin", "gerente", "vendedor"].includes(role);
-    const canReadClients = ["admin", "gerente", "vendedor", "financeiro", "tecnico", "caixa"].includes(role);
-    const canReadStockAndEquipment = ["admin", "gerente", "tecnico", "vendedor", "caixa"].includes(role);
-    const canReadOrdersAndSchedules = ["admin", "gerente", "tecnico", "vendedor", "caixa"].includes(role);
-    const canReadHR = ["admin", "gerente", "rh"].includes(role);
+    const canReadLeads = ["admin", "gerente", "gestor", "vendedor", "atendente"].includes(role);
+    const canReadClients = ["admin", "gerente", "gestor", "vendedor", "atendente", "financeiro", "tecnico", "caixa"].includes(role);
+    const canReadStockAndEquipment = ["admin", "gerente", "gestor", "tecnico", "vendedor", "caixa"].includes(role);
+    const canReadOrdersAndSchedules = ["admin", "gerente", "gestor", "tecnico", "vendedor", "atendente", "caixa"].includes(role);
+    const canReadHR = ["admin", "gerente", "gestor", "rh"].includes(role);
     const canReadFinance = ["admin", "gerente", "financeiro"].includes(role);
-    const canReadAdminGerente = ["admin", "gerente"].includes(role);
+    const canReadAdminGerente = ["admin", "gerente", "gestor"].includes(role);
     const canReadAudit = ["admin"].includes(role);
 
     const unsubs: (() => void)[] = [];
@@ -909,10 +931,20 @@ function App() {
     if (user) {
       unsubs.push(
         onSnapshot(
-          query(collection(db, "notifications"), orderBy("createdAt", "desc"), limit(50)),
+          query(collection(db, "notifications"), orderBy("createdAt", "desc"), limit(100)),
           (snapshot) => {
             setDbNotifications(
-              snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }))
+              snapshot.docs.map((doc) => {
+                const d = doc.data() || {};
+                return {
+                  id: doc.id,
+                  ...d,
+                  createdAt:
+                    d.createdAt instanceof Timestamp
+                      ? d.createdAt.toDate().toISOString()
+                      : d.createdAt,
+                };
+              })
             );
           },
           (error) => handleAsyncError(error, OperationType.LIST, "notifications"),
@@ -999,7 +1031,7 @@ function App() {
             query(
               collection(db, "serviceSchedules"),
               orderBy("createdAt", "desc"),
-              limit(50),
+              limit(150),
             ),
             (snapshot) => {
               setServiceSchedules(
@@ -1012,9 +1044,41 @@ function App() {
               handleAsyncError(error, OperationType.LIST, "serviceSchedules"),
           )
         );
+
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, "schedule_blocks"), limit(200)),
+            (snapshot) => {
+              setWorkBlocks(
+                snapshot.docs.map(
+                  (doc) => ({ id: doc.id, ...doc.data() }) as TechnicianWorkBlock,
+                ),
+              );
+            },
+            (error) =>
+              handleAsyncError(error, OperationType.LIST, "schedule_blocks"),
+          )
+        );
+
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, "schedule_service_types"), limit(50)),
+            (snapshot) => {
+              setServiceTypeConfigs(
+                snapshot.docs.map(
+                  (doc) => ({ id: doc.id, ...doc.data() }) as ScheduleServiceTypeConfig,
+                ),
+              );
+            },
+            (error) =>
+              handleAsyncError(error, OperationType.LIST, "schedule_service_types"),
+          )
+        );
       } else {
         setOrders([]);
         setServiceSchedules([]);
+        setWorkBlocks([]);
+        setServiceTypeConfigs([]);
       }
 
       if (canReadStockAndEquipment) {
@@ -1375,46 +1439,74 @@ function App() {
       }
     }
 
-    // 8. Human Resources (Gated by activeTab)
-    if (["hr", "rh", "team", "employees", "payroll", "attendance", "leave", "my_leaves", "recruitment", "analytics", "finance", "occupational_health"].includes(activeTab)) {
-      if (canReadHR) {
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "payrolls"), orderBy("month", "desc"), limit(100)),
-            (snapshot) => {
-              setPayrolls(
-                snapshot.docs.map(
-                  (doc) => ({ id: doc.id, ...doc.data() }) as Payroll,
-                ),
-              );
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "payrolls"),
-          )
-        );
+    // 8. Human Resources & Scheduling Availability (Gated by activeTab)
+    if (["hr", "rh", "team", "employees", "payroll", "attendance", "leave", "my_leaves", "recruitment", "analytics", "finance", "occupational_health", "schedules"].includes(activeTab)) {
+      if (canReadHR || (activeTab === "schedules" && canReadOrdersAndSchedules)) {
+        if (canReadHR) {
+          unsubs.push(
+            onSnapshot(
+              query(collection(db, "payrolls"), orderBy("month", "desc"), limit(100)),
+              (snapshot) => {
+                setPayrolls(
+                  snapshot.docs.map(
+                    (doc) => ({ id: doc.id, ...doc.data() }) as Payroll,
+                  ),
+                );
+              },
+              (error) => handleAsyncError(error, OperationType.LIST, "payrolls"),
+            )
+          );
+
+          unsubs.push(
+            onSnapshot(
+              query(collection(db, "attendance"), orderBy("date", "desc"), limit(100)),
+              (snapshot) => {
+                setAttendance(
+                  snapshot.docs.map(
+                    (doc) => ({ id: doc.id, ...doc.data() }) as Attendance,
+                  ),
+                );
+              },
+              (error) => handleAsyncError(error, OperationType.LIST, "attendance"),
+            )
+          );
+        }
+
+        const normalizeLeaveDoc = (docSnap: any): LeaveRequest => {
+          const d = docSnap.data() || {};
+          return {
+            id: docSnap.id,
+            ...d,
+            createdAt:
+              d.createdAt instanceof Timestamp
+                ? d.createdAt.toDate().toISOString()
+                : typeof d.createdAt === "string"
+                  ? d.createdAt
+                  : "",
+            updatedAt:
+              d.updatedAt instanceof Timestamp
+                ? d.updatedAt.toDate().toISOString()
+                : d.updatedAt,
+          } as LeaveRequest;
+        };
+
+        const sortLeaveDocs = (items: LeaveRequest[]) => {
+          const getTs = (r: LeaveRequest) =>
+            new Date((r as any).updatedAt || r.createdAt || 0).getTime() || 0;
+          return [...items].sort((a, b) => {
+            const aPending = a.status === "pending" ? 0 : 1;
+            const bPending = b.status === "pending" ? 0 : 1;
+            if (aPending !== bPending) return aPending - bPending;
+            return getTs(b) - getTs(a);
+          });
+        };
 
         unsubs.push(
           onSnapshot(
-            query(collection(db, "attendance"), orderBy("date", "desc"), limit(100)),
+            query(collection(db, "leaveRequests"), limit(250)),
             (snapshot) => {
-              setAttendance(
-                snapshot.docs.map(
-                  (doc) => ({ id: doc.id, ...doc.data() }) as Attendance,
-                ),
-              );
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "attendance"),
-          )
-        );
-
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "leaveRequests"), limit(50)),
-            (snapshot) => {
-              setLeaveRequests(
-                snapshot.docs.map(
-                  (doc) => ({ id: doc.id, ...doc.data() }) as LeaveRequest,
-                ),
-              );
+              const normalized = snapshot.docs.map(normalizeLeaveDoc);
+              setLeaveRequests(sortLeaveDocs(normalized));
             },
             (error) => handleAsyncError(error, OperationType.LIST, "leaveRequests"),
           )
@@ -1455,11 +1547,29 @@ function App() {
             onSnapshot(
               query(collection(db, "leaveRequests"), where("employeeId", "==", currentUid)),
               (snapshot) => {
-                setLeaveRequests(
-                  snapshot.docs.map(
-                    (doc) => ({ id: doc.id, ...doc.data() }) as LeaveRequest,
-                  ),
+                const normalized = snapshot.docs.map((docSnap) => {
+                  const d: Record<string, any> = docSnap.data() || {};
+                  return {
+                    id: docSnap.id,
+                    ...d,
+                    createdAt:
+                      d.createdAt instanceof Timestamp
+                        ? d.createdAt.toDate().toISOString()
+                        : typeof d.createdAt === "string"
+                          ? d.createdAt
+                          : "",
+                    updatedAt:
+                      d.updatedAt instanceof Timestamp
+                        ? d.updatedAt.toDate().toISOString()
+                        : d.updatedAt,
+                  } as unknown as LeaveRequest;
+                });
+                normalized.sort(
+                  (a, b) =>
+                    (new Date(b.createdAt || 0).getTime() || 0) -
+                    (new Date(a.createdAt || 0).getTime() || 0),
                 );
+                setLeaveRequests(normalized);
               },
               (error) => handleAsyncError(error, OperationType.LIST, "leaveRequests"),
             )
@@ -2455,6 +2565,7 @@ function App() {
         const docData = {
           ...cleanForFirestore(saveData),
           uid: finalUid,
+          companyId: (saveData as any)?.companyId || currentUserData?.companyId || "amatec",
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         };
@@ -2910,6 +3021,12 @@ function App() {
       if (currentTab === "procurement") collectionName = "purchaseOrders";
       if (currentTab === "suppliers") collectionName = "suppliers";
       if (currentTab === "notifications") collectionName = "notification_configs";
+      if (currentTab === "hr") {
+        const hrType = data.hrType || (viewState as any).initialData?.hrType;
+        if (hrType === "leave") collectionName = "leaveRequests";
+        else if (hrType === "performance") collectionName = "performanceReviews";
+        else if (hrType === "recruitment") collectionName = "candidates";
+      }
     }
 
     if (currentUserData?.role === "tecnico") {
@@ -3766,85 +3883,36 @@ function App() {
 
   const handleConvertScheduleToOS = async (schedule: ServiceSchedule) => {
     try {
-      // 1. Create equipment
-      const equipmentData: any = {
-        companyId: currentUserData?.companyId || "amatec",
-        clientId: schedule.clientId,
-        type: schedule.device,
-        brand: "Não especificada",
-        model: "Não especificado",
-        serialNumber: "",
-        condition: "agendado",
-        password: "",
-        observations: "Criado a partir do agendamento",
-        branchId: currentBranchId,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      };
-      const eqRef = await addDoc(collection(db, "equipment"), equipmentData);
-
-      // 2. Generate OS Number or reuse
-      let osNumber = schedule.osNumber;
-      if (!osNumber) {
-          const compName = currentUserData?.companyName || companyInfo?.name || "";
-          const compPrefix = compName ? `${getCompanyPrefix(compName)}` : "";
-          const year = new Date().getFullYear();
-          const seqPrefix = compPrefix ? `OS-${compPrefix}${year}/` : `OS-${year}/`;
-    
-          const matchingOrders = orders.filter((o) =>
-            (o.osNumber || "").startsWith(seqPrefix),
-          );
-          const sequences = matchingOrders.map((o) => {
-            const parts = (o.osNumber || "").split("/");
-            return parts.length > 1 ? parseInt(parts[1], 10) || 0 : 0;
-          });
-          const nextOsSequence =
-            sequences.length > 0 ? Math.max(...sequences) + 1 : 1;
-          osNumber = `${seqPrefix}${nextOsSequence.toString().padStart(4, "0")}`;
+      if (schedule.serviceOrderId) {
+        setToast({
+          message: "Este agendamento já tem uma Ordem de Serviço associada. A abrir OS...",
+          type: "info",
+        });
+        setActiveTab("os");
+        setViewState({ type: "detail", id: schedule.serviceOrderId });
+        return;
       }
 
-      // 3. Create Service Order
-      const osData: any = {
-        osNumber,
-        secureToken: schedule.secureToken || null,
-        accessCode: schedule.accessCode || null,
-        clientId: schedule.clientId,
-        clientName: schedule.clientName,
-        clientPhone: schedule.clientPhone || "",
-        equipmentId: eqRef.id,
-        equipmentType: schedule.device,
-        equipmentCondition: "agendado",
-        reportedDefect: schedule.defect,
-        observations: schedule.observations,
-        status: "aberto",
-        priority: "normal",
-        technician: "",
-        budget: 0,
-        branchId: currentBranchId,
-        createdAt: new Date().toISOString(),
-        updatedAt: serverTimestamp(),
-      };
-      const osRef = await addDoc(collection(db, "serviceOrders"), osData);
-
-      // 4. Update schedule status
-      await setDoc(
-        doc(db, "serviceSchedules", schedule.id),
-        {
-          status: "converted",
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true },
-      );
+      const result = await convertScheduleToOSUnified(schedule, {
+        uid: currentUserData?.uid || user?.uid || "system",
+        name: currentUserData?.name || user?.displayName || user?.email || "Operador",
+        email: currentUserData?.email || user?.email || undefined,
+        role: (currentUserData?.role || "atendente") as UserRole,
+        companyId: currentUserData?.companyId || "amatec",
+        branchId: currentBranchId || null,
+      });
 
       setToast({
-        message: "Agendamento convertido em Ordem de Serviço!",
+        message: result.alreadyExisted
+          ? "Agendamento já estava associado a uma Ordem de Serviço."
+          : "Agendamento convertido em Ordem de Serviço!",
         type: "success",
       });
       setActiveTab("os");
-      setViewState({ type: "detail", id: osRef.id });
-    } catch (error) {
+      setViewState({ type: "detail", id: result.serviceOrderId });
+    } catch (error: any) {
       console.error("Error converting schedule to OS:", error);
-      setToast({ message: "Erro ao converter agendamento.", type: "error" });
+      setToast({ message: error?.message || "Erro ao converter agendamento.", type: "error" });
     }
   };
 
@@ -4341,6 +4409,8 @@ function App() {
           time: n.createdAt || new Date().toISOString(),
           read: n.read || false,
           leaveRequestId: n.leaveRequestId,
+          targetUserId: n.targetUserId,
+          targetRoles: n.targetRoles,
           osId: n.osId,
           osNumber: n.osNumber,
         });
@@ -4552,11 +4622,13 @@ function App() {
         darkMode={darkMode}
         onToggleDarkMode={() => setDarkMode(!darkMode)}
         onBack={() => {
+          if (window.location.pathname.startsWith("/portal")) {
+            window.history.pushState({}, "", "/");
+          }
           if (window.location.hash) {
             window.location.hash = "";
-          } else {
-            window.location.href = "/";
           }
+          setCurrentRoute({ hash: "", path: "/" });
         }}
       />
     );
@@ -4568,7 +4640,7 @@ function App() {
     currentRoute.hash.startsWith("#/staff") ||
     currentRoute.hash.startsWith("#/admin-login");
 
-  if (!user) {
+  if (!user || isClientPortalSession) {
     if (isStaffRoute) {
       return (
         <LoginView
@@ -4690,8 +4762,10 @@ function App() {
             onEdit={role === "tecnico" ? undefined : (id) => setViewState({ type: "edit", id })}
             onDelete={role === "tecnico" ? undefined : handleDelete}
             onScheduleService={role === "tecnico" ? undefined : (id) => {
-              setActiveTab("clients");
-              setViewState({ type: "edit", id });
+              const foundClient = clients.find((c) => c.id === id);
+              if (foundClient) {
+                setGlobalScheduleModal({ open: true, origin: "clientes", client: foundClient, order: null });
+              }
             }}
             onAdd={role === "tecnico" ? undefined : () => setViewState({ type: "add" })}
           />
@@ -4900,8 +4974,14 @@ function App() {
                 ? "invoices"
                 : tabName === "payroll"
                   ? "payroll"
-                  : "transactions"
+                  : financeSubTabOverride?.subTab || "transactions"
             }
+            initialHubView={financeSubTabOverride?.hubView || "resumo"}
+            onOpenSettings={() => {
+              setSettingsSubTabOverride("geral");
+              setActiveTab("settings");
+              setViewState({ type: "list" });
+            }}
             currentUserRole={currentUserData?.role}
             currentUser={currentUserData || user}
             branchId={currentBranchId}
@@ -5132,6 +5212,16 @@ function App() {
             candidates={candidates}
             payrolls={payrolls}
             companyInfo={companyInfo}
+            initialSubTab={
+              viewState.type === "list"
+                ? (viewState.initialData?.hrSubTab as any)
+                : undefined
+            }
+            initialSubTabKey={
+              viewState.type === "list"
+                ? viewState.initialData?.hrSubTabKey
+                : undefined
+            }
             onUpdateLeave={handleUpdateLeave}
             onAddLeave={() =>
               setViewState({
@@ -5236,9 +5326,20 @@ function App() {
           <SchedulesView
             schedules={serviceSchedules}
             employees={employees}
+            clients={clients}
+            leaveRequests={leaveRequests}
+            workBlocks={workBlocks}
+            serviceOrders={orders}
+            serviceTypeConfigs={serviceTypeConfigs}
+            notifications={dbNotifications}
+            currentUser={currentUserData}
             onConvertToOS={handleConvertScheduleToOS}
             onCancel={(id) => handleUpdate(id, { status: "cancelled" }, false, "serviceSchedules")}
             onUpdateSchedule={(id, updates) => handleUpdate(id, updates, false, "serviceSchedules")}
+            onOpenOS={(osId) => {
+              setActiveTab("os");
+              setViewState({ type: "detail", id: osId });
+            }}
             showToast={showToast}
           />
         );
@@ -5286,9 +5387,10 @@ function App() {
             auditLogs={auditLogs}
             onRestoreLog={handleRestoreLog}
             initialTab={
-              activeTab === "audit" ? "audit" :
+              (activeTab === "audit" ? "audit" :
               activeTab === "sync" ? "sync" :
-              activeTab === "notifications" ? "notifications" : "geral"
+              activeTab === "notifications" ? "notifications" :
+              settingsSubTabOverride || "geral") as any
             }
           />
         );
@@ -5371,7 +5473,24 @@ function App() {
                                   )
                                 : currentTab === "users"
                                   ? users.find((u) => u.uid === viewState.id)
-                                  : null
+                                  : currentTab === "hr"
+                                    ? (() => {
+                                        const hrType = (viewState as any).initialData?.hrType;
+                                        if (hrType === "leave") {
+                                          const found = leaveRequests.find((r) => r.id === viewState.id);
+                                          return found ? { ...found, hrType: "leave" } : null;
+                                        }
+                                        if (hrType === "performance") {
+                                          const found = performanceReviews.find((r) => r.id === viewState.id);
+                                          return found ? { ...found, hrType: "performance" } : null;
+                                        }
+                                        if (hrType === "recruitment") {
+                                          const found = candidates.find((c) => c.id === viewState.id);
+                                          return found ? { ...found, hrType: "recruitment" } : null;
+                                        }
+                                        return null;
+                                      })()
+                                    : null
           : viewState.type === "add"
             ? viewState.initialData
             : null;
@@ -5440,6 +5559,21 @@ function App() {
                 setSelectedDocForPreview({ serviceOrder: order, client });
               }}
               onAiDiagnosis={(ord) => setAiDiagnosisOS(ord)}
+              linkedSchedules={serviceSchedules.filter(
+                (s) => s.serviceOrderId === order.id || (order.osNumber && s.osNumber === order.osNumber),
+              )}
+              onScheduleVisit={
+                role === "tecnico"
+                  ? undefined
+                  : (ord) => {
+                      setGlobalScheduleModal({
+                        open: true,
+                        origin: "ordem_servico",
+                        client: clients.find((c) => c.id === ord.clientId) || null,
+                        order: ord,
+                      });
+                    }
+              }
             />
           );
       }
@@ -5450,6 +5584,7 @@ function App() {
             <ClientDetail
               client={client}
               orders={orders.filter((o) => o.clientId === client.id)}
+              schedules={serviceSchedules.filter((s) => s.clientId === client.id)}
               equipment={equipment.filter((e) => e.clientId === client.id)}
               transactions={transactions.filter(
                 (t) => t.clientId === client.id,
@@ -5459,6 +5594,18 @@ function App() {
               onUpdate={role === "tecnico" ? undefined : (data) => handleUpdate(client.id, data)}
               onDelete={role === "tecnico" ? undefined : () => handleDelete(client.id)}
               onEdit={role === "tecnico" ? undefined : () => setViewState({ type: "edit", id: client.id })}
+              onScheduleService={
+                role === "tecnico"
+                  ? undefined
+                  : (c) => {
+                      setGlobalScheduleModal({
+                        open: true,
+                        origin: "clientes",
+                        client: c,
+                        order: null,
+                      });
+                    }
+              }
             />
           );
       }
@@ -5506,6 +5653,67 @@ function App() {
         pendingSchedulesCount={
           serviceSchedules.filter((s) => s.status === "pending").length
         }
+        pendingCounts={{
+          schedules: serviceSchedules.filter((s) => s.status === "pending").length,
+          finance: transactions.filter((t) => t.status === "pending").length,
+          hr: leaveRequests.filter((l) => l.status === "pending").length,
+          bookings: filteredBookings.filter((b: any) => b.status === "pending" || b.status === "novo").length,
+        }}
+        branches={branches}
+        activeBranchId={activeBranchId}
+        onSelectBranch={(id: string | null) => setActiveBranchId(id || "all")}
+        orders={allOrders}
+        transactions={allTransactions}
+        activeFinanceSubTab={
+          financeSubTabOverride?.subTab === "executivo"
+            ? financeSubTabOverride.hubView && financeSubTabOverride.hubView !== "resumo"
+              ? `executivo:${financeSubTabOverride.hubView}`
+              : "executivo"
+            : financeSubTabOverride?.subTab
+        }
+        activeSettingsSubTab={settingsSubTabOverride || "geral"}
+        onNavigateSubTab={(moduleId: string, subTab: string) => {
+          if (moduleId === "finance") {
+            if (subTab === "invoices" || subTab === "payroll") {
+              setFinanceSubTabOverride(null);
+              setActiveTab(subTab as Tab);
+              setViewState({ type: "list" });
+              return;
+            }
+            if (subTab === "executivo") {
+              setFinanceSubTabOverride({ subTab: "executivo", hubView: "resumo" });
+            } else if (subTab.startsWith("executivo:")) {
+              const hv = subTab.split(":")[1] as any;
+              setFinanceSubTabOverride({ subTab: "executivo", hubView: hv });
+            } else {
+              setFinanceSubTabOverride({ subTab: subTab as any });
+            }
+            setActiveTab("finance");
+            setViewState({ type: "list" });
+          } else if (moduleId === "hr") {
+            setActiveTab("hr");
+            setViewState({
+              type: "list",
+              initialData: { hrSubTab: subTab, hrSubTabKey: Date.now() },
+            });
+          } else if (moduleId === "settings") {
+            setSettingsSubTabOverride(subTab);
+            setActiveTab("settings");
+            setViewState({ type: "list" });
+          }
+        }}
+        onQuickAction={(action: "new_os" | "new_schedule" | "settings") => {
+          if (action === "new_os") {
+            setActiveTab("os");
+            setViewState({ type: "add" });
+          } else if (action === "new_schedule") {
+            setGlobalScheduleModal({ open: true, origin: "agendamentos" });
+          } else if (action === "settings") {
+            setSettingsSubTabOverride("geral");
+            setActiveTab("settings");
+            setViewState({ type: "list" });
+          }
+        }}
       />
 
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
@@ -5802,31 +6010,42 @@ function App() {
         )}
       </AnimatePresence>
 
-      {toast && (
-        <motion.div
-          initial={{ opacity: 0, y: 50 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 50 }}
-          className={`fixed bottom-6 left-1/2 -translate-x-1/2 px-6 py-3 rounded-2xl shadow-xl z-50 flex items-center gap-3 ${
-            toast.type === "success"
-              ? "bg-emerald-600 text-white"
-              : toast.type === "warning"
-                ? "bg-amber-500 text-white"
-                : toast.type === "info"
-                  ? "bg-blue-600 text-white"
-                  : "bg-red-600 text-white"
-          }`}
-        >
-          {toast.type === "success" ? (
-            <CheckCircle size={18} />
-          ) : toast.type === "warning" || toast.type === "info" ? (
-            <AlertCircle size={18} />
-          ) : (
-            <AlertCircle size={18} />
-          )}
-          <span className="text-sm font-medium">{toast.message}</span>
-        </motion.div>
-      )}
+      {toast &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <motion.div
+            initial={{ opacity: 0, y: 50 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 50 }}
+            role="alert"
+            aria-live="assertive"
+            className={`fixed bottom-6 left-1/2 -translate-x-1/2 px-5 py-3 rounded-2xl shadow-2xl z-[99999] max-w-[calc(100vw-2rem)] flex items-center gap-3 pointer-events-auto border border-white/15 ${
+              toast.type === "success"
+                ? "bg-emerald-600 text-white"
+                : toast.type === "warning"
+                  ? "bg-amber-500 text-white"
+                  : toast.type === "info"
+                    ? "bg-blue-600 text-white"
+                    : "bg-red-600 text-white"
+            }`}
+          >
+            {toast.type === "success" ? (
+              <CheckCircle size={18} className="shrink-0" />
+            ) : (
+              <AlertCircle size={18} className="shrink-0" />
+            )}
+            <span className="text-sm font-medium leading-snug break-words">{toast.message}</span>
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+              aria-label="Fechar aviso"
+              className="shrink-0 p-1 rounded-lg hover:bg-black/20 transition-colors"
+            >
+              <X size={14} />
+            </button>
+          </motion.div>,
+          document.body,
+        )}
 
       {showDirectInvoiceModal && (
         <DirectInvoiceModal
@@ -6320,7 +6539,38 @@ function App() {
         />
       )}
 
-      {/* PWA Update Banner / Toast */}
+      {globalScheduleModal.open && (
+        <ScheduleFormModal
+          isOpen={globalScheduleModal.open}
+          onClose={() => setGlobalScheduleModal({ open: false, origin: "agendamentos", client: null, order: null })}
+          origin={globalScheduleModal.origin}
+          operator={{
+            uid: currentUserData?.uid || user?.uid || "system",
+            name: currentUserData?.name || user?.displayName || user?.email || "Operador",
+            email: currentUserData?.email || user?.email || undefined,
+            role: (currentUserData?.role || "atendente") as UserRole,
+            companyId: currentUserData?.companyId || "amatec",
+            branchId: currentBranchId || null,
+          }}
+          clients={allClients}
+          employees={employees}
+          schedules={allServiceSchedules}
+          leaveRequests={leaveRequests}
+          workBlocks={workBlocks}
+          serviceOrders={orders}
+          serviceTypeConfigs={serviceTypeConfigs}
+          initialClient={globalScheduleModal.client}
+          initialOrder={globalScheduleModal.order}
+          onSaved={(saved) => {
+            showToast(`Agendamento ${saved.scheduleNumber || ""} criado com sucesso!`, "success");
+            setGlobalScheduleModal({ open: false, origin: "agendamentos", client: null, order: null });
+          }}
+          showToast={showToast}
+        />
+      )}
+
+      {/* PWA Update & Offline Banners */}
+      <OfflineIndicator />
       <PwaUpdateToast />
     </div>
   );

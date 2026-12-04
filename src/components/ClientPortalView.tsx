@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { safeFmt } from "../lib/utils";
+import { extractOSFromUrl, generatePortalSearchVariants, matchesPortalRecord } from "../lib/portalUtils";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Search, ArrowLeft, Package, User, CheckCircle2, Clock, AlertTriangle, ArrowRight,
@@ -7,6 +8,7 @@ import {
   Upload, Copy, CreditCard, Download, CheckCircle, Send, FileCheck, Home, Wrench, ShoppingBag, MessageSquare, Layers, Eye, EyeOff, Sparkles
 } from "lucide-react";
 import { db, auth } from "../firebase";
+import { signInWithCustomToken } from "firebase/auth";
 import { collection, query, where, getDocs, doc, getDoc, updateDoc, addDoc, serverTimestamp, limit, onSnapshot, orderBy } from "firebase/firestore";
 import { toast } from "sonner";
 import { Logo } from "./Logo";
@@ -23,6 +25,13 @@ import { RepairedEquipmentCatalogView } from "./portal/RepairedEquipmentCatalogV
 import { EquipmentAdviceSection } from "./portal/EquipmentAdviceSection";
 import { RateTechniciansPanel } from "./reviews/RateTechniciansPanel";
 import { AssignedTechniciansReputation } from "./reviews/AssignedTechniciansReputation";
+import {
+  buildSanitizedPortalScheduleView,
+  extractLuandaDateAndTime,
+  getInitials,
+  getScheduleStatusMeta,
+  LOCATION_TYPE_LABELS,
+} from "../lib/schedulingUtils";
 
 /** Estados de OS em que o cliente pode avaliar (espelha COMPLETED_OS_STATUSES no servidor). */
 const REVIEWABLE_OS_STATUSES = ["concluido", "pronto", "entrega", "entregue"];
@@ -103,22 +112,29 @@ export function ClientPortalSkeleton({ onBack }: { onBack?: () => void }) {
 export const PortalSkeleton = ClientPortalSkeleton;
 
 export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: propsLoading }: ClientPortalViewProps) {
-  const { currentUserData } = useAuth();
-  const hasStaffRole = currentUserData && ["admin", "gerente", "tecnico", "vendedor"].includes(currentUserData.role);
-
-  console.log("[ClientPortalView Render] auth.currentUser on render:", auth.currentUser, "hasStaffRole:", hasStaffRole);
-
-  useEffect(() => {
-    const unsubscribe = auth.onAuthStateChanged((user) => {
-      console.log("[ClientPortalView Auth State Change] auth.currentUser updated:", user);
-    });
-    return () => unsubscribe();
-  }, []);
+  const { currentUserData, authLoading, isClientPortalSession } = useAuth();
+  const hasStaffRole = Boolean(
+    !isClientPortalSession &&
+      currentUserData &&
+      (currentUserData.isSuperAdmin ||
+        ["admin", "gerente", "tecnico", "vendedor", "financeiro", "caixa", "rh", "atendente", "gestor"].includes(
+          currentUserData.role
+        ))
+  );
 
   const [osNumber, setOsNumber] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [isInitialLoading, setIsInitialLoading] = useState(true);
+  const lastSearchedUrlOsRef = useRef<string>("");
+  const [pendingPinVerification, setPendingPinVerification] = useState<{
+    term: string;
+    osNumber: string;
+    type: "order" | "schedule";
+    id: string;
+    maskedPhone: string;
+    clientName: string;
+  } | null>(null);
   
   // Navigation active tab for Portal 2.0
   const [activeTab, setActiveTab] = useState<"dashboard" | "pedidos_servico" | "comprar_equipamento" | "opiniao_tecnica" | "meus_servicos" | "ajuda" | "catalogo" | "os_detalhe">("dashboard");
@@ -137,8 +153,18 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
   const [showAccessPin, setShowAccessPin] = useState(false);
   const [showPhoneConfirmPin, setShowPhoneConfirmPin] = useState(false);
 
+  // Schedule Reschedule / Cancel request states
+  const [verifiedPinForSession, setVerifiedPinForSession] = useState<string>("");
+  const [portalRequestModal, setPortalRequestModal] = useState<"reschedule" | "cancel" | null>(null);
+  const [portalReqDate, setPortalReqDate] = useState("");
+  const [portalReqTime, setPortalReqTime] = useState("09:00");
+  const [portalReqReason, setPortalReqReason] = useState("");
+  const [submittingPortalReq, setSubmittingPortalReq] = useState(false);
+
   // Active user / client ID
-  const authenticatedClientId = auth.currentUser?.uid || clientData?.id || "";
+  const authenticatedClientId = isClientPortalSession
+    ? (auth.currentUser?.uid || clientData?.id || "")
+    : (clientData?.id || (!hasStaffRole ? auth.currentUser?.uid : "") || "");
 
   // Auto load active OS and schedules for client when authenticated
   useEffect(() => {
@@ -214,7 +240,7 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
   const [accessPhoneDigits, setAccessPhoneDigits] = useState("");
   const [accessPhoneError, setAccessPhoneError] = useState("");
 
-  const handleVerifyPortalAccess = (e: React.FormEvent) => {
+  const handleVerifyPortalAccess = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isLockedOut) {
       setAccessPhoneError("Limite de tentativas excedido. Por favor tente mais tarde.");
@@ -225,6 +251,125 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
       return;
     }
 
+    // 1. Fluxo Server-Side Seguro (quando localizado via /api/portal/lookup-schedule com requiresPin)
+    if (pendingPinVerification) {
+      try {
+        setLoading(true);
+        setAccessPhoneError("");
+
+        const resp = await fetch("/api/portal/lookup-schedule", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            term: pendingPinVerification.term,
+            pinDigits: accessPhoneDigits.trim(),
+          }),
+        });
+        const lookupResult = await resp.json().catch(() => ({}));
+
+        if (resp.status === 429) {
+          setIsLockedOut(true);
+          setAccessPhoneError(lookupResult?.error || "Tentativas excessivas. Tente mais tarde.");
+          return;
+        }
+
+        if (!resp.ok) {
+          setAccessPhoneError(lookupResult?.error || "Não foi possível validar o acesso. Tente novamente.");
+          return;
+        }
+
+        if (lookupResult?.requiresPin || !lookupResult?.record) {
+          const next = failedAttempts + 1;
+          setFailedAttempts(next);
+          if (next >= 5) {
+            setIsLockedOut(true);
+            setAccessPhoneError("Limite de tentativas de validação excedido. Por favor, tente mais tarde ou contacte o suporte.");
+          } else {
+            setAccessPhoneError("Os 4 dígitos introduzidos não coincidem com o número de telemóvel registado.");
+          }
+          return;
+        }
+
+        const record = lookupResult.record;
+        const recordType: "order" | "schedule" = lookupResult.type === "order" ? "order" : "schedule";
+
+        // Autenticar sessão Firebase Portal Client via Custom Token (permite aprovar orçamento, termos, comprovativos e notificações)
+        let tokenClientId: string | undefined;
+        try {
+          const tokenResp = await fetch("/api/portal/generate-token", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              osCode: record.osNumber || record.id || pendingPinVerification.term,
+              pinDigits: accessPhoneDigits.trim(),
+            }),
+          });
+          if (tokenResp.ok) {
+            const tokenData = await tokenResp.json().catch(() => ({}));
+            if (tokenData?.clientId) {
+              tokenClientId = tokenData.clientId;
+            }
+            if (tokenData?.success && tokenData?.token) {
+              await signInWithCustomToken(auth, tokenData.token);
+              await fetchCompanyInfo();
+            }
+          }
+        } catch (tokenErr) {
+          console.warn("[ClientPortalView] Custom token auth optional fallback:", tokenErr);
+        }
+
+        const osKey = record.osNumber || record.id || pendingPinVerification.osNumber;
+        if (osKey) {
+          sessionStorage.setItem(`verified_os_${osKey}`, "true");
+        }
+
+        const resolvedClientId = record.clientId || tokenClientId || "";
+
+        if (recordType === "order") {
+          const loadedOrder = (resolvedClientId && !record.clientId
+            ? { ...record, clientId: resolvedClientId }
+            : record) as ServiceOrder;
+          setOrderData(loadedOrder);
+          setScheduleData(null);
+          if (resolvedClientId && auth.currentUser) {
+            await fetchClientDetails(resolvedClientId);
+          }
+          if (loadedOrder.technician) {
+            await fetchTechnician(loadedOrder.technician);
+          }
+          if (auth.currentUser) {
+            await fetchLogs(loadedOrder.id, loadedOrder.osNumber || "");
+          }
+        } else {
+          const loadedSchedule = (resolvedClientId && !record.clientId
+            ? { ...record, clientId: resolvedClientId }
+            : record) as ServiceSchedule;
+          setScheduleData(loadedSchedule);
+          setOrderData(null);
+          if (resolvedClientId && auth.currentUser) {
+            await fetchClientDetails(resolvedClientId);
+          }
+          setConfirmDefect(loadedSchedule.defect || "");
+          setConfirmObs(loadedSchedule.observations || "");
+          setConfirmName(loadedSchedule.clientName || "");
+          setConfirmPhone(loadedSchedule.clientPhone || (loadedSchedule as any).phone || "");
+        }
+
+        setPendingPinVerification(null);
+        setVerifiedPinForSession(accessPhoneDigits.trim());
+        setIsPhoneVerified(true);
+        setFailedAttempts(0);
+        setAccessPhoneError("");
+      } catch (err: any) {
+        console.error("[ClientPortalView] PIN verification error:", err);
+        setAccessPhoneError("Erro ao comunicar com o servidor. Tente novamente.");
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    // 2. Fluxo Local (quando o registo já foi carregado em sessão autenticada)
     const phonesToCheck = [
       clientData?.phone,
       clientData?.whatsapp,
@@ -278,8 +423,6 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
 
   const translateStatus = (status: string) => {
     switch (status) {
-      case "pending": return "Agendado (Por Confirmar)";
-      case "confirmado": return "Agendado (Confirmado)";
       case "aberto": return "Aberto/Recebido";
       case "orcamento": return "Em Diagnóstico";
       case "aguardando_aprovacao": return "Aguardando Aprovação";
@@ -291,15 +434,14 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
       case "entrega": return "Entregue e Finalizado";
       case "sem_reparacao": return "Sem Reparação";
       case "garantia": return "Retorno (Garantia)";
-      default: return status;
+      default:
+        return getScheduleStatusMeta(status).portalLabel || status;
     }
   };
 
   const getStatusColor = (status: string) => {
     switch (status) {
       case "aberto":
-      case "pending":
-      case "confirmado":
         return "bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-300";
       case "orcamento":
       case "aguardando_aprovacao":
@@ -316,78 +458,50 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
       case "sem_reparacao":
         return "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400";
       default:
-        return "bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-300";
+        return getScheduleStatusMeta(status).badgeClass;
     }
-  };
-
-  const extractOSFromUrl = (): string => {
-    try {
-      // 1. Search params (?os=... or ?id=... or ?codigo=...)
-      const params = new URLSearchParams(window.location.search);
-      let osParam = params.get("os") || params.get("id") || params.get("codigo") || params.get("code") || params.get("agendamento");
-      if (osParam) return decodeURIComponent(osParam.trim());
-
-      // 2. Pathname: /portal-cliente/OS-ATPS... or /portal/OS-ATPS...
-      const pathname = window.location.pathname;
-      if (pathname.startsWith("/portal-cliente/")) {
-        const p = pathname.replace("/portal-cliente/", "").split("/")[0];
-        if (p) return decodeURIComponent(p.trim());
-      }
-      if (pathname.startsWith("/portal/")) {
-        const p = pathname.replace("/portal/", "").split("/")[0];
-        if (p) return decodeURIComponent(p.trim());
-      }
-
-      // 3. Hash routing: #/portal-cliente/OS-ATPS... or #/portal/OS-ATPS... or #/portal?os=...
-      const hash = window.location.hash;
-      if (hash) {
-        if (hash.includes("?")) {
-          const hashParams = new URLSearchParams(hash.substring(hash.indexOf("?")));
-          const hParam = hashParams.get("os") || hashParams.get("id") || hashParams.get("codigo");
-          if (hParam) return decodeURIComponent(hParam.trim());
-        }
-        if (hash.startsWith("#/portal-cliente/")) {
-          const p = hash.replace("#/portal-cliente/", "").split("?")[0].split("/")[0];
-          if (p) return decodeURIComponent(p.trim());
-        }
-        if (hash.startsWith("#/portal/")) {
-          const p = hash.replace("#/portal/", "").split("?")[0].split("/")[0];
-          if (p) return decodeURIComponent(p.trim());
-        }
-      }
-    } catch (e) {
-      console.warn("Error parsing OS parameter from URL:", e);
-    }
-    return "";
   };
 
   useEffect(() => {
+    if (authLoading) return;
     const osParam = extractOSFromUrl();
-    if (osParam) {
+    if (osParam && (osParam !== lastSearchedUrlOsRef.current || (hasStaffRole && !orderData && !scheduleData))) {
+      lastSearchedUrlOsRef.current = osParam;
       setOsNumber(osParam);
       handleSearchQuery(osParam);
     }
+  }, [authLoading, hasStaffRole]);
 
-    const handleHashChange = () => {
+  useEffect(() => {
+    const handleRouteSync = () => {
       const newOs = extractOSFromUrl();
-      if (newOs && newOs !== osNumber) {
+      if (newOs && newOs !== lastSearchedUrlOsRef.current) {
+        lastSearchedUrlOsRef.current = newOs;
         setOsNumber(newOs);
         handleSearchQuery(newOs);
+      } else if (!newOs) {
+        lastSearchedUrlOsRef.current = "";
       }
     };
 
-    window.addEventListener("hashchange", handleHashChange);
-    return () => window.removeEventListener("hashchange", handleHashChange);
+    window.addEventListener("hashchange", handleRouteSync);
+    window.addEventListener("popstate", handleRouteSync);
+    return () => {
+      window.removeEventListener("hashchange", handleRouteSync);
+      window.removeEventListener("popstate", handleRouteSync);
+    };
   }, []);
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!osNumber.trim()) return;
-    
-    // update URL to allow easy sharing
-    window.history.pushState({}, '', `/portal-cliente/${osNumber.trim().toUpperCase()}`);
-    
-    handleSearchQuery(osNumber.trim().toUpperCase());
+    const normalized = osNumber.trim().toUpperCase();
+    lastSearchedUrlOsRef.current = normalized;
+
+    // Update URL to allow easy sharing (preserving slashes inside OS codes)
+    window.history.pushState({}, '', `/portal-cliente/${normalized}`);
+
+    handleSearchQuery(normalized);
   };
 
   const fetchClientDetails = async (clientId: string) => {
@@ -431,7 +545,13 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
       return;
     }
     try {
-      const q = query(collection(db, "serviceLogs"), where("serviceOrderId", "==", targetId));
+      const q = hasStaffRole
+        ? query(collection(db, "serviceLogs"), where("serviceOrderId", "==", targetId))
+        : query(
+            collection(db, "serviceLogs"),
+            where("serviceOrderId", "==", targetId),
+            where("clientId", "==", auth.currentUser!.uid)
+          );
       const snap = await getDocs(q);
       const logs = snap.docs.map(d => {
         const data = d.data();
@@ -449,6 +569,7 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
   };
 
   const fetchCompanyInfo = async () => {
+    if (!auth.currentUser) return;
     try {
       const docSnap = await getDoc(doc(db, "companies", "amatec"));
       if (docSnap.exists()) {
@@ -459,78 +580,6 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
     }
   };
 
-  const generateSearchVariants = (term: string): string[] => {
-    const raw = term.trim();
-    if (!raw) return [];
-
-    const variants = new Set<string>();
-    variants.add(raw);
-    variants.add(raw.toUpperCase());
-    variants.add(raw.toLowerCase());
-
-    // Basic symbol normalized
-    const cleanNoSlash = raw.replace(/\//g, "-");
-    const cleanSlash = raw.replace(/-/g, "/");
-    const cleanNoSpace = raw.replace(/\s+/g, "");
-    const cleanAlphanumeric = raw.replace(/[^a-zA-Z0-9]/g, "");
-
-    variants.add(cleanNoSlash);
-    variants.add(cleanSlash);
-    variants.add(cleanNoSpace);
-    variants.add(cleanAlphanumeric);
-    variants.add(cleanNoSlash.toUpperCase());
-    variants.add(cleanSlash.toUpperCase());
-    variants.add(cleanNoSpace.toUpperCase());
-    variants.add(cleanAlphanumeric.toUpperCase());
-
-    // Extract numbers and prefixes (e.g. OS-ATPS2026/0030, OS-2026/0030, ATPS2026/0030, 0030, 30)
-    const numMatch = raw.match(/(\d+)$/);
-    if (numMatch) {
-      const rawNum = parseInt(numMatch[1], 10);
-      if (!isNaN(rawNum)) {
-        const padded4 = rawNum.toString().padStart(4, "0");
-        const padded5 = rawNum.toString().padStart(5, "0");
-        const unpadded = rawNum.toString();
-        const yearMatch = raw.match(/(20\d\d)/);
-        const currentYear = yearMatch ? yearMatch[1] : new Date().getFullYear().toString();
-
-        const prefixes = ["", "ATPS", "ATPS-", "ATPS/"];
-        for (const p of prefixes) {
-          variants.add(`OS-${p}${currentYear}/${padded4}`);
-          variants.add(`OS-${p}${currentYear}/${unpadded}`);
-          variants.add(`OS-${p}${currentYear}-${padded4}`);
-          variants.add(`OS-${p}${currentYear}-${unpadded}`);
-          variants.add(`OS-${p}/${currentYear}/${padded4}`);
-          variants.add(`OS-${p}/${currentYear}/${unpadded}`);
-          variants.add(`OS-${p}-${currentYear}-${padded4}`);
-          variants.add(`OS-${p}-${currentYear}-${unpadded}`);
-          variants.add(`${p}${currentYear}/${padded4}`);
-          variants.add(`${p}${currentYear}/${unpadded}`);
-        }
-
-        variants.add(`OS-${currentYear}/${padded4}`);
-        variants.add(`OS-${currentYear}/${unpadded}`);
-        variants.add(`OS-${currentYear}-${padded4}`);
-        variants.add(`OS-${currentYear}-${unpadded}`);
-        variants.add(`OS-ATPS${currentYear}/${padded4}`);
-        variants.add(`OS-ATPS${currentYear}/${unpadded}`);
-        variants.add(`OS-ATPS-${currentYear}-${padded4}`);
-        variants.add(`OS-ATPS-${currentYear}-${unpadded}`);
-        variants.add(`OS-ATPS/${currentYear}/${padded4}`);
-        variants.add(`OS-ATPS/${currentYear}/${unpadded}`);
-        variants.add(`${currentYear}/${padded4}`);
-        variants.add(`${currentYear}/${unpadded}`);
-        variants.add(`${currentYear}-${padded4}`);
-        variants.add(`${currentYear}-${unpadded}`);
-        variants.add(padded4);
-        variants.add(padded5);
-        variants.add(unpadded);
-      }
-    }
-
-    return Array.from(variants);
-  };
-
   const handleSearchQuery = async (queryTerm: string) => {
     setError("");
     setLoading(true);
@@ -539,157 +588,286 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
     setClientData(null);
     setTechnicianData(null);
     setHistoryLogs([]);
+    setPendingPinVerification(null);
 
-    await fetchCompanyInfo();
+    if (auth.currentUser) {
+      await fetchCompanyInfo();
+    }
 
     try {
-      const searchVariants = generateSearchVariants(queryTerm);
+      const searchVariants = generatePortalSearchVariants(queryTerm);
       let foundOrder: ServiceOrder | null = null;
       let foundSchedule: ServiceSchedule | null = null;
+      const currentAuthUid = auth.currentUser?.uid || "";
 
-      // 1. Check Service Orders by variants in Firestore
-      for (const variant of searchVariants) {
+      // 1-3. Consulta direta Firestore quando existe sessão autenticada (Staff ou Cliente autenticado via Custom Token)
+      if (hasStaffRole) {
+        const chunkArray = <T,>(items: T[], size: number): T[][] => {
+          const out: T[][] = [];
+          for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+          return out;
+        };
+
+        const uniqueVariants = Array.from(new Set(searchVariants.map((v) => v.trim()).filter(Boolean)));
+        const variantBatches = chunkArray(uniqueVariants, 30);
+
+        const queryCollectionInBatches = async (
+          colName: "serviceOrders" | "serviceSchedules" | "bookings",
+          fields: string[]
+        ): Promise<Record<string, any> | null> => {
+          for (const field of fields) {
+            for (const batch of variantBatches) {
+              try {
+                const qBatch = query(collection(db, colName), where(field, "in", batch), limit(1));
+                const snap = await getDocs(qBatch);
+                if (!snap.empty) {
+                  return { id: snap.docs[0].id, ...snap.docs[0].data() };
+                }
+              } catch {
+                for (const v of batch) {
+                  try {
+                    const qSingle = query(collection(db, colName), where(field, "==", v), limit(1));
+                    const snapSingle = await getDocs(qSingle);
+                    if (!snapSingle.empty) {
+                      return { id: snapSingle.docs[0].id, ...snapSingle.docs[0].data() };
+                    }
+                  } catch (e) {
+                    console.warn(`Search variant check error in ${colName}:`, e);
+                  }
+                }
+              }
+            }
+          }
+          for (const v of uniqueVariants.filter((item) => !item.includes("/")).slice(0, 6)) {
+            try {
+              const docSnap = await getDoc(doc(db, colName, v));
+              if (docSnap.exists()) {
+                return { id: docSnap.id, ...docSnap.data() };
+              }
+            } catch (e) {
+              console.warn(`Direct doc lookup error in ${colName}:`, e);
+            }
+          }
+          return null;
+        };
+
+        const directOs = await queryCollectionInBatches("serviceOrders", [
+          "osNumber",
+          "scheduleNumber",
+          "serviceOrderNumber",
+          "accessCode",
+          "secureToken",
+        ]);
+        if (directOs) {
+          foundOrder = directOs as ServiceOrder;
+        }
+
+        if (!foundOrder) {
+          const directSched = await queryCollectionInBatches("serviceSchedules", [
+            "scheduleNumber",
+            "osNumber",
+            "serviceOrderNumber",
+            "accessCode",
+            "secureToken",
+          ]);
+          if (directSched) {
+            foundSchedule = directSched as ServiceSchedule;
+          }
+        }
+
+        if (!foundOrder && !foundSchedule) {
+          const directBook = await queryCollectionInBatches("bookings", [
+            "bookingNumber",
+            "osNumber",
+            "accessCode",
+          ]);
+          if (directBook) {
+            foundSchedule = {
+              ...directBook,
+              id: directBook.id,
+              osNumber: directBook.osNumber || directBook.bookingNumber || `BK-${directBook.id.substring(0, 6).toUpperCase()}`,
+              clientId: directBook.clientId || "",
+              clientName: directBook.clientName || directBook.name || "Cliente",
+              clientPhone: directBook.clientPhone || directBook.phone || directBook.whatsapp || "",
+              device: directBook.device || directBook.equipment || directBook.serviceType || "Equipamento",
+              defect: directBook.defect || directBook.description || directBook.notes || "Agendamento Online",
+              observations: directBook.observations || "",
+              scheduledDate: directBook.scheduledDate || directBook.date || new Date().toISOString(),
+              status: directBook.status || "pending",
+              accessCode: directBook.accessCode || "",
+            } as ServiceSchedule;
+          }
+        }
+
+        // Staff fallback scan direto no Firestore (não bloqueia por falhas do Admin SDK em pré-visualização)
+        if (!foundOrder && !foundSchedule && queryTerm.trim()) {
+          const scanStaffCollection = async (
+            colName: "serviceOrders" | "serviceSchedules" | "bookings",
+            maxDocs: number
+          ): Promise<Record<string, any> | null> => {
+            try {
+              let snap;
+              try {
+                snap = await getDocs(query(collection(db, colName), orderBy("createdAt", "desc"), limit(maxDocs)));
+              } catch {
+                snap = await getDocs(query(collection(db, colName), limit(maxDocs)));
+              }
+              for (const docSnap of snap.docs) {
+                const candidate = { id: docSnap.id, ...docSnap.data() };
+                if (matchesPortalRecord(candidate, queryTerm, searchVariants)) {
+                  return candidate;
+                }
+              }
+            } catch (e) {
+              console.warn(`Staff fallback scan failed in ${colName}:`, e);
+            }
+            return null;
+          };
+
+          const scannedOs = await scanStaffCollection("serviceOrders", 250);
+          if (scannedOs) {
+            foundOrder = scannedOs as ServiceOrder;
+          } else {
+            const scannedSched = await scanStaffCollection("serviceSchedules", 150);
+            if (scannedSched) {
+              foundSchedule = scannedSched as ServiceSchedule;
+            } else {
+              const scannedBook = await scanStaffCollection("bookings", 150);
+              if (scannedBook) {
+                foundSchedule = {
+                  ...scannedBook,
+                  id: scannedBook.id,
+                  osNumber: scannedBook.osNumber || scannedBook.bookingNumber || `BK-${scannedBook.id.substring(0, 6).toUpperCase()}`,
+                  clientId: scannedBook.clientId || "",
+                  clientName: scannedBook.clientName || scannedBook.name || "Cliente",
+                  clientPhone: scannedBook.clientPhone || scannedBook.phone || scannedBook.whatsapp || "",
+                  device: scannedBook.device || scannedBook.equipment || scannedBook.serviceType || "Equipamento",
+                  defect: scannedBook.defect || scannedBook.description || scannedBook.notes || "Agendamento Online",
+                  observations: scannedBook.observations || "",
+                  scheduledDate: scannedBook.scheduledDate || scannedBook.date || new Date().toISOString(),
+                  status: scannedBook.status || "pending",
+                  accessCode: scannedBook.accessCode || "",
+                } as ServiceSchedule;
+              }
+            }
+          }
+        }
+      } else if (isClientPortalSession && currentAuthUid) {
+        // Consulta única por clientId (índice simples nativo, compatível offline) e filtragem em memória por variantes
         try {
-          const qOs = query(collection(db, "serviceOrders"), where("osNumber", "==", variant), limit(1));
-          const snapOs = await getDocs(qOs);
-          if (!snapOs.empty) {
-            foundOrder = { id: snapOs.docs[0].id, ...snapOs.docs[0].data() } as ServiceOrder;
-            break;
-          }
-
-          const qAccess = query(collection(db, "serviceOrders"), where("accessCode", "==", variant), limit(1));
-          const snapAccess = await getDocs(qAccess);
-          if (!snapAccess.empty) {
-            foundOrder = { id: snapAccess.docs[0].id, ...snapAccess.docs[0].data() } as ServiceOrder;
-            break;
-          }
-
-          const qToken = query(collection(db, "serviceOrders"), where("secureToken", "==", variant), limit(1));
-          const snapToken = await getDocs(qToken);
-          if (!snapToken.empty) {
-            foundOrder = { id: snapToken.docs[0].id, ...snapToken.docs[0].data() } as ServiceOrder;
-            break;
-          }
-
-          if (!variant.includes("/")) {
-            const docSnap = await getDoc(doc(db, "serviceOrders", variant));
-            if (docSnap.exists()) {
-              foundOrder = { id: docSnap.id, ...docSnap.data() } as ServiceOrder;
+          const clientOrdersSnap = await getDocs(
+            query(collection(db, "serviceOrders"), where("clientId", "==", currentAuthUid))
+          );
+          for (const d of clientOrdersSnap.docs) {
+            const candidate = { id: d.id, ...d.data() };
+            if (matchesPortalRecord(candidate, queryTerm, searchVariants)) {
+              foundOrder = candidate as ServiceOrder;
               break;
             }
           }
         } catch (e) {
-          console.warn("Search variant check error in serviceOrders:", e);
+          console.warn("Client portal serviceOrders query error:", e);
         }
-      }
 
-      // 2. Check Service Schedules by variants in Firestore
-      if (!foundOrder) {
-        for (const variant of searchVariants) {
+        if (!foundOrder) {
           try {
-            const qSched = query(collection(db, "serviceSchedules"), where("osNumber", "==", variant), limit(1));
-            const snapSched = await getDocs(qSched);
-            if (!snapSched.empty) {
-              foundSchedule = { id: snapSched.docs[0].id, ...snapSched.docs[0].data() } as ServiceSchedule;
-              break;
-            }
-
-            const qAccess = query(collection(db, "serviceSchedules"), where("accessCode", "==", variant), limit(1));
-            const snapAccess = await getDocs(qAccess);
-            if (!snapAccess.empty) {
-              foundSchedule = { id: snapAccess.docs[0].id, ...snapAccess.docs[0].data() } as ServiceSchedule;
-              break;
-            }
-
-            const qToken = query(collection(db, "serviceSchedules"), where("secureToken", "==", variant), limit(1));
-            const snapToken = await getDocs(qToken);
-            if (!snapToken.empty) {
-              foundSchedule = { id: snapToken.docs[0].id, ...snapToken.docs[0].data() } as ServiceSchedule;
-              break;
-            }
-
-            if (!variant.includes("/")) {
-              const docSnap = await getDoc(doc(db, "serviceSchedules", variant));
-              if (docSnap.exists()) {
-                foundSchedule = { id: docSnap.id, ...docSnap.data() } as ServiceSchedule;
+            const clientSchedSnap = await getDocs(
+              query(collection(db, "serviceSchedules"), where("clientId", "==", currentAuthUid))
+            );
+            for (const d of clientSchedSnap.docs) {
+              const candidate = { id: d.id, ...d.data() };
+              if (matchesPortalRecord(candidate, queryTerm, searchVariants)) {
+                foundSchedule = candidate as ServiceSchedule;
                 break;
               }
             }
           } catch (e) {
-            console.warn("Schedule search variant check error:", e);
+            console.warn("Client portal serviceSchedules query error:", e);
           }
         }
-      }
 
-      // 3. Check Bookings collection if still not found
-      if (!foundOrder && !foundSchedule) {
-        for (const variant of searchVariants) {
+        if (!foundOrder && !foundSchedule) {
           try {
-            const qBook = query(collection(db, "bookings"), where("bookingNumber", "==", variant), limit(1));
-            const snapBook = await getDocs(qBook);
-            if (!snapBook.empty) {
-              const bData = snapBook.docs[0].data();
-              foundSchedule = {
-                id: snapBook.docs[0].id,
-                osNumber: bData.osNumber || bData.bookingNumber || `BK-${snapBook.docs[0].id.substring(0, 6).toUpperCase()}`,
-                clientId: bData.clientId || "",
-                clientName: bData.clientName || bData.name || "Cliente",
-                clientPhone: bData.clientPhone || bData.phone || bData.whatsapp || "",
-                device: bData.device || bData.equipment || bData.serviceType || "Equipamento",
-                defect: bData.defect || bData.description || bData.notes || "Agendamento Online",
-                observations: bData.observations || "",
-                scheduledDate: bData.scheduledDate || bData.date || new Date().toISOString(),
-                status: bData.status || "pending",
-                accessCode: bData.accessCode || "",
-                ...bData
-              } as ServiceSchedule;
-              break;
+            const clientBookSnap = await getDocs(
+              query(collection(db, "bookings"), where("clientId", "==", currentAuthUid))
+            );
+            for (const d of clientBookSnap.docs) {
+              const bData = { id: d.id, ...d.data() } as Record<string, any>;
+              if (matchesPortalRecord(bData, queryTerm, searchVariants)) {
+                foundSchedule = {
+                  ...bData,
+                  id: d.id,
+                  osNumber: bData.osNumber || bData.bookingNumber || `BK-${d.id.substring(0, 6).toUpperCase()}`,
+                  clientId: bData.clientId || "",
+                  clientName: bData.clientName || bData.name || "Cliente",
+                  clientPhone: bData.clientPhone || bData.phone || bData.whatsapp || "",
+                  device: bData.device || bData.equipment || bData.serviceType || "Equipamento",
+                  defect: bData.defect || bData.description || bData.notes || "Agendamento Online",
+                  observations: bData.observations || "",
+                  scheduledDate: bData.scheduledDate || bData.date || new Date().toISOString(),
+                  status: bData.status || "pending",
+                  accessCode: bData.accessCode || "",
+                } as ServiceSchedule;
+                break;
+              }
             }
           } catch (e) {
-            console.warn("Bookings search variant check error:", e);
+            console.warn("Client portal bookings query error:", e);
           }
         }
       }
 
-      // 4. Fallback Seguro: Para clientes, consulta pontual server-side sem varredura aberta de documentos
-      if (!foundOrder && !foundSchedule && queryTerm.trim()) {
+      // 4. Fallback Seguro para clientes públicos ou ordens de outro cliente: Consulta pontual server-side (solicita validação de PIN de 4 dígitos)
+      if (!hasStaffRole && !foundOrder && !foundSchedule && queryTerm.trim()) {
         try {
           const resp = await fetch("/api/portal/lookup-schedule", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ term: queryTerm.trim() }),
           });
-          const lookupResult = await resp.json();
+          const lookupResult = await resp.json().catch(() => ({}));
           if (resp.ok && lookupResult.success && lookupResult.record) {
             if (lookupResult.type === "order") {
               foundOrder = lookupResult.record as ServiceOrder;
             } else {
               foundSchedule = lookupResult.record as ServiceSchedule;
             }
+          } else if (resp.ok && lookupResult.success && lookupResult.requiresPin) {
+            setPendingPinVerification({
+              term: queryTerm.trim(),
+              osNumber: lookupResult.osNumber || queryTerm.trim().toUpperCase(),
+              type: lookupResult.type === "order" ? "order" : "schedule",
+              id: lookupResult.id || "",
+              maskedPhone: lookupResult.maskedPhone || "••••",
+              clientName: lookupResult.clientName || "Cliente",
+            });
+            setIsPhoneVerified(false);
+            setAccessPhoneDigits("");
+            setAccessPhoneError("");
+            setLoading(false);
+            return;
+          } else if (resp.status === 429) {
+            setError(lookupResult?.error || "Demasiadas consultas efetuadas. Aguarde um minuto.");
+            setLoading(false);
+            return;
+          } else if (resp.status === 503 || lookupResult?.code === "ADMIN_PERMISSION_DENIED") {
+            setError("A consulta pública no servidor requer permissões de acesso ao Firestore neste ambiente de pré-visualização. Inicie sessão na equipa ou aceda no portal em produção.");
+            setLoading(false);
+            return;
+          } else if (resp.status >= 500) {
+            setError("Não foi possível validar a Ordem de Serviço no servidor de consultas neste momento. Tente novamente em instantes ou inicie sessão.");
+            setLoading(false);
+            return;
           }
         } catch (e) {
           console.warn("Secure server lookup fallback failed:", e);
-        }
-      }
-
-      // 5. Fallback para STAFF apenas: scan restrito caso seja sessão interna de operador
-      if (hasStaffRole && !foundOrder && !foundSchedule && queryTerm.trim()) {
-        const normalizedTarget = queryTerm.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
-        if (normalizedTarget) {
-          try {
-            const recentQ = query(collection(db, "serviceOrders"), limit(50));
-            const recentSnap = await getDocs(recentQ);
-            for (const docSnap of recentSnap.docs) {
-              const data = docSnap.data();
-              const osNo = (data.osNumber || "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
-              if (osNo && osNo === normalizedTarget) {
-                foundOrder = { id: docSnap.id, ...data } as ServiceOrder;
-                break;
-              }
-            }
-          } catch (e) {
-            console.warn("Staff fallback scan failed:", e);
+          if (typeof navigator !== "undefined" && !navigator.onLine) {
+            setError("Sem ligação à internet. A consulta pública de novas ordens requer ligação à rede.");
+          } else {
+            setError("Falha ao contactar o servidor de consultas do portal. Verifique a sua ligação e tente novamente.");
           }
+          setLoading(false);
+          return;
         }
       }
 
@@ -741,7 +919,7 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
             console.error("Erro ao buscar detalhes do cliente no agendamento:", e);
           }
         }
-        if (foundSchedule.technicianId) {
+        if (foundSchedule.technicianId && foundSchedule.technicianAssignmentStatus === "confirmed") {
           if (hasStaffRole) {
             try {
               const techDoc = await getDoc(doc(db, "employees", foundSchedule.technicianId));
@@ -756,6 +934,8 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
               role: "Técnico Especialista"
             } as Employee);
           }
+        } else {
+          setTechnicianData(null);
         }
         setConfirmDefect(foundSchedule.defect || "");
         setConfirmObs(foundSchedule.observations || "");
@@ -814,6 +994,78 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
       }
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSubmitPortalScheduleRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!scheduleData || !portalRequestModal) return;
+    if (!portalReqReason.trim()) {
+      toast.error("Indique o motivo do seu pedido.");
+      return;
+    }
+    if (portalRequestModal === "reschedule" && (!portalReqDate || !portalReqTime)) {
+      toast.error("Indique a data e hora pretendidas.");
+      return;
+    }
+    try {
+      setSubmittingPortalReq(true);
+      const token = auth.currentUser ? await auth.currentUser.getIdToken().catch(() => null) : null;
+      const resp = await fetch("/api/portal/schedule-request", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          scheduleId: scheduleData.id,
+          requestType: portalRequestModal,
+          reason: portalReqReason.trim(),
+          requestedDate: portalRequestModal === "reschedule" ? portalReqDate : undefined,
+          requestedTime: portalRequestModal === "reschedule" ? portalReqTime : undefined,
+          pinDigits: verifiedPinForSession || accessPhoneDigits || undefined,
+        }),
+      });
+      const json = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        throw new Error(json?.error || "Não foi possível submeter o pedido.");
+      }
+      setScheduleData((prev) =>
+        prev
+          ? {
+              ...prev,
+              ...(portalRequestModal === "reschedule"
+                ? {
+                    rescheduleRequest: {
+                      requestedBy: "portal_cliente",
+                      status: "pending" as const,
+                      reason: portalReqReason.trim(),
+                      requestedDate: `${portalReqDate}T${portalReqTime}`,
+                      requestedAt: new Date().toISOString(),
+                    },
+                  }
+                : {
+                    cancelRequest: {
+                      requestedBy: "portal_cliente",
+                      status: "pending" as const,
+                      reason: portalReqReason.trim(),
+                      requestedAt: new Date().toISOString(),
+                    },
+                  }),
+            }
+          : null
+      );
+      toast.success(
+        portalRequestModal === "reschedule"
+          ? "Pedido de reagendamento submetido para validação da equipa."
+          : "Pedido de cancelamento submetido para validação."
+      );
+      setPortalRequestModal(null);
+      setPortalReqReason("");
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao submeter pedido de alteração.");
+    } finally {
+      setSubmittingPortalReq(false);
     }
   };
 
@@ -1359,7 +1611,12 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
   
   const getCurrentStageIndex = () => {
     if (scheduleData && !orderData) {
-        return scheduleData.status === 'confirmado' ? 1 : 0;
+      const s = String(scheduleData.status || "").toLowerCase();
+      if (s === "concluido") return 6;
+      if (s === "em_atendimento") return 4;
+      if (s === "em_deslocacao") return 3;
+      if (s === "confirmado" || s === "tecnico_atribuido" || s === "reagendado") return 1;
+      return 0;
     }
     if (!orderData) return -1;
     switch(orderData.status) {
@@ -1386,12 +1643,16 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
       (clientSchedules && clientSchedules.length > 0) ||
       !!clientData ||
       !!orderData ||
-      !!scheduleData;
+      !!scheduleData ||
+      !!pendingPinVerification ||
+      !!error;
 
     if (hasData) {
       setIsInitialLoading(false);
       return;
     }
+
+    if (authLoading) return;
 
     // Fast fallback: dismiss skeleton after 250ms if client has no orders/data yet
     const timer = setTimeout(() => {
@@ -1399,12 +1660,14 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
     }, 250);
 
     return () => clearTimeout(timer);
-  }, [clientActiveOrders, clientSchedules, clientData, orderData, scheduleData]);
+  }, [clientActiveOrders, clientSchedules, clientData, orderData, scheduleData, pendingPinVerification, error, authLoading]);
 
   const isViewLoading =
     propsLoading !== undefined
       ? propsLoading
-      : isInitialLoading || (loading && !orderData && !scheduleData && !error);
+      : isInitialLoading ||
+        (authLoading && !!extractOSFromUrl()) ||
+        (loading && !orderData && !scheduleData && !pendingPinVerification && !error);
 
   if (isViewLoading) {
     return <ClientPortalSkeleton onBack={onBack} />;
@@ -1439,7 +1702,7 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
 
       <div className="max-w-4xl mx-auto px-4 mt-6">
         {/* Main Content Router */}
-        {(!orderData && !scheduleData) ? (
+        {(!orderData && !scheduleData && !pendingPinVerification) ? (
           <div>
             {activeTab === "dashboard" && (
               <div className="space-y-6">
@@ -1597,7 +1860,7 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
               </div>
             )}
           </div>
-        ) : !isPhoneVerified && !hasStaffRole ? (
+        ) : (pendingPinVerification || (!isPhoneVerified && !hasStaffRole)) ? (
             /* Phone Security Verification Gate Card */
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-lg mx-auto bg-white dark:bg-[#161c28] p-8 rounded-[24px] shadow-sm border border-slate-100 dark:border-slate-800">
                 <div className="w-14 h-14 bg-brand-50 dark:bg-brand-900/20 text-brand-500 rounded-2xl flex items-center justify-center mb-6">
@@ -1607,13 +1870,13 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
                     Confirmação de Acesso
                 </h2>
                 <p className="text-slate-500 dark:text-slate-400 text-sm mb-6">
-                    Processo localizado: <strong className="text-slate-900 dark:text-white">{orderData?.osNumber || scheduleData?.osNumber}</strong>
+                    Processo localizado: <strong className="text-slate-900 dark:text-white">{pendingPinVerification?.osNumber || orderData?.osNumber || scheduleData?.osNumber}</strong>
                 </p>
 
                 <div className="bg-slate-50 dark:bg-slate-900/50 p-4 rounded-xl border border-slate-200/60 dark:border-slate-800 mb-6 text-sm text-slate-600 dark:text-slate-300">
                     <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Telefone Registado</p>
                     <p className="font-mono text-base font-bold text-slate-900 dark:text-white">
-                        {maskPhoneNumber(
+                        {pendingPinVerification?.maskedPhone || maskPhoneNumber(
                           clientData?.phone ||
                           clientData?.whatsapp ||
                           (orderData as any)?.clientPhone ||
@@ -1674,9 +1937,11 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
                                 setOrderData(null);
                                 setScheduleData(null);
                                 setClientData(null);
+                                setPendingPinVerification(null);
                                 setOsNumber("");
                                 setAccessPhoneDigits("");
                                 setAccessPhoneError("");
+                                setError("");
                             }}
                             className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-600 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300 rounded-xl font-bold text-xs uppercase tracking-wider transition-colors"
                         >
@@ -1684,9 +1949,10 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
                         </button>
                         <button
                             type="submit"
-                            disabled={accessPhoneDigits.length !== 4 || isLockedOut}
-                            className="flex-1 py-3 bg-brand-500 hover:bg-brand-600 text-white rounded-xl font-bold text-xs uppercase tracking-wider transition-colors shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
+                            disabled={loading || accessPhoneDigits.length !== 4 || isLockedOut}
+                            className="flex-1 py-3 bg-brand-500 hover:bg-brand-600 text-white rounded-xl font-bold text-xs uppercase tracking-wider transition-colors shadow-md flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                         >
+                            {loading && <Clock className="animate-spin" size={16} />}
                             Validar Acesso
                         </button>
                     </div>
@@ -1696,6 +1962,7 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 
                 {/* Terms of Service Banner */}
+                {(clientData?.id || authenticatedClientId) && (
                 <div className="md:col-span-3">
                   {!termsAccepted ? (
                       <div className="bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800/50 rounded-xl p-4 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-sm">
@@ -1724,21 +1991,120 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
                       </div>
                   )}
                 </div>
+                )}
 
                 {/* Main Content Column */}
                 <div className="md:col-span-2 space-y-6">
                     {/* Header Info Banner */}
                     <div className="bg-white dark:bg-[#161c28] p-6 rounded-[24px] shadow-sm border border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                         <div>
-                            <p className="text-[12px] font-bold text-slate-400 uppercase tracking-widest mb-1">CÓDIGO DE PROCESSO</p>
+                            <p className="text-[12px] font-bold text-slate-400 uppercase tracking-widest mb-1">
+                              {isScheduleMode ? "CÓDIGO DO AGENDAMENTO" : "CÓDIGO DE PROCESSO"}
+                            </p>
                             <h2 className="text-3xl font-black text-slate-900 dark:text-white tracking-tighter">
-                                {isScheduleMode ? scheduleData?.osNumber : orderData?.osNumber}
+                                {isScheduleMode ? (scheduleData?.scheduleNumber || scheduleData?.osNumber) : orderData?.osNumber}
                             </h2>
                         </div>
                         <span className={`px-4 py-2 rounded-xl text-sm font-bold uppercase tracking-wider ${getStatusColor(currentStatusDisplay)}`}>
                             {translateStatus(currentStatusDisplay)}
                         </span>
                     </div>
+
+                    {/* Full Sanitized Schedule Card (when viewing a schedule) */}
+                    {isScheduleMode && scheduleData && (() => {
+                      const portalSched = buildSanitizedPortalScheduleView(scheduleData, [], companySettings);
+                      const { datePart, timePart } = extractLuandaDateAndTime(portalSched.scheduledDate);
+                      const locTypeLabel = portalSched.locationType ? (LOCATION_TYPE_LABELS[portalSched.locationType] || portalSched.locationType) : "Atendimento Técnico";
+                      return (
+                        <div className="bg-white dark:bg-[#161c28] p-6 rounded-[24px] shadow-sm border border-cyan-200/70 dark:border-cyan-900/40 space-y-5">
+                          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
+                            <div>
+                              <h3 className="text-base font-black text-slate-900 dark:text-white uppercase tracking-tight flex items-center gap-2">
+                                <Calendar size={18} className="text-cyan-500" />
+                                Detalhes do Agendamento
+                              </h3>
+                              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                                {portalSched.isPendingConfirmation
+                                  ? "Pendente de confirmação pela coordenação ou pelo cliente."
+                                  : `Agendado em ${portalSched.timezone}`}
+                              </p>
+                            </div>
+                            {portalSched.canRequestChange && (
+                              <div className="flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPortalReqDate(datePart);
+                                    setPortalReqTime(timePart);
+                                    setPortalReqReason("");
+                                    setPortalRequestModal("reschedule");
+                                  }}
+                                  className="px-3 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100 text-xs font-bold transition-colors"
+                                >
+                                  Pedir Reagendamento
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPortalReqReason("");
+                                    setPortalRequestModal("cancel");
+                                  }}
+                                  className="px-3 py-2 rounded-xl bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 hover:bg-red-100 text-xs font-bold transition-colors"
+                                >
+                                  Pedir Cancelamento
+                                </button>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-800">
+                              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Data e Hora Prevista</p>
+                              <p className="font-bold text-slate-900 dark:text-white mt-1 tabular-nums">
+                                {datePart.split("-").reverse().join("/")} às {timePart}
+                              </p>
+                              <p className="text-xs text-slate-500 mt-0.5">Duração estimada: {portalSched.durationMinutes} minutos</p>
+                            </div>
+                            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-800">
+                              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Modalidade / Serviço</p>
+                              <p className="font-bold text-slate-900 dark:text-white mt-1">{locTypeLabel}</p>
+                              <p className="text-xs text-slate-500 mt-0.5">{portalSched.device}</p>
+                            </div>
+                            <div className="sm:col-span-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-800">
+                              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Morada & Instruções de Visita</p>
+                              <p className="font-semibold text-slate-800 dark:text-slate-200 mt-1">{portalSched.location}</p>
+                              {portalSched.arrivalInstructions && (
+                                <p className="text-xs text-slate-500 mt-1">{portalSched.arrivalInstructions}</p>
+                              )}
+                            </div>
+                          </div>
+
+                          {(portalSched.rescheduleRequest || portalSched.cancelRequest) && (
+                            <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200 space-y-1">
+                              {portalSched.rescheduleRequest && (
+                                <p>
+                                  <strong>Pedido de Reagendamento ({portalSched.rescheduleRequest.status}):</strong>{" "}
+                                  {portalSched.rescheduleRequest.requestedDate?.replace("T", " às ")} — {portalSched.rescheduleRequest.reason}
+                                </p>
+                              )}
+                              {portalSched.cancelRequest && (
+                                <p>
+                                  <strong>Pedido de Cancelamento ({portalSched.cancelRequest.status}):</strong>{" "}
+                                  {portalSched.cancelRequest.reason}
+                                </p>
+                              )}
+                            </div>
+                          )}
+
+                          <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                            <span>Contacto autorizado da empresa:</span>
+                            <span className="font-bold text-slate-700 dark:text-slate-200">
+                              {portalSched.companyContact.phone} • {portalSched.companyContact.email}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                     {/* Timeline */}
                     <div className="bg-white dark:bg-[#161c28] p-6 rounded-[24px] shadow-sm border border-slate-100 dark:border-slate-800">
@@ -2358,13 +2724,54 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
                         </div>
                     </div>
 
-                    {/* Technician/Team Spotlight */}
+                    {/* Technician/Team Spotlight — strictly sanitized for Portal */}
                     {(() => {
+                        if (isScheduleMode && scheduleData) {
+                            const portalSched = buildSanitizedPortalScheduleView(scheduleData, [], companySettings);
+                            return (
+                                <div className="bg-white dark:bg-[#161c28] p-6 rounded-[24px] shadow-sm border border-slate-100 dark:border-slate-800 overflow-hidden relative">
+                                    <div className="absolute top-0 right-0 w-24 h-24 bg-brand-500 opacity-5 blur-[40px] rounded-full pointer-events-none"></div>
+                                    <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-widest mb-6 border-b border-slate-100 dark:border-slate-800 pb-3">
+                                        <Settings size={16} className="inline mr-2 text-brand-500" />
+                                        {portalSched.assignedTechnicians.length > 1 ? "Equipa Responsável" : "O Seu Especialista"}
+                                    </h3>
+                                    {!portalSched.technicianConfirmed || portalSched.assignedTechnicians.length === 0 ? (
+                                        <div className="p-4 rounded-xl bg-amber-50/70 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300 space-y-1">
+                                            <p className="font-bold uppercase tracking-wider">Pendente de confirmação</p>
+                                            <p>{portalSched.technicianAssignmentMessage}</p>
+                                        </div>
+                                    ) : (
+                                        <div className="space-y-4">
+                                            {portalSched.assignedTechnicians.map((member, i) => (
+                                                <div key={i} className="flex items-center gap-4">
+                                                    <div className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-900/30 overflow-hidden shrink-0 border border-indigo-100 dark:border-indigo-800/50 flex items-center justify-center">
+                                                        {member.photoUrl ? (
+                                                            <img src={member.photoUrl} alt={member.name} className="w-full h-full object-cover" />
+                                                        ) : (
+                                                            <span className="text-sm font-black text-indigo-600 dark:text-indigo-300">
+                                                              {member.initials}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <div>
+                                                        <p className="text-sm font-black text-slate-900 dark:text-white leading-none mb-1.5">{member.name}</p>
+                                                        <p className="text-[11px] font-bold text-slate-400 tracking-wider uppercase">
+                                                            {member.role}
+                                                            {member.specialty ? ` • ${member.specialty}` : ""}
+                                                            {member.isResponsible ? " • Responsável" : ""}
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            );
+                        }
+
                         const team = orderData?.team && orderData.team.length > 0 
                             ? orderData.team 
-                            : (scheduleData?.team && scheduleData.team.length > 0 
-                                ? scheduleData.team 
-                                : (technicianData ? [{ name: technicianData.name, role: technicianData.role || "Técnico Especialista", photoUrl: technicianData.photoUrl, percentage: 100 }] : []));
+                            : (technicianData ? [{ name: technicianData.name, role: technicianData.role || "Técnico Especialista", photoUrl: technicianData.photoUrl, percentage: 100 }] : []);
                         
                         if (team.length === 0) return null;
 
@@ -2382,14 +2789,15 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
                                                 {member.photoUrl ? (
                                                     <img src={member.photoUrl} alt={member.name} className="w-full h-full object-cover" />
                                                 ) : (
-                                                    <User size={18} className="text-indigo-400" />
+                                                    <span className="text-sm font-black text-indigo-600 dark:text-indigo-300">
+                                                      {getInitials(member.name)}
+                                                    </span>
                                                 )}
                                             </div>
                                             <div>
                                                 <p className="text-sm font-black text-slate-900 dark:text-white leading-none mb-1.5">{member.name}</p>
                                                 <p className="text-[11px] font-bold text-slate-400 tracking-wider">
                                                     <span className="uppercase">{member.role}</span>
-                                                    {member.percentage ? ` • Participação: ${member.percentage}%` : ''}
                                                 </p>
                                             </div>
                                         </div>
@@ -2426,36 +2834,49 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
                         <div className="space-y-4">
                             <div className="flex items-center gap-3">
                                 <Phone size={14} className="text-slate-400" />
-                                <span className="text-sm text-slate-600 dark:text-slate-300">{clientData?.phone || clientData?.whatsapp || "Não fornecido"}</span>
+                                <span className="text-sm text-slate-600 dark:text-slate-300">{clientData?.phone || clientData?.whatsapp || (orderData as any)?.clientPhone || (scheduleData as any)?.clientPhone || "Não fornecido"}</span>
                             </div>
                             <div className="flex items-center gap-3">
                                 <Mail size={14} className="text-slate-400" />
-                                <span className="text-sm text-slate-600 dark:text-slate-300">{clientData?.email || "Não fornecido"}</span>
+                                <span className="text-sm text-slate-600 dark:text-slate-300">{clientData?.email || (orderData as any)?.clientEmail || (scheduleData as any)?.clientEmail || "Não fornecido"}</span>
                             </div>
                             <div className="flex items-start gap-3">
                                 <MapPin size={14} className="text-slate-400 mt-1 shrink-0" />
-                                <span className="text-sm text-slate-600 dark:text-slate-300 line-clamp-2">{clientData?.address || "Não fornecido"}</span>
+                                <span className="text-sm text-slate-600 dark:text-slate-300 line-clamp-2">{clientData?.address || (scheduleData as any)?.location || "Não fornecido"}</span>
                             </div>
                         </div>
                     </div>
 
                     {/* History Logs */}
-                    {historyLogs.length > 0 && (
+                    {(() => {
+                      const schedLogs = isScheduleMode && scheduleData?.statusHistory
+                        ? scheduleData.statusHistory.map((h, i) => ({
+                            id: `sh-${i}`,
+                            timestamp: h.changedAt,
+                            details: `${getScheduleStatusMeta(h.toStatus).portalLabel}${h.reason ? ` — ${h.reason}` : ""}`,
+                          }))
+                        : [];
+                      const mergedLogs = [...schedLogs, ...historyLogs].sort(
+                        (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+                      );
+                      if (mergedLogs.length === 0) return null;
+                      return (
                         <div className="bg-white dark:bg-[#161c28] p-6 rounded-[24px] shadow-sm border border-slate-100 dark:border-slate-800">
                              <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-widest mb-4 border-b border-slate-100 dark:border-slate-800 pb-3">
                                 <FileText size={16} className="inline mr-2 text-brand-500" />
-                                Histórico (Logs)
+                                Histórico de Alterações
                             </h3>
                             <div className="space-y-3 max-h-64 overflow-y-auto pr-2 custom-scrollbar">
-                                {historyLogs.map(log => (
+                                {mergedLogs.map(log => (
                                     <div key={log.id} className="text-sm flex flex-col p-2 bg-slate-50 dark:bg-slate-900/50 rounded-lg border border-slate-100 dark:border-slate-800/50">
-                                        <p className="text-[10px] font-bold text-slate-400 mb-1">{new Date(log.timestamp).toLocaleString()}</p>
+                                        <p className="text-[10px] font-bold text-slate-400 mb-1">{new Date(log.timestamp).toLocaleString("pt-PT")}</p>
                                         <p className="text-xs text-slate-700 dark:text-slate-300 leading-snug">{log.details}</p>
                                     </div>
                                 ))}
                             </div>
                         </div>
-                    )}
+                      );
+                    })()}
 
                 </div>
             </motion.div>
@@ -2466,8 +2887,15 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
         {showTermsModal && (
           <TermsOfServiceModal 
             isOpen={showTermsModal} 
-            onAccept={() => setShowTermsModal(false)} 
-            clientId={clientData?.id} 
+            onAccept={() => {
+              setShowTermsModal(false);
+              setClientData((prev) =>
+                prev
+                  ? { ...prev, has_accepted_terms: true, last_terms_version: CURRENT_TERMS_VERSION }
+                  : prev
+              );
+            }} 
+            clientId={clientData?.id || authenticatedClientId} 
             currentVersion={CURRENT_TERMS_VERSION} 
           />
         )}
@@ -2557,6 +2985,79 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
             </motion.div>
           </div>
         )}
+        {portalRequestModal && scheduleData && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 12 }}
+              className="bg-white dark:bg-slate-900 w-full max-w-md rounded-3xl shadow-2xl p-6 border border-slate-100 dark:border-slate-800"
+            >
+              <h3 className="text-lg font-black text-slate-900 dark:text-white mb-1">
+                {portalRequestModal === "reschedule" ? "Solicitar Reagendamento" : "Solicitar Cancelamento"}
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
+                O pedido fica sujeito à validação da equipa Ama Tec.
+              </p>
+              <form onSubmit={handleSubmitPortalScheduleRequest} className="space-y-4">
+                {portalRequestModal === "reschedule" && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Nova Data</label>
+                      <input
+                        type="date"
+                        required
+                        value={portalReqDate}
+                        onChange={(e) => setPortalReqDate(e.target.value)}
+                        className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Hora</label>
+                      <input
+                        type="time"
+                        required
+                        value={portalReqTime}
+                        onChange={(e) => setPortalReqTime(e.target.value)}
+                        className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold dark:text-white"
+                      />
+                    </div>
+                  </div>
+                )}
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Motivo</label>
+                  <textarea
+                    required
+                    rows={3}
+                    value={portalReqReason}
+                    onChange={(e) => setPortalReqReason(e.target.value)}
+                    placeholder="Explique brevemente o motivo do pedido..."
+                    className="w-full p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs dark:text-white resize-none"
+                  />
+                </div>
+                <div className="flex gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setPortalRequestModal(null)}
+                    disabled={submittingPortalReq}
+                    className="flex-1 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-bold"
+                  >
+                    Fechar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submittingPortalReq}
+                    className={`flex-1 py-2.5 rounded-xl text-white text-xs font-bold ${
+                      portalRequestModal === "cancel" ? "bg-red-600 hover:bg-red-700" : "bg-indigo-600 hover:bg-indigo-700"
+                    }`}
+                  >
+                    {submittingPortalReq ? "A enviar..." : "Enviar Pedido"}
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
       </AnimatePresence>
 
       {/* Fixed Bottom Navigation Bar */}
@@ -2565,10 +3066,11 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
           onClick={() => {
             setOrderData(null);
             setScheduleData(null);
+            setPendingPinVerification(null);
             setActiveTab("dashboard");
           }}
           className={`flex flex-col items-center gap-1 text-[11px] font-bold px-3 py-1 rounded-xl transition-all ${
-            activeTab === "dashboard" && !orderData && !scheduleData
+            activeTab === "dashboard" && !orderData && !scheduleData && !pendingPinVerification
               ? "text-cyan-600 dark:text-cyan-400 bg-cyan-50 dark:bg-cyan-950/50"
               : "text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
           }`}
@@ -2581,6 +3083,7 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
           onClick={() => {
             setOrderData(null);
             setScheduleData(null);
+            setPendingPinVerification(null);
             setActiveTab("pedidos_servico");
           }}
           className={`flex flex-col items-center gap-1 text-[11px] font-bold px-3 py-1 rounded-xl transition-all ${
@@ -2597,6 +3100,7 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
           onClick={() => {
             setOrderData(null);
             setScheduleData(null);
+            setPendingPinVerification(null);
             setActiveTab("catalogo");
           }}
           className={`flex flex-col items-center gap-1 text-[11px] font-bold px-3 py-1 rounded-xl transition-all ${
@@ -2613,6 +3117,7 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
           onClick={() => {
             setOrderData(null);
             setScheduleData(null);
+            setPendingPinVerification(null);
             setActiveTab("comprar_equipamento");
           }}
           className={`flex flex-col items-center gap-1 text-[11px] font-bold px-3 py-1 rounded-xl transition-all ${
@@ -2629,6 +3134,7 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
           onClick={() => {
             setOrderData(null);
             setScheduleData(null);
+            setPendingPinVerification(null);
             setActiveTab("meus_servicos");
           }}
           className={`flex flex-col items-center gap-1 text-[11px] font-bold px-3 py-1 rounded-xl transition-all ${
@@ -2645,6 +3151,7 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
           onClick={() => {
             setOrderData(null);
             setScheduleData(null);
+            setPendingPinVerification(null);
             setActiveTab("ajuda");
           }}
           className={`flex flex-col items-center gap-1 text-[11px] font-bold px-3 py-1 rounded-xl transition-all ${

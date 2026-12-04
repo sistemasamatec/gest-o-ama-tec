@@ -1,10 +1,25 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { registerSW } from "virtual:pwa-register";
 import App from "./App.tsx";
 import "./index.css";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { AuthProvider } from "./contexts/AuthContext";
 import { Toaster } from "sonner";
+
+if (typeof window !== "undefined" && "serviceWorker" in navigator) {
+  const updateSW = registerSW({
+    immediate: true,
+    onNeedRefresh() {
+      window.dispatchEvent(
+        new CustomEvent("amatec-pwa-update-available", { detail: { updateSW } })
+      );
+    },
+    onOfflineReady() {
+      window.dispatchEvent(new CustomEvent("amatec-pwa-offline-ready"));
+    },
+  });
+}
 
 window.addEventListener("unhandledrejection", (event) => {
   // Ignore benign Firebase offline/polling unhandled rejections that happen internally
@@ -31,7 +46,8 @@ window.addEventListener("unhandledrejection", (event) => {
     errMessage.includes("Missing or insufficient permissions") ||
     errMessage.includes("Could not reach Cloud Firestore") ||
     errMessage.includes("Pending promise was never set") ||
-    errMessage.includes("INTERNAL ASSERTION FAILED")
+    errMessage.includes("INTERNAL ASSERTION FAILED") ||
+    errMessage.includes("WebSocket closed without opened")
   ) {
     event.preventDefault();
     return;
@@ -55,7 +71,12 @@ createRoot(document.getElementById("root")!).render(
     <ErrorBoundary>
       <AuthProvider>
         <App />
-        <Toaster richColors position="top-right" />
+        <Toaster
+          richColors
+          position="top-right"
+          style={{ zIndex: 99999 }}
+          toastOptions={{ style: { zIndex: 99999 } }}
+        />
       </AuthProvider>
     </ErrorBoundary>
   </StrictMode>,

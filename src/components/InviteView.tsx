@@ -116,6 +116,7 @@ export function InviteView() {
           email: user.email,
           phone: invite.phone || "",
           role: invite.role,
+          companyId: (invite as any).companyId || "amatec",
           status: "active",
           updatedAt: serverTimestamp(),
         },

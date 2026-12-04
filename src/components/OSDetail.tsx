@@ -28,9 +28,12 @@ import {
   ExternalLink,
   BrainCircuit,
   Sparkles,
+  Calendar,
+  CalendarPlus,
 } from "lucide-react";
 import {
   ServiceOrder,
+  ServiceSchedule,
   Client,
   Tab,
   ViewState,
@@ -39,6 +42,10 @@ import {
   StockItem,
   CompanyInfo,
 } from "../types";
+import {
+  extractLuandaDateAndTime,
+  getScheduleStatusMeta,
+} from "../lib/schedulingUtils";
 import { db, auth } from "../firebase";
 import {
   collection,
@@ -80,6 +87,8 @@ interface OSDetailProps {
   ) => void;
   onViewPDF: (order: ServiceOrder, client: Client | undefined) => void;
   onAiDiagnosis?: (order: ServiceOrder) => void;
+  linkedSchedules?: ServiceSchedule[];
+  onScheduleVisit?: (order: ServiceOrder) => void;
 }
 
 const STATUS_PIPELINE = [
@@ -157,6 +166,8 @@ export function OSDetail({
   onDownloadTechnicalReport,
   onNavigate,
   onAiDiagnosis,
+  linkedSchedules = [],
+  onScheduleVisit,
 }: OSDetailProps) {
   const { currentUserData, companyInfo } = useAuth();
   const isTecnico = currentUserData?.role === "tecnico";
@@ -436,6 +447,16 @@ export function OSDetail({
               <span className="hidden md:inline">Diagnóstico IA</span>
             </button>
           )}
+          {onScheduleVisit && !isTecnico && (
+            <button
+              onClick={() => onScheduleVisit(order)}
+              className="flex items-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl transition-colors shadow-sm text-xs"
+              title="Agendar Visita / Serviço para esta OS"
+            >
+              <CalendarPlus size={16} />
+              <span className="hidden md:inline">Agendar Visita</span>
+            </button>
+          )}
           <button
             onClick={onEdit}
             className="p-2 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 rounded-lg"
@@ -482,6 +503,48 @@ export function OSDetail({
           );
         })}
       </div>
+
+      {linkedSchedules.length > 0 && (
+        <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-indigo-100 dark:border-indigo-900/40 shadow-sm space-y-2">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-black uppercase tracking-wider text-indigo-600 dark:text-indigo-400 flex items-center gap-2">
+              <Calendar size={15} />
+              Agendamentos Vinculados ({linkedSchedules.length})
+            </h3>
+            <button
+              onClick={() => onNavigate("schedules", { type: "list" })}
+              className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+            >
+              Ver em Agendamentos →
+            </button>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            {linkedSchedules.map((sched) => {
+              const meta = getScheduleStatusMeta(sched.status);
+              const { datePart, timePart } = extractLuandaDateAndTime(sched.scheduledDate);
+              return (
+                <div
+                  key={sched.id}
+                  onClick={() => onNavigate("schedules", { type: "list" })}
+                  className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 cursor-pointer hover:border-indigo-400 transition-colors"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                      {sched.scheduleNumber || sched.osNumber || sched.id} • {datePart} às {timePart}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {sched.technicianName ? `Técnico: ${sched.technicianName}` : "Equipa por definir"} • {sched.durationMinutes || 90} min
+                    </p>
+                  </div>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${meta.badgeClass}`}>
+                    {meta.label}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {order.proofOfPaymentUrl && (

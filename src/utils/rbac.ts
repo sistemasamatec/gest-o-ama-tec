@@ -14,6 +14,16 @@ export type Action =
   | 'manage_invoices'
   | 'view_clients_readonly'
   | 'manage_schedules'
+  | 'view_schedules'
+  | 'create_schedule'
+  | 'edit_schedule'
+  | 'assign_schedule_technician'
+  | 'cancel_schedule'
+  | 'convert_schedule_to_os'
+  | 'set_urgent_schedule_priority'
+  | 'manage_schedule_config'
+  | 'update_own_schedule_status'
+  | 'view_hr'
   | 'canRequestOwnLeave'
   | 'manage_internal_documents'
   | 'admin_all';
@@ -21,7 +31,17 @@ export type Action =
 export const normalizeRole = (role?: unknown): UserRole | undefined => {
   if (typeof role !== 'string') return undefined;
   const cleaned = role.trim().toLowerCase();
-  const valid: UserRole[] = ['admin', 'gerente', 'caixa', 'tecnico', 'vendedor', 'financeiro', 'rh'];
+  const valid: UserRole[] = [
+    'admin',
+    'gerente',
+    'caixa',
+    'tecnico',
+    'vendedor',
+    'financeiro',
+    'rh',
+    'atendente',
+    'gestor',
+  ];
   return valid.includes(cleaned as UserRole) ? (cleaned as UserRole) : undefined;
 };
 
@@ -56,11 +76,13 @@ export const hasPermission = (user: AppUser | null, action: Action): boolean => 
     case 'manage_internal_documents':
       return r === 'gerente' || r === 'rh';
     case 'canRequestOwnLeave':
-      return r === 'tecnico' || r === 'caixa' || r === 'vendedor' || r === 'financeiro' || r === 'rh' || r === 'gerente';
+      return r === 'tecnico' || r === 'caixa' || r === 'vendedor' || r === 'financeiro' || r === 'rh' || r === 'gerente' || r === 'atendente' || r === 'gestor';
     case 'manage_team':
       return false; // apenas admin
     case 'view_dashboard':
-      return r === 'gerente';
+      return r === 'gerente' || r === 'gestor';
+    case 'view_hr':
+      return r === 'gerente' || r === 'rh' || r === 'gestor';
     case 'manage_finance':
       return r === 'financeiro' || r === 'gerente';
     case 'manage_stock':
@@ -82,12 +104,30 @@ export const hasPermission = (user: AppUser | null, action: Action): boolean => 
     case 'repair_equipment':
       return r === 'tecnico' || r === 'gerente';
     case 'view_clients_readonly':
-      return r === 'tecnico' || r === 'gerente' || r === 'vendedor' || r === 'financeiro' || r === 'rh' || r === 'caixa';
+      return r === 'tecnico' || r === 'gerente' || r === 'vendedor' || r === 'financeiro' || r === 'rh' || r === 'caixa' || r === 'atendente' || r === 'gestor';
     case 'manage_schedules':
-      return r === 'tecnico' || r === 'gerente' || r === 'vendedor' || r === 'financeiro' || r === 'rh' || r === 'caixa';
+      return r === 'tecnico' || r === 'gerente' || r === 'vendedor' || r === 'financeiro' || r === 'rh' || r === 'caixa' || r === 'atendente' || r === 'gestor';
+    case 'view_schedules':
+      return r === 'tecnico' || r === 'gerente' || r === 'vendedor' || r === 'financeiro' || r === 'rh' || r === 'caixa' || r === 'atendente' || r === 'gestor';
+    case 'create_schedule':
+    case 'edit_schedule':
+    case 'assign_schedule_technician':
+    case 'cancel_schedule':
+    case 'convert_schedule_to_os':
+      return r === 'gerente' || r === 'vendedor' || r === 'caixa' || r === 'atendente' || r === 'gestor';
+    case 'set_urgent_schedule_priority':
+    case 'manage_schedule_config':
+      return r === 'gerente' || r === 'gestor';
+    case 'update_own_schedule_status':
+      return r === 'tecnico' || r === 'gerente' || r === 'vendedor' || r === 'caixa' || r === 'atendente' || r === 'gestor';
     case 'admin_all':
       return false;
     default:
       return false;
   }
+};
+
+export const canPerformAction = (role: UserRole | string | undefined | null, action: Action): boolean => {
+  if (!role) return false;
+  return hasPermission({ role } as AppUser, action);
 };

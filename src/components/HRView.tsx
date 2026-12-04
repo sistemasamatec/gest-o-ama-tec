@@ -35,8 +35,11 @@ import {
   Sparkles,
   CheckCircle2,
   CalendarRange,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
-import { doc, updateDoc, addDoc, collection } from "firebase/firestore";
+import { doc, collection } from "firebase/firestore";
+import { syncUpdateDoc as updateDoc, syncAddDoc as addDoc } from "../lib/syncOperations";
 import { db } from "../firebase";
 import { usePermission } from "../hooks/usePermission";
 import {
@@ -103,6 +106,16 @@ interface HRViewProps {
   onAiAnalysis?: () => void;
   onImportEmployees?: (employeesList: any[]) => Promise<void>;
   loading?: boolean;
+  initialSubTab?:
+    | "employees"
+    | "payroll"
+    | "benefits"
+    | "leave"
+    | "performance"
+    | "recruitment"
+    | "compliance"
+    | "documents";
+  initialSubTabKey?: number;
 }
 
 export function HRSkeleton() {
@@ -244,6 +257,8 @@ export function HRView({
   onAiAnalysis,
   onImportEmployees,
   loading,
+  initialSubTab,
+  initialSubTabKey,
 }: HRViewProps) {
   const { user } = usePermission();
   const currentUserName = user?.name || user?.email || "RH / Gestor";
@@ -282,9 +297,14 @@ export function HRView({
   const handleSendCounterProposal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!counterModalReq || !counterStartDate || !counterEndDate) return;
+    if (new Date(counterStartDate) > new Date(counterEndDate)) {
+      showToast?.("A data de início da contraproposta não pode ser posterior à data de fim.", "warning");
+      return;
+    }
     try {
       setSubmittingCounter(true);
       const nowIso = new Date().toISOString();
+      const companyId = (counterModalReq as any).companyId || user?.companyId || "amatec";
       const newHistoryEntry: LeaveNegotiationHistoryEntry = {
         date: nowIso,
         type: "company_counter",
@@ -308,15 +328,20 @@ export function HRView({
       });
 
       // Disparo de Notificação 2: RH envia contraproposta
-      await addDoc(collection(db, "notifications"), {
-        title: "Contraproposta de Datas de Ausência",
-        description: `O RH enviou uma contraproposta para o seu pedido de ausência: ${new Date(counterStartDate).toLocaleDateString("pt-PT")} a ${new Date(counterEndDate).toLocaleDateString("pt-PT")}.${counterReason.trim() ? ` Motivo: ${counterReason.trim()}` : ""}`,
-        type: "leave_response",
-        targetUserId: counterModalReq.employeeId,
-        leaveRequestId: counterModalReq.id,
-        createdAt: nowIso,
-        read: false,
-      });
+      try {
+        await addDoc(collection(db, "notifications"), {
+          title: "Contraproposta de Datas de Ausência",
+          description: `O RH enviou uma contraproposta para o seu pedido de ausência: ${new Date(counterStartDate).toLocaleDateString("pt-PT")} a ${new Date(counterEndDate).toLocaleDateString("pt-PT")}.${counterReason.trim() ? ` Motivo: ${counterReason.trim()}` : ""}`,
+          type: "leave_response",
+          companyId,
+          targetUserId: counterModalReq.employeeId,
+          leaveRequestId: counterModalReq.id,
+          createdAt: nowIso,
+          read: false,
+        });
+      } catch (notifErr) {
+        console.warn("Contraproposta gravada, mas falha ao enviar notificação:", notifErr);
+      }
 
       if (showToast) {
         showToast("Contraproposta enviada ao funcionário com sucesso!", "success");
@@ -325,7 +350,7 @@ export function HRView({
     } catch (err: any) {
       console.error("Erro ao enviar contraproposta:", err);
       if (showToast) {
-        showToast("Erro ao enviar contraproposta: " + err.message, "error");
+        showToast("Erro ao enviar contraproposta: " + (err?.message || "Erro desconhecido"), "error");
       }
     } finally {
       setSubmittingCounter(false);
@@ -335,6 +360,7 @@ export function HRView({
   const handleApproveWithHistory = async (req: LeaveRequest) => {
     try {
       const nowIso = new Date().toISOString();
+      const companyId = (req as any).companyId || user?.companyId || "amatec";
       const newHistoryEntry: LeaveNegotiationHistoryEntry = {
         date: nowIso,
         type: "approval",
@@ -351,20 +377,26 @@ export function HRView({
       });
 
       // Notificação ao funcionário
-      await addDoc(collection(db, "notifications"), {
-        title: "Pedido de Ausência Aprovado",
-        description: `O seu pedido de ausência de ${new Date(req.startDate).toLocaleDateString("pt-PT")} a ${new Date(req.endDate).toLocaleDateString("pt-PT")} foi aprovado pelo RH.`,
-        type: "leave_response",
-        targetUserId: req.employeeId,
-        leaveRequestId: req.id,
-        createdAt: nowIso,
-        read: false,
-      });
+      try {
+        await addDoc(collection(db, "notifications"), {
+          title: "Pedido de Ausência Aprovado",
+          description: `O seu pedido de ausência de ${new Date(req.startDate).toLocaleDateString("pt-PT")} a ${new Date(req.endDate).toLocaleDateString("pt-PT")} foi aprovado pelo RH.`,
+          type: "leave_response",
+          companyId,
+          targetUserId: req.employeeId,
+          leaveRequestId: req.id,
+          createdAt: nowIso,
+          read: false,
+        });
+      } catch (notifErr) {
+        console.warn("Pedido aprovado, mas falha ao notificar funcionário:", notifErr);
+      }
 
       if (showToast) {
         showToast("Pedido de ausência aprovado com sucesso!", "success");
       }
     } catch (err) {
+      console.error("Erro ao aprovar ausência:", err);
       onUpdateLeave(req.id, "approved");
     }
   };
@@ -372,6 +404,7 @@ export function HRView({
   const handleRejectWithHistory = async (req: LeaveRequest) => {
     try {
       const nowIso = new Date().toISOString();
+      const companyId = (req as any).companyId || user?.companyId || "amatec";
       const newHistoryEntry: LeaveNegotiationHistoryEntry = {
         date: nowIso,
         type: "rejection",
@@ -388,20 +421,26 @@ export function HRView({
       });
 
       // Notificação ao funcionário
-      await addDoc(collection(db, "notifications"), {
-        title: "Pedido de Ausência Recusado",
-        description: `O seu pedido de ausência foi recusado pelo RH.`,
-        type: "leave_response",
-        targetUserId: req.employeeId,
-        leaveRequestId: req.id,
-        createdAt: nowIso,
-        read: false,
-      });
+      try {
+        await addDoc(collection(db, "notifications"), {
+          title: "Pedido de Ausência Recusado",
+          description: `O seu pedido de ausência foi recusado pelo RH.`,
+          type: "leave_response",
+          companyId,
+          targetUserId: req.employeeId,
+          leaveRequestId: req.id,
+          createdAt: nowIso,
+          read: false,
+        });
+      } catch (notifErr) {
+        console.warn("Pedido recusado, mas falha ao notificar funcionário:", notifErr);
+      }
 
       if (showToast) {
         showToast("Pedido de ausência recusado.", "info");
       }
     } catch (err) {
+      console.error("Erro ao recusar ausência:", err);
       onUpdateLeave(req.id, "rejected");
     }
   };
@@ -414,7 +453,15 @@ export function HRView({
     | "recruitment"
     | "compliance"
     | "documents"
-  >("employees");
+  >(initialSubTab || "employees");
+  const [leaveFilter, setLeaveFilter] = useState<"all" | "pending" | "counter" | "approved" | "rejected">("all");
+  const [expandedLeaveHistoryId, setExpandedLeaveHistoryId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialSubTab) {
+      setActiveTab(initialSubTab);
+    }
+  }, [initialSubTab, initialSubTabKey]);
   const [search, setSearch] = useState("");
 
   // ADVANCED FILTERS (RH Adjustment 2)
@@ -2042,13 +2089,73 @@ export function HRView({
     );
   };
 
+  const getLeaveTypeLabel = (type: string) => {
+    switch (type) {
+      case "vacation":
+        return "Férias";
+      case "sick":
+        return "Baixa Médica";
+      case "personal":
+        return "Assuntos Pessoais";
+      case "maternity":
+        return "Licença Maternidade";
+      case "paternity":
+        return "Licença Paternidade";
+      default:
+        return "Outro Motivo";
+    }
+  };
+
+  const calculateLeaveDays = (start: string, end: string) => {
+    const s = new Date(start).getTime();
+    const e = new Date(end).getTime();
+    if (isNaN(s) || isNaN(e) || e < s) return 1;
+    return Math.ceil((e - s) / (1000 * 60 * 60 * 24)) + 1;
+  };
+
   const renderLeave = () => {
+    const pendingCount = leaveRequests.filter((r) => r.status === "pending").length;
+    const counterCount = leaveRequests.filter(
+      (r) => r.status === "pending" && r.negotiationState === "contraproposta",
+    ).length;
+    const approvedCount = leaveRequests.filter((r) => r.status === "approved").length;
+    const rejectedCount = leaveRequests.filter((r) => r.status === "rejected").length;
+
+    const sortedLeaves = [...leaveRequests].sort((a, b) => {
+      const aPending = a.status === "pending" ? 0 : 1;
+      const bPending = b.status === "pending" ? 0 : 1;
+      if (aPending !== bPending) return aPending - bPending;
+      // Within pending, prioritize technician requests awaiting RH action over already-sent counterproposals
+      if (a.status === "pending" && b.status === "pending") {
+        const aCounter = a.negotiationState === "contraproposta" ? 1 : 0;
+        const bCounter = b.negotiationState === "contraproposta" ? 1 : 0;
+        if (aCounter !== bCounter) return aCounter - bCounter;
+      }
+      const aTs = new Date((a as any).updatedAt || a.createdAt || 0).getTime() || 0;
+      const bTs = new Date((b as any).updatedAt || b.createdAt || 0).getTime() || 0;
+      return bTs - aTs;
+    });
+
+    const filteredLeaves = sortedLeaves.filter((r) => {
+      if (leaveFilter === "pending") return r.status === "pending";
+      if (leaveFilter === "counter")
+        return r.status === "pending" && r.negotiationState === "contraproposta";
+      if (leaveFilter === "approved") return r.status === "approved";
+      if (leaveFilter === "rejected") return r.status === "rejected";
+      return true;
+    });
+
     return (
       <div className="space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight">
-            Gestão de Ausências
-          </h3>
+          <div>
+            <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight">
+              Gestão de Ausências & Negociação
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Pedidos submetidos pelos técnicos e colaboradores chegam aqui para aprovação ou contraproposta.
+            </p>
+          </div>
           <button
             onClick={onAddLeave}
             className="flex w-full sm:w-auto items-center justify-center gap-2 px-4 py-2 bg-brand-500 text-white rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-brand-600 transition-all shadow-lg shadow-brand-500/20"
@@ -2057,12 +2164,44 @@ export function HRView({
           </button>
         </div>
 
+        {/* Filtros de Negociação e Estado */}
+        <div className="flex flex-wrap items-center gap-2">
+          {[
+            { id: "all", label: "Todos", count: leaveRequests.length },
+            { id: "pending", label: "Pendentes / Negociação", count: pendingCount },
+            { id: "counter", label: "Contrapropostas", count: counterCount },
+            { id: "approved", label: "Aprovados", count: approvedCount },
+            { id: "rejected", label: "Recusados", count: rejectedCount },
+          ].map((f) => (
+            <button
+              key={f.id}
+              onClick={() => setLeaveFilter(f.id as any)}
+              className={`px-3.5 py-2 rounded-xl text-[11px] font-black uppercase tracking-wider transition-all flex items-center gap-2 border ${
+                leaveFilter === f.id
+                  ? "bg-brand-500 text-white border-brand-500 shadow-sm"
+                  : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200/70 dark:border-slate-700/70 hover:bg-slate-50 dark:hover:bg-slate-700/60"
+              }`}
+            >
+              <span>{f.label}</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-md text-[10px] font-black ${
+                  leaveFilter === f.id
+                    ? "bg-white/20 text-white"
+                    : "bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300"
+                }`}
+              >
+                {f.count}
+              </span>
+            </button>
+          ))}
+        </div>
+
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 space-y-4">
             <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-              Pedidos Recentes
+              Pedidos de Ausência ({filteredLeaves.length})
             </p>
-            {leaveRequests.length === 0 ? (
+            {filteredLeaves.length === 0 ? (
               <div className="bg-slate-50/50 dark:bg-slate-900/30 p-12 rounded-2xl border-2 border-dashed border-slate-200 dark:border-slate-700/50 text-center flex flex-col items-center justify-center min-h-[250px]">
                 <div className="w-16 h-16 bg-white dark:bg-slate-800 rounded-2xl flex items-center justify-center shadow-sm mb-4">
                   <Calendar
@@ -2071,122 +2210,240 @@ export function HRView({
                   />
                 </div>
                 <p className="font-bold text-slate-600 dark:text-slate-400">
-                  Nenhum pedido de ausência encontrado.
+                  Nenhum pedido de ausência encontrado neste filtro.
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-                {leaveRequests.map((req) => (
-                  <div
-                    key={req.id}
-                    className="bg-white dark:bg-slate-800 p-5 rounded-xl border border-slate-200/60 dark:border-slate-700/60 shadow-sm text-left flex flex-col justify-between"
-                  >
-                    <div className="flex items-start gap-4 mb-4">
-                      <div
-                        className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 ${
-                          req.type === "vacation"
-                            ? "bg-gradient-to-br from-indigo-400 to-indigo-600 shadow-inner"
-                            : req.type === "sick"
-                              ? "bg-gradient-to-br from-red-400 to-red-600 shadow-inner"
-                              : "bg-gradient-to-br from-amber-400 to-amber-600 shadow-inner"
-                        }`}
-                      >
-                        <Calendar size={22} className="text-white" />
-                      </div>
-                      <div className="flex-1">
-                        <div className="flex flex-wrap items-center justify-between gap-1">
-                          <h4 className="font-bold text-slate-900 dark:text-white text-sm line-clamp-1">
-                            {req.employeeName}
-                          </h4>
-                          {req.createdBy === "employee" && (
-                            <span className="px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-400">
-                              Pedido do Funcionário
-                            </span>
-                          )}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {filteredLeaves.map((req) => {
+                  const daysCount = calculateLeaveDays(req.startDate, req.endDate);
+                  const lastCounter = req.negotiationHistory
+                    ? [...req.negotiationHistory]
+                        .reverse()
+                        .find((h) => h.type === "company_counter")
+                    : undefined;
+                  const isCounterActive =
+                    req.status === "pending" &&
+                    req.negotiationState === "contraproposta" &&
+                    Boolean(lastCounter);
+                  const isHistoryOpen = expandedLeaveHistoryId === req.id;
+
+                  return (
+                    <div
+                      key={req.id}
+                      className={`bg-white dark:bg-slate-800 p-5 rounded-2xl border shadow-sm text-left flex flex-col justify-between transition-all ${
+                        req.status === "pending"
+                          ? isCounterActive
+                            ? "border-indigo-300/80 dark:border-indigo-700/70"
+                            : "border-amber-300/80 dark:border-amber-700/60"
+                          : "border-slate-200/60 dark:border-slate-700/60"
+                      }`}
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-start gap-3.5">
+                          <div
+                            className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
+                              req.type === "vacation"
+                                ? "bg-gradient-to-br from-indigo-400 to-indigo-600 shadow-inner"
+                                : req.type === "sick"
+                                  ? "bg-gradient-to-br from-red-400 to-red-600 shadow-inner"
+                                  : "bg-gradient-to-br from-amber-400 to-amber-600 shadow-inner"
+                            }`}
+                          >
+                            <Calendar size={20} className="text-white" />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <h4 className="font-bold text-slate-900 dark:text-white text-sm truncate">
+                                {req.employeeName}
+                              </h4>
+                              <span className="px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200">
+                                {getLeaveTypeLabel(req.type)}
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                              {req.createdBy === "employee" && (
+                                <span className="px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800">
+                                  Pedido do Técnico / Funcionário
+                                </span>
+                              )}
+                              {req.negotiationState && (
+                                <span className="text-[10px] text-indigo-600 dark:text-indigo-400 font-bold">
+                                  {req.negotiationState === "pedido_enviado" && "• Aguarda Análise RH"}
+                                  {req.negotiationState === "contraproposta" && "• Contraproposta Enviada"}
+                                  {req.negotiationState === "aceite_funcionario" && "• Aceite pelo Funcionário"}
+                                  {req.negotiationState === "aceite_empresa" && "• Aprovado pelo RH"}
+                                  {req.negotiationState === "recusada" && "• Recusado"}
+                                </span>
+                              )}
+                            </div>
+
+                            <p className="text-xs font-bold text-slate-600 dark:text-slate-300 mt-1.5">
+                              {new Date(req.startDate).toLocaleDateString("pt-PT")} até{" "}
+                              {new Date(req.endDate).toLocaleDateString("pt-PT")}{" "}
+                              <span className="ml-1 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-[10px] font-extrabold text-slate-500 dark:text-slate-300">
+                                {daysCount} {daysCount === 1 ? "dia" : "dias"}
+                              </span>
+                            </p>
+                          </div>
                         </div>
 
-                        <p className="text-[10px] font-medium text-slate-500 mt-0.5">
-                          {new Date(req.startDate).toLocaleDateString("pt-PT")}{" "}
-                          até{" "}
-                          {new Date(req.endDate).toLocaleDateString("pt-PT")}
-                        </p>
+                        {req.reason && (
+                          <div className="text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-900/50 p-2.5 rounded-xl border border-slate-100 dark:border-slate-700/60">
+                            <span className="font-bold text-slate-700 dark:text-slate-200">Motivo:</span>{" "}
+                            {req.reason}
+                          </div>
+                        )}
 
-                        {req.negotiationState && (
-                          <span className="text-[10px] text-indigo-600 dark:text-indigo-400 font-bold block mt-1">
-                            {req.negotiationState === "pedido_enviado" && "Pedido Enviado"}
-                            {req.negotiationState === "contraproposta" && "Contraproposta do RH"}
-                            {req.negotiationState === "aceite_funcionario" && "Aceite p/ Funcionário"}
-                            {req.negotiationState === "aceite_empresa" && "Aprovado p/ RH"}
-                            {req.negotiationState === "recusada" && "Recusado"}
-                          </span>
+                        {isCounterActive && lastCounter && (
+                          <div className="p-3 rounded-xl bg-indigo-50/90 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/70 text-xs space-y-1">
+                            <p className="font-black text-[10px] uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                              Contraproposta Ativa (Aguarda resposta do técnico)
+                            </p>
+                            <p className="font-bold text-slate-800 dark:text-slate-200">
+                              Datas propostas:{" "}
+                              {lastCounter.proposedStartDate
+                                ? new Date(lastCounter.proposedStartDate).toLocaleDateString("pt-PT")
+                                : "-"}{" "}
+                              até{" "}
+                              {lastCounter.proposedEndDate
+                                ? new Date(lastCounter.proposedEndDate).toLocaleDateString("pt-PT")
+                                : "-"}
+                            </p>
+                            {lastCounter.reason && (
+                              <p className="text-slate-600 dark:text-slate-300">
+                                Justificação: {lastCounter.reason}
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        {req.negotiationHistory && req.negotiationHistory.length > 0 && (
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedLeaveHistoryId(isHistoryOpen ? null : req.id)
+                              }
+                              className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
+                            >
+                              <History size={13} />
+                              <span>Histórico de Negociação ({req.negotiationHistory.length})</span>
+                              {isHistoryOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                            </button>
+
+                            {isHistoryOpen && (
+                              <div className="mt-2 space-y-1.5 pl-3 border-l-2 border-indigo-200 dark:border-indigo-800">
+                                {req.negotiationHistory.map((h, idx) => (
+                                  <div
+                                    key={idx}
+                                    className="text-[11px] text-slate-600 dark:text-slate-300 bg-slate-50/80 dark:bg-slate-900/40 p-2 rounded-lg"
+                                  >
+                                    <div className="flex items-center justify-between gap-2 font-bold">
+                                      <span className="text-slate-800 dark:text-slate-200">
+                                        {h.type === "employee_request" && "Pedido Inicial"}
+                                        {h.type === "company_counter" && "Contraproposta RH"}
+                                        {h.type === "aceite_funcionario" && "Aceite pelo Técnico"}
+                                        {h.type === "approval" && "Aprovado pelo RH"}
+                                        {h.type === "rejection" && "Recusado pelo RH"}
+                                        {h.type === "recusa" && "Recusado pelo Técnico"}
+                                        {h.type === "aceite_empresa" && "Aprovado pela Empresa"}
+                                      </span>
+                                      <span className="text-[10px] font-normal text-slate-400">
+                                        {new Date(h.date).toLocaleDateString("pt-PT")}
+                                      </span>
+                                    </div>
+                                    <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                                      Por: {h.by}
+                                      {h.proposedStartDate && h.proposedEndDate
+                                        ? ` • ${new Date(h.proposedStartDate).toLocaleDateString("pt-PT")} a ${new Date(h.proposedEndDate).toLocaleDateString("pt-PT")}`
+                                        : ""}
+                                    </p>
+                                    {h.reason && (
+                                      <p className="text-[10px] italic text-slate-500 dark:text-slate-400 mt-0.5">
+                                        "{h.reason}"
+                                      </p>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
                         )}
                       </div>
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between mt-auto pt-4 border-t border-slate-100 dark:border-slate-700/50 gap-2">
-                      <span
-                        className={`px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider border ${
-                          req.status === "approved"
-                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                            : req.status === "rejected"
-                              ? "bg-red-50 text-red-700 border-red-200"
-                              : "bg-amber-50 text-amber-700 border-amber-200"
-                        }`}
-                      >
-                        {req.status === "approved"
-                          ? "Aprovado"
-                          : req.status === "rejected"
-                            ? "Rejeitado"
-                            : "Pendente"}
-                      </span>
-                      {req.status === "pending" && (
-                        <div className="flex items-center gap-1">
-                          <button
-                            onClick={() => handleApproveWithHistory(req)}
-                            title="Aprovar Pedido"
-                            className="p-1.5 text-emerald-500 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 rounded-lg transition-colors"
-                          >
-                            <CheckCircle size={15} />
-                          </button>
-                          <button
-                            onClick={() => handleRejectWithHistory(req)}
-                            title="Rejeitar Pedido"
-                            className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-lg transition-colors"
-                          >
-                            <XCircle size={15} />
-                          </button>
-                          <button
-                            onClick={() => {
-                              setCounterModalReq(req);
-                              setCounterStartDate(req.startDate);
-                              setCounterEndDate(req.endDate);
-                              setCounterReason("");
-                            }}
-                            title="Propor Novas Datas (Contraproposta)"
-                            className="p-1.5 text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 rounded-lg transition-colors flex items-center gap-1 text-[10px] font-bold"
-                          >
-                            <CalendarRange size={15} />
-                            <span className="hidden sm:inline">Propor Datas</span>
-                          </button>
-                        </div>
-                      )}
 
-                      <div className="flex flex-col gap-1 border-l pl-2 ml-1 border-slate-100 dark:border-slate-700">
-                        <button
-                          onClick={() => onEditLeave(req.id)}
-                          className="text-[10px] text-slate-400 hover:text-brand-accent font-bold"
+                      <div className="flex flex-wrap items-center justify-between mt-4 pt-3.5 border-t border-slate-100 dark:border-slate-700/50 gap-2">
+                        <span
+                          className={`px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider border ${
+                            req.status === "approved"
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800"
+                              : req.status === "rejected"
+                                ? "bg-red-50 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-300 dark:border-red-800"
+                                : "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800"
+                          }`}
                         >
-                          Editar
-                        </button>
-                        <button
-                          onClick={() => onDeleteLeave(req.id)}
-                          className="text-[10px] text-red-400 hover:text-red-500 font-bold"
-                        >
-                          Excluir
-                        </button>
+                          {req.status === "approved"
+                            ? "Aprovado"
+                            : req.status === "rejected"
+                              ? "Rejeitado"
+                              : "Pendente"}
+                        </span>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {req.status === "pending" && (
+                            <>
+                              <button
+                                onClick={() => handleApproveWithHistory(req)}
+                                title="Aprovar Pedido"
+                                className="px-2.5 py-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/25 rounded-lg transition-colors flex items-center gap-1 text-[10px] font-bold"
+                              >
+                                <CheckCircle size={13} />
+                                <span>Aprovar</span>
+                              </button>
+                              <button
+                                onClick={() => handleRejectWithHistory(req)}
+                                title="Rejeitar Pedido"
+                                className="px-2.5 py-1.5 bg-red-50 text-red-700 hover:bg-red-100 dark:bg-red-500/15 dark:text-red-300 dark:hover:bg-red-500/25 rounded-lg transition-colors flex items-center gap-1 text-[10px] font-bold"
+                              >
+                                <XCircle size={13} />
+                                <span>Recusar</span>
+                              </button>
+                              <button
+                                onClick={() => {
+                                  setCounterModalReq(req);
+                                  setCounterStartDate(lastCounter?.proposedStartDate || req.startDate);
+                                  setCounterEndDate(lastCounter?.proposedEndDate || req.endDate);
+                                  setCounterReason("");
+                                }}
+                                title="Propor Novas Datas (Contraproposta)"
+                                className="px-2.5 py-1.5 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:text-indigo-300 dark:hover:bg-indigo-500/25 rounded-lg transition-colors flex items-center gap-1 text-[10px] font-bold"
+                              >
+                                <CalendarRange size={13} />
+                                <span>Propor Datas</span>
+                              </button>
+                            </>
+                          )}
+
+                          <div className="flex items-center gap-2 border-l pl-2 ml-0.5 border-slate-200 dark:border-slate-700">
+                            <button
+                              onClick={() => onEditLeave(req.id)}
+                              className="text-[10px] text-slate-500 dark:text-slate-400 hover:text-brand-500 font-bold"
+                            >
+                              Editar
+                            </button>
+                            <button
+                              onClick={() => onDeleteLeave(req.id)}
+                              className="text-[10px] text-red-500 hover:text-red-600 font-bold"
+                            >
+                              Excluir
+                            </button>
+                          </div>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -3068,7 +3325,12 @@ export function HRView({
               { id: "employees", label: "Colaboradores", icon: Users },
               { id: "payroll", label: "Folha Salarial", icon: FileText },
               { id: "benefits", label: "Descontos & Benefícios", icon: Settings },
-              { id: "leave", label: "Ausências", icon: Calendar },
+              {
+                id: "leave",
+                label: "Ausências",
+                icon: Calendar,
+                badge: leaveRequests.filter((r) => r.status === "pending").length,
+              },
               { id: "performance", label: "Desempenho", icon: Star },
               { id: "recruitment", label: "Recrutamento", icon: Briefcase },
               { id: "compliance", label: "Conformidade", icon: ShieldCheck },
@@ -3087,6 +3349,11 @@ export function HRView({
                   <div className="w-1.5 h-1.5 rounded-full bg-brand-500 shrink-0"></div>
                 )}
                 <tab.icon size={14} className="shrink-0" /> {tab.label}
+                {"badge" in tab && (tab.badge ?? 0) > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-black leading-none">
+                    {tab.badge}
+                  </span>
+                )}
               </button>
             ))}
           </div>

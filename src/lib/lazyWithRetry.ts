@@ -33,6 +33,11 @@ export function lazyWithRetry<T extends React.ComponentType<any>>(
         error?.message?.includes("error loading dynamically imported module") ||
         error?.name === "ChunkLoadError";
 
+      // Never trigger reload loops when the user is offline
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        throw error;
+      }
+
       if (isChunkError && !pageHasAlreadyBeenRefreshed) {
         sessionStorage.setItem(retryKey, "true");
         // Attempt quick retry after a short delay

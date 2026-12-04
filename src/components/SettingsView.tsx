@@ -13,6 +13,13 @@ import {
   X,
   AlertOctagon,
   Trash2,
+  Bell,
+  RefreshCw,
+  FileSpreadsheet,
+  History,
+  Database,
+  Globe,
+  Sliders,
 } from "lucide-react";
 import { motion } from "motion/react";
 import { CompanyInfo } from "../types";
@@ -53,7 +60,7 @@ interface SettingsViewProps {
   onDeleteNotification?: (id: string) => void;
   onAddNotification?: () => void;
   auditLogs?: any[]; // Array of AuditLog
-  initialTab?: "geral" | "notifications" | "sync" | "audit" | "negotiation" | "backup" | "web";
+  initialTab?: "geral" | "notifications" | "sync" | "audit" | "negotiation" | "backup" | "web" | "saft";
   onRestoreLog?: (log: any) => void;
   loading?: boolean;
 }
@@ -326,8 +333,34 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     return <SettingsSkeleton />;
   }
 
+  const settingsCategories = [
+    {
+      group: "Empresa & Perfil",
+      items: [
+        { id: "geral", label: "Identidade & Geral", desc: "Empresa, NIF, filiais e IVA", icon: Building2 },
+        { id: "negotiation", label: "Negociação", desc: "Regras de descontos e portal", icon: Sliders },
+      ],
+    },
+    {
+      group: "Alertas & Fiscal",
+      items: [
+        { id: "notifications", label: "Notificações", desc: "Canais e regras automáticas", icon: Bell },
+        { id: "saft", label: "SAF-T AGT", desc: "Exportação fiscal e submissões", icon: FileSpreadsheet },
+        { id: "audit", label: "Segurança & Auditoria", desc: "Registo de ações e restauro", icon: History },
+      ],
+    },
+    {
+      group: "Integrações & Dados",
+      items: [
+        { id: "sync", label: "Sincronização", desc: "Estado de cache e rede", icon: RefreshCw },
+        { id: "backup", label: "Backup & BD", desc: "Cópias de segurança", icon: Database },
+        { id: "web", label: "Integração Web", desc: "API site e sincronia externa", icon: Globe },
+      ],
+    },
+  ];
+
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-8 animate-in fade-in duration-300">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6 animate-in fade-in duration-300">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
           <h2
@@ -344,7 +377,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <button
             onClick={handleSave}
             disabled={saving}
-            className="flex items-center gap-2 px-6 py-3 bg-brand-500 text-white rounded-2xl font-bold text-sm shadow-lg shadow-brand-500/30 hover:bg-brand-600 transition-all active:scale-95 disabled:opacity-50"
+            className="flex items-center gap-2 px-6 py-3 bg-brand-primary text-white rounded-2xl font-bold text-sm shadow-lg shadow-brand-primary/25 hover:bg-brand-accent transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
           >
             {saving ? (
               <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
@@ -356,31 +389,70 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         )}
       </div>
 
-      <div className="flex gap-2 p-1 bg-slate-100 dark:bg-slate-900 rounded-2xl w-fit overflow-x-auto max-w-full">
-        {[
-          { id: "geral", label: "Geral" },
-          { id: "negotiation", label: "Negociação" },
-          { id: "notifications", label: "Notificações" },
-          { id: "sync", label: "Sincronização" },
-          { id: "saft", label: "SAF-T AGT" },
-          { id: "audit", label: "Auditoria" },
-          { id: "backup", label: "Backup & BD" },
-          { id: "web", label: "Integração Web" },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id as any)}
-            className={`px-6 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all whitespace-nowrap ${
-              activeTab === tab.id
-                ? "bg-white dark:bg-slate-800 text-brand-500 shadow-sm"
-                : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      {/* Two-Column Desktop Settings Layout */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Left Navigation Column */}
+        <aside className="lg:col-span-3 lg:sticky lg:top-4 glass-card rounded-2xl p-3 space-y-4">
+          {/* Active Profile Summary */}
+          <div className="flex items-center gap-3 p-2.5 rounded-xl bg-slate-900/[0.03] dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">
+            <div className="w-9 h-9 rounded-full bg-brand-primary text-white flex items-center justify-center font-black text-xs shrink-0">
+              {(currentUserData?.name || authEmail || "AT").slice(0, 2).toUpperCase()}
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                {currentUserData?.name || "Administrador"}
+              </p>
+              <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                {authEmail || "Sessão ativa"}
+              </p>
+            </div>
+          </div>
 
+          <div className="flex lg:flex-col gap-3 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0">
+            {settingsCategories.map((cat) => (
+              <div key={cat.group} className="space-y-1 shrink-0 lg:shrink">
+                <p className="hidden lg:block px-2.5 text-[10px] font-black uppercase tracking-widest text-slate-400 dark:text-slate-500">
+                  {cat.group}
+                </p>
+                <div className="flex lg:flex-col gap-1">
+                  {cat.items.map((tab) => {
+                    const Icon = tab.icon;
+                    const isActive = activeTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setActiveTab(tab.id as any)}
+                        className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left transition-all whitespace-nowrap lg:whitespace-normal cursor-pointer ${
+                          isActive
+                            ? "bg-brand-primary text-white dark:bg-brand-accent shadow-sm"
+                            : "text-slate-600 dark:text-slate-300 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06]"
+                        }`}
+                      >
+                        <Icon size={16} className="shrink-0" />
+                        <div className="min-w-0">
+                          <span className="block text-xs font-bold leading-tight">
+                            {tab.label}
+                          </span>
+                          <span
+                            className={`hidden lg:block text-[10px] truncate mt-0.5 ${
+                              isActive ? "text-white/80" : "text-slate-400 dark:text-slate-500"
+                            }`}
+                          >
+                            {tab.desc}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </aside>
+
+        {/* Right Editing Panel */}
+        <div className="lg:col-span-9 min-w-0 space-y-6">
       {activeTab === "geral" && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
           {/* Company Identity */}
@@ -1153,6 +1225,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           showToast={showToast}
         />
       )}
+        </div>
+      </div>
     </div>
   );
 };

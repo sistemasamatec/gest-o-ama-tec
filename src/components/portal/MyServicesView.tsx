@@ -187,7 +187,7 @@ export function MyServicesView({ clientId, clientPhone = "", onSelectOS, onBack 
                 <div>
                   <div className="flex items-center gap-2 mb-1">
                     <span className="text-xs font-mono font-bold text-cyan-600 dark:text-cyan-400">
-                      OS-{os.osNumber}
+                      {os.osNumber?.startsWith("OS-") ? os.osNumber : `OS-${os.osNumber}`}
                     </span>
                     <span className="text-xs font-bold text-slate-900 dark:text-white">
                       {os.brand} {os.model}
@@ -224,7 +224,7 @@ export function MyServicesView({ clientId, clientPhone = "", onSelectOS, onBack 
               <div key={i} className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-slate-900 dark:text-white">{eq.brand} {eq.model}</span>
-                  <span className="text-[10px] font-mono bg-cyan-50 dark:bg-cyan-950 text-cyan-700 dark:text-cyan-300 px-2 py-0.5 rounded-full font-semibold">OS-{eq.osNumber}</span>
+                  <span className="text-[10px] font-mono bg-cyan-50 dark:bg-cyan-950 text-cyan-700 dark:text-cyan-300 px-2 py-0.5 rounded-full font-semibold">{eq.osNumber?.startsWith("OS-") ? eq.osNumber : `OS-${eq.osNumber}`}</span>
                 </div>
                 <div className="text-xs text-slate-600 dark:text-slate-400 space-y-1">
                   <div><strong>Categoria:</strong> {eq.category}</div>

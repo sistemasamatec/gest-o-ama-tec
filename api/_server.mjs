@@ -1,7 +1,12 @@
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
-var __esm = (fn, res) => function __init() {
-  return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+var __esm = (fn, res, err) => function __init() {
+  if (err) throw err[0];
+  try {
+    return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+  } catch (e) {
+    throw err = [e], e;
+  }
 };
 var __export = (target, all) => {
   for (var name in all)
@@ -142,7 +147,7 @@ import express from "express";
 import path3 from "path";
 import dotenv from "dotenv";
 import crypto3 from "crypto";
-import { Resend } from "resend";
+import { Resend as Resend2 } from "resend";
 import { GoogleGenAI } from "@google/genai";
 
 // src/lib/firebaseAdmin.ts
@@ -407,163 +412,9 @@ function getAdminAuth() {
   return adminAuthInstance;
 }
 
-// server/lib/files/fileRoutes.ts
-import rateLimit from "express-rate-limit";
-var MAX_FILE_BYTES = 3 * 1024 * 1024;
-var SIGNED_URL_SECONDS = 60 * 60 * 24 * 365;
-var ALLOWED_CONTENT_TYPES = [
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "application/pdf",
-  "application/json"
-];
-var STAFF_ROLES = ["admin", "gerente", "gestor", "financeiro", "atendente", "tecnico", "caixa", "rh"];
-var PREFIX_RULES = [
-  { prefix: "backups/", roles: ["admin", "gerente"] },
-  { prefix: "employees/", roles: ["admin", "gerente", "rh"] },
-  { prefix: "health_aso/", roles: ["admin", "gerente", "rh"] },
-  { prefix: "health_epi/", roles: ["admin", "gerente", "rh"] },
-  { prefix: "receipts/", roles: ["admin", "gerente", "financeiro", "caixa"] },
-  { prefix: "payouts/", roles: ["admin", "gerente", "financeiro"] },
-  { prefix: "internal-documents/", roles: STAFF_ROLES },
-  { prefix: "stock/", roles: STAFF_ROLES },
-  { prefix: "patrimony/", roles: STAFF_ROLES },
-  { prefix: "partner_payments/", roles: "authenticated" },
-  { prefix: "connect_listings/", roles: "authenticated" }
-];
-var PUBLIC_PREFIX = "client_requests/";
-function validatePath(path4) {
-  if (typeof path4 !== "string") return null;
-  if (path4.length < 3 || path4.length > 300) return null;
-  if (path4.startsWith("/") || path4.includes("..") || path4.includes("//") || path4.includes("\\")) return null;
-  if (!/^[A-Za-z0-9/_\-. ()]+$/.test(path4)) return null;
-  return path4;
-}
-var encodePath = (p) => p.split("/").map(encodeURIComponent).join("/");
-function registerFileRoutes(app, deps) {
-  const env2 = deps.env ?? process.env;
-  const doFetch = deps.fetchImpl ?? fetch;
-  const cfg = () => {
-    const url = (env2.SUPABASE_URL || "").replace(/\/+$/, "");
-    const key = env2.SUPABASE_SERVICE_ROLE_KEY || "";
-    const bucket = env2.SUPABASE_BUCKET || "amatec-files";
-    return url && key ? { url, key, bucket } : null;
-  };
-  const sbHeaders = (key, extra = {}) => ({
-    apikey: key,
-    // Chaves antigas (JWT) também vão em Authorization; as novas "sb_secret_" só em apikey
-    ...key.startsWith("eyJ") ? { Authorization: `Bearer ${key}` } : {},
-    ...extra
-  });
-  const limiter = rateLimit({
-    windowMs: 60 * 60 * 1e3,
-    limit: 20,
-    standardHeaders: true,
-    legacyHeaders: false,
-    message: { error: "Demasiados envios. Tente mais tarde." }
-  });
-  const identify = async (req) => {
-    const h = req.headers.authorization;
-    if (!h || !h.startsWith("Bearer ")) return { authenticated: false };
-    const token = h.slice(7).trim();
-    const decoded = await deps.verifyIdToken(token);
-    const profile = await deps.getUserProfile(decoded.uid);
-    const email = (decoded.email || "").toLowerCase();
-    const isMaster = !!email && (deps.masterAdminEmails || []).includes(email);
-    const role = isMaster || profile?.isSuperAdmin ? "admin" : String(profile?.role || "").toLowerCase();
-    return {
-      authenticated: true,
-      uid: decoded.uid,
-      role,
-      hasProfile: !!profile || isMaster,
-      active: profile?.active !== false
-    };
-  };
-  const authorize = (path4, who) => {
-    if (path4.startsWith(PUBLIC_PREFIX)) return null;
-    if (!who.authenticated) return { status: 401, error: "Sess\xE3o em falta. Inicie sess\xE3o." };
-    if (!who.hasProfile || !who.active) return { status: 403, error: "Utilizador sem permiss\xE3o." };
-    const rule = PREFIX_RULES.find((r) => path4.startsWith(r.prefix));
-    if (!rule) return { status: 403, error: "Pasta de destino n\xE3o permitida." };
-    if (rule.roles !== "authenticated" && !rule.roles.includes(who.role)) {
-      return { status: 403, error: "O seu papel n\xE3o pode enviar para esta pasta." };
-    }
-    return null;
-  };
-  const handle = (fn) => async (req, res, next) => {
-    try {
-      await fn(req, res);
-    } catch (e) {
-      if (e && (e.code?.startsWith?.("auth/") || /token|expired|decode/i.test(String(e.message)))) {
-        return res.status(401).json({ error: "Sess\xE3o inv\xE1lida ou expirada." });
-      }
-      console.error("[files] erro:", e?.message || e);
-      next(e);
-    }
-  };
-  app.post("/api/files/upload", limiter, handle(async (req, res) => {
-    const c = cfg();
-    if (!c) return res.status(503).json({ error: "Armazenamento de ficheiros n\xE3o configurado.", code: "storage_not_configured" });
-    const { path: path4, contentType, dataBase64 } = req.body || {};
-    const safePath = validatePath(path4);
-    if (!safePath) return res.status(400).json({ error: "Caminho de destino inv\xE1lido." });
-    if (typeof contentType !== "string" || !ALLOWED_CONTENT_TYPES.includes(contentType)) {
-      return res.status(415).json({ error: "Tipo de ficheiro n\xE3o permitido (JPG, PNG, WebP, PDF ou JSON)." });
-    }
-    if (typeof dataBase64 !== "string" || !dataBase64) return res.status(400).json({ error: "Ficheiro em falta." });
-    const who = await identify(req);
-    const auth = authorize(safePath, who);
-    if (auth) return res.status(auth.status).json({ error: auth.error });
-    const buf = Buffer.from(dataBase64, "base64");
-    if (buf.length === 0) return res.status(400).json({ error: "Ficheiro vazio." });
-    if (buf.length > MAX_FILE_BYTES) {
-      return res.status(413).json({ error: `Ficheiro demasiado grande (m\xE1ximo ${MAX_FILE_BYTES / 1024 / 1024} MB).`, code: "file_too_large" });
-    }
-    const up = await doFetch(`${c.url}/storage/v1/object/${encodeURIComponent(c.bucket)}/${encodePath(safePath)}`, {
-      method: "POST",
-      headers: sbHeaders(c.key, { "Content-Type": contentType, "x-upsert": "true" }),
-      body: buf
-    });
-    if (!up.ok) {
-      console.error("[files] Supabase upload falhou:", up.status, (await up.text()).slice(0, 200));
-      return res.status(502).json({ error: "Falha ao guardar o ficheiro. Tente novamente." });
-    }
-    const sg = await doFetch(`${c.url}/storage/v1/object/sign/${encodeURIComponent(c.bucket)}/${encodePath(safePath)}`, {
-      method: "POST",
-      headers: sbHeaders(c.key, { "Content-Type": "application/json" }),
-      body: JSON.stringify({ expiresIn: SIGNED_URL_SECONDS })
-    });
-    if (!sg.ok) {
-      console.error("[files] Supabase sign falhou:", sg.status);
-      return res.status(502).json({ error: "Ficheiro guardado, mas n\xE3o foi poss\xEDvel gerar o link." });
-    }
-    const { signedURL } = await sg.json();
-    if (!signedURL) return res.status(502).json({ error: "Resposta inv\xE1lida do armazenamento." });
-    const url = signedURL.startsWith("http") ? signedURL : `${c.url}/storage/v1${signedURL}`;
-    return res.json({ url, path: safePath });
-  }));
-  app.delete("/api/files", limiter, handle(async (req, res) => {
-    const c = cfg();
-    if (!c) return res.status(503).json({ error: "Armazenamento de ficheiros n\xE3o configurado.", code: "storage_not_configured" });
-    const safePath = validatePath((req.body || {}).path);
-    if (!safePath) return res.status(400).json({ error: "Caminho inv\xE1lido." });
-    if (safePath.startsWith(PUBLIC_PREFIX)) return res.status(403).json({ error: "Pasta n\xE3o permitida." });
-    const who = await identify(req);
-    const auth = authorize(safePath, who);
-    if (auth) return res.status(auth.status).json({ error: auth.error });
-    const r = await doFetch(`${c.url}/storage/v1/object/${encodeURIComponent(c.bucket)}/${encodePath(safePath)}`, {
-      method: "DELETE",
-      headers: sbHeaders(c.key)
-    });
-    if (!r.ok && r.status !== 404) return res.status(502).json({ error: "Falha ao eliminar o ficheiro." });
-    return res.json({ ok: true });
-  }));
-}
-
 // server.ts
 import admin3 from "firebase-admin";
-import rateLimit3 from "express-rate-limit";
+import rateLimit2 from "express-rate-limit";
 
 // server/lib/agt/agtBackend.ts
 import crypto from "crypto";
@@ -1310,7 +1161,7 @@ function resolveAgtRole(decodedToken, userData, masterEmails = [], allowedRoles 
 }
 
 // server/lib/reviews/routes.ts
-import rateLimit2 from "express-rate-limit";
+import rateLimit from "express-rate-limit";
 
 // server/lib/reviews/technicianReviews.ts
 var CATEGORY_KEYS = ["competence", "punctuality", "professionalism", "quality"];
@@ -1770,8 +1621,8 @@ function bearer(req) {
 }
 function registerTechnicianReviewRoutes(app, deps) {
   const { store, verifyIdToken, requireStaffRole } = deps;
-  const writeLimiter = rateLimit2({ windowMs: 6e4, limit: 20, standardHeaders: true, legacyHeaders: false });
-  const readLimiter = rateLimit2({ windowMs: 6e4, limit: 120, standardHeaders: true, legacyHeaders: false });
+  const writeLimiter = rateLimit({ windowMs: 6e4, limit: 20, standardHeaders: true, legacyHeaders: false });
+  const readLimiter = rateLimit({ windowMs: 6e4, limit: 120, standardHeaders: true, legacyHeaders: false });
   const requirePortalClient = async (req, res, next) => {
     const token = bearer(req);
     if (!token) return res.status(401).json({ error: "Autentica\xE7\xE3o necess\xE1ria para avaliar." });
@@ -1994,6 +1845,2289 @@ function createFirestoreReviewStore(db) {
   };
 }
 
+// server/lib/scheduling/schedulingHandlers.ts
+import { Resend } from "resend";
+
+// src/lib/schedulingUtils.ts
+var COMPANY_TIMEZONE = "Africa/Luanda";
+var LUANDA_OFFSET_MS = 60 * 60 * 1e3;
+var DEFAULT_SERVICE_TYPE_CONFIGS = [
+  {
+    id: "diagnostico",
+    name: "Diagn\xF3stico / Avalia\xE7\xE3o",
+    category: "Diagn\xF3stico",
+    defaultDurationMinutes: 60,
+    allowDurationOverride: true,
+    active: true
+  },
+  {
+    id: "reparacao",
+    name: "Repara\xE7\xE3o T\xE9cnica",
+    category: "Repara\xE7\xE3o",
+    defaultDurationMinutes: 90,
+    allowDurationOverride: true,
+    active: true
+  },
+  {
+    id: "domicilio",
+    name: "Assist\xEAncia ao Domic\xEDlio",
+    category: "Assist\xEAncia Externa",
+    defaultDurationMinutes: 120,
+    allowDurationOverride: true,
+    active: true
+  },
+  {
+    id: "instalacao",
+    name: "Instala\xE7\xE3o / Configura\xE7\xE3o",
+    category: "Instala\xE7\xE3o",
+    defaultDurationMinutes: 120,
+    allowDurationOverride: true,
+    active: true
+  },
+  {
+    id: "manutencao_preventiva",
+    name: "Manuten\xE7\xE3o Preventiva",
+    category: "Manuten\xE7\xE3o",
+    defaultDurationMinutes: 90,
+    allowDurationOverride: true,
+    active: true
+  },
+  {
+    id: "recolha_entrega",
+    name: "Recolha / Entrega",
+    category: "Log\xEDstica T\xE9cnica",
+    defaultDurationMinutes: 45,
+    allowDurationOverride: true,
+    active: true
+  },
+  {
+    id: "consultoria_empresarial",
+    name: "Atendimento Empresarial",
+    category: "Empresarial",
+    defaultDurationMinutes: 120,
+    allowDurationOverride: true,
+    active: true
+  }
+];
+var SCHEDULE_STATUS_META = {
+  rascunho: {
+    label: "Rascunho",
+    portalLabel: "Pendente de confirma\xE7\xE3o",
+    badgeClass: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
+    colorHex: "#64748b",
+    isActive: false,
+    isTerminal: false
+  },
+  pending: {
+    label: "Pendente de confirma\xE7\xE3o",
+    portalLabel: "Pendente de confirma\xE7\xE3o",
+    badgeClass: "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300",
+    colorHex: "#f59e0b",
+    isActive: true,
+    isTerminal: false
+  },
+  pendente_confirmacao: {
+    label: "Pendente de confirma\xE7\xE3o",
+    portalLabel: "Pendente de confirma\xE7\xE3o",
+    badgeClass: "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300",
+    colorHex: "#f59e0b",
+    isActive: true,
+    isTerminal: false
+  },
+  confirmado: {
+    label: "Confirmado",
+    portalLabel: "Confirmado",
+    badgeClass: "bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300",
+    colorHex: "#2563eb",
+    isActive: true,
+    isTerminal: false
+  },
+  tecnico_atribuido: {
+    label: "T\xE9cnico atribu\xEDdo",
+    portalLabel: "T\xE9cnico atribu\xEDdo",
+    badgeClass: "bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300",
+    colorHex: "#4f46e5",
+    isActive: true,
+    isTerminal: false
+  },
+  em_deslocacao: {
+    label: "Em desloca\xE7\xE3o",
+    portalLabel: "T\xE9cnico em desloca\xE7\xE3o",
+    badgeClass: "bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300",
+    colorHex: "#0284c7",
+    isActive: true,
+    isTerminal: false
+  },
+  em_atendimento: {
+    label: "Em atendimento",
+    portalLabel: "Em atendimento t\xE9cnico",
+    badgeClass: "bg-violet-100 text-violet-800 dark:bg-violet-950/60 dark:text-violet-300",
+    colorHex: "#7c3aed",
+    isActive: true,
+    isTerminal: false
+  },
+  concluido: {
+    label: "Conclu\xEDdo",
+    portalLabel: "Conclu\xEDdo",
+    badgeClass: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300",
+    colorHex: "#059669",
+    isActive: false,
+    isTerminal: true
+  },
+  converted: {
+    label: "Conclu\xEDdo / OS Gerada",
+    portalLabel: "Convertido em Ordem de Servi\xE7o",
+    badgeClass: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300",
+    colorHex: "#059669",
+    isActive: false,
+    isTerminal: true
+  },
+  reagendado: {
+    label: "Reagendado",
+    portalLabel: "Reagendado",
+    badgeClass: "bg-cyan-100 text-cyan-800 dark:bg-cyan-950/60 dark:text-cyan-300",
+    colorHex: "#0891b2",
+    isActive: true,
+    isTerminal: false
+  },
+  cancelled: {
+    label: "Cancelado",
+    portalLabel: "Cancelado",
+    badgeClass: "bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300",
+    colorHex: "#e11d48",
+    isActive: false,
+    isTerminal: true
+  },
+  cancelado: {
+    label: "Cancelado",
+    portalLabel: "Cancelado",
+    badgeClass: "bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300",
+    colorHex: "#e11d48",
+    isActive: false,
+    isTerminal: true
+  },
+  cliente_ausente: {
+    label: "Cliente ausente",
+    portalLabel: "Cliente ausente",
+    badgeClass: "bg-orange-100 text-orange-800 dark:bg-orange-950/60 dark:text-orange-300",
+    colorHex: "#ea580c",
+    isActive: false,
+    isTerminal: false
+  }
+};
+function normalizeScheduleStatus(status) {
+  const s = String(status || "pending").trim().toLowerCase();
+  if (s === "pendente") return "pending";
+  if (s === "cancelado") return "cancelled";
+  if (s in SCHEDULE_STATUS_META) {
+    return s;
+  }
+  return "pending";
+}
+function getScheduleStatusMeta(status) {
+  const key = normalizeScheduleStatus(status);
+  return SCHEDULE_STATUS_META[key] || SCHEDULE_STATUS_META.pending;
+}
+function getScheduleStatusLabel(status, forPortal = false) {
+  const meta = getScheduleStatusMeta(status);
+  return forPortal ? meta.portalLabel : meta.label;
+}
+function isScheduleCancelledStatus(status) {
+  const s = String(status || "").trim().toLowerCase();
+  return s === "cancelled" || s === "cancelado";
+}
+function isScheduleCompletedStatus(status) {
+  const s = String(status || "").trim().toLowerCase();
+  return s === "concluido" || s === "converted";
+}
+function isScheduleActiveBlockingStatus(status) {
+  const s = String(status || "").trim().toLowerCase();
+  return !["rascunho", "cancelled", "cancelado", "concluido", "converted", "cliente_ausente"].includes(s);
+}
+function isSchedulePendingConfirmation(status) {
+  const s = String(status || "").trim().toLowerCase();
+  return s === "rascunho" || s === "pending" || s === "pendente" || s === "pendente_confirmacao";
+}
+var VALID_TRANSITIONS = {
+  rascunho: ["pending", "pendente_confirmacao", "confirmado", "cancelled", "cancelado"],
+  pending: ["confirmado", "tecnico_atribuido", "reagendado", "cancelled", "cancelado"],
+  pendente_confirmacao: ["confirmado", "tecnico_atribuido", "reagendado", "cancelled", "cancelado"],
+  confirmado: [
+    "tecnico_atribuido",
+    "em_deslocacao",
+    "em_atendimento",
+    "concluido",
+    "converted",
+    "reagendado",
+    "cliente_ausente",
+    "cancelled",
+    "cancelado"
+  ],
+  tecnico_atribuido: [
+    "em_deslocacao",
+    "em_atendimento",
+    "concluido",
+    "converted",
+    "reagendado",
+    "cliente_ausente",
+    "cancelled",
+    "cancelado"
+  ],
+  reagendado: [
+    "confirmado",
+    "tecnico_atribuido",
+    "em_deslocacao",
+    "em_atendimento",
+    "reagendado",
+    "cancelled",
+    "cancelado"
+  ],
+  em_deslocacao: ["em_atendimento", "concluido", "cliente_ausente", "reagendado", "cancelled", "cancelado"],
+  em_atendimento: ["concluido", "converted", "cliente_ausente", "reagendado", "cancelled", "cancelado"],
+  cliente_ausente: ["reagendado", "confirmado", "cancelled", "cancelado"],
+  concluido: ["converted"],
+  converted: [],
+  cancelled: ["reagendado"],
+  cancelado: ["reagendado"]
+};
+var TECHNICIAN_ALLOWED_TARGETS = /* @__PURE__ */ new Set([
+  "em_deslocacao",
+  "em_atendimento",
+  "concluido",
+  "cliente_ausente"
+]);
+function canTransitionScheduleStatus(currentStatus, nextStatus, userRole, isAssignedTechnician = false) {
+  const curr = normalizeScheduleStatus(currentStatus);
+  const next = normalizeScheduleStatus(nextStatus);
+  if (curr === next) {
+    return { allowed: true };
+  }
+  const role = String(userRole || "").trim().toLowerCase();
+  const validTargets = VALID_TRANSITIONS[curr] || [];
+  if (!validTargets.includes(next)) {
+    return {
+      allowed: false,
+      reason: `Transi\xE7\xE3o de '${getScheduleStatusLabel(curr)}' para '${getScheduleStatusLabel(next)}' n\xE3o \xE9 permitida.`
+    };
+  }
+  if (role === "tecnico") {
+    if (!isAssignedTechnician) {
+      return {
+        allowed: false,
+        reason: "O t\xE9cnico apenas pode atualizar estados de agendamentos em que esteja atribu\xEDdo."
+      };
+    }
+    if (!TECHNICIAN_ALLOWED_TARGETS.has(next)) {
+      return {
+        allowed: false,
+        reason: "O perfil T\xE9cnico n\xE3o tem permiss\xE3o administrativa para esta transi\xE7\xE3o de estado."
+      };
+    }
+  }
+  if ((curr === "cancelled" || curr === "cancelado") && next === "reagendado") {
+    if (!["admin", "gerente", "gestor"].includes(role)) {
+      return {
+        allowed: false,
+        reason: "Apenas gest\xE3o ou administradores podem reabrir um agendamento cancelado."
+      };
+    }
+  }
+  return { allowed: true };
+}
+function buildStatusHistoryEntry(params) {
+  const ts = params.changedAt || params.timestamp || (/* @__PURE__ */ new Date()).toISOString();
+  return {
+    ...params.fromStatus !== void 0 ? { fromStatus: params.fromStatus } : {},
+    toStatus: params.toStatus,
+    changedAt: ts,
+    timestamp: ts,
+    changedByUid: params.changedByUid,
+    changedByName: params.changedByName || "Sistema",
+    ...params.changedByRole ? { changedByRole: params.changedByRole } : {},
+    ...params.reason ? { reason: params.reason } : {},
+    ...params.notes ? { notes: params.notes } : {}
+  };
+}
+function getDefaultDurationForServiceType(serviceType, configs = DEFAULT_SERVICE_TYPE_CONFIGS) {
+  if (!serviceType) return 60;
+  const normalized = serviceType.trim().toLowerCase();
+  const matched = configs.find(
+    (c) => c.id.toLowerCase() === normalized || c.name.trim().toLowerCase() === normalized || normalized.includes(c.name.trim().toLowerCase().split(" ")[0])
+  );
+  return matched ? matched.defaultDurationMinutes : 60;
+}
+function combineLuandaDateAndTime(dateStr, timeStr = "09:00") {
+  const cleanDate = (dateStr || "").trim().slice(0, 10);
+  const cleanTime = /^\d{2}:\d{2}$/.test((timeStr || "").trim()) ? timeStr.trim() : "09:00";
+  const parsed = /* @__PURE__ */ new Date(`${cleanDate}T${cleanTime}:00+01:00`);
+  if (isNaN(parsed.getTime())) {
+    return (/* @__PURE__ */ new Date()).toISOString();
+  }
+  return parsed.toISOString();
+}
+function computeEndIso(startIso, durationMinutes = 60) {
+  const startMs = Date.parse(startIso);
+  const safeDuration = Math.max(15, Number(durationMinutes) || 60);
+  if (isNaN(startMs)) {
+    return new Date(Date.now() + safeDuration * 6e4).toISOString();
+  }
+  return new Date(startMs + safeDuration * 6e4).toISOString();
+}
+function getLuandaDateParts(iso) {
+  const ms = Date.parse(iso);
+  if (isNaN(ms)) {
+    return { dateKey: "", timeStr: "09:00", minutesOfDay: 540 };
+  }
+  const luanda = new Date(ms + LUANDA_OFFSET_MS);
+  const year = luanda.getUTCFullYear();
+  const month = String(luanda.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(luanda.getUTCDate()).padStart(2, "0");
+  const hours = luanda.getUTCHours();
+  const mins = luanda.getUTCMinutes();
+  return {
+    dateKey: `${year}-${month}-${day}`,
+    timeStr: `${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}`,
+    minutesOfDay: hours * 60 + mins
+  };
+}
+function formatLuandaTime(iso) {
+  if (!iso) return "--:--";
+  const ms = Date.parse(iso);
+  if (isNaN(ms)) return "--:--";
+  return getLuandaDateParts(iso).timeStr;
+}
+function getInitials(name) {
+  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+function normalizePhoneDigitsForDedup(phone) {
+  const digits = String(phone || "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("244") && digits.length > 9) {
+    return digits.slice(3);
+  }
+  return digits;
+}
+var normalizePhoneDigits = normalizePhoneDigitsForDedup;
+function isEligibleTechnicianEmployee(emp) {
+  if (!emp) return false;
+  if (emp.status === "inactive") return false;
+  return true;
+}
+function buildScheduleTeamSummary(team = [], fallbackTechnicianId, employees = []) {
+  const empById = new Map(employees.map((e) => [e.id, e]));
+  const empByName = new Map(
+    employees.map((e) => [String(e.name || "").trim().toLowerCase(), e])
+  );
+  const normalizedTeam = [];
+  const seenIds = /* @__PURE__ */ new Set();
+  for (const raw of team) {
+    const emp = (raw.id ? empById.get(raw.id) : void 0) || (raw.name ? empByName.get(raw.name.trim().toLowerCase()) : void 0);
+    const resolvedId = raw.id || emp?.id;
+    const resolvedName = (raw.name || emp?.name || "").trim();
+    if (!resolvedName && !resolvedId) continue;
+    const dedupKey = resolvedId || resolvedName.toLowerCase();
+    if (seenIds.has(dedupKey)) continue;
+    seenIds.add(dedupKey);
+    normalizedTeam.push({
+      id: resolvedId,
+      name: resolvedName,
+      role: raw.role || emp?.function || emp?.role || "T\xE9cnico",
+      specialty: raw.specialty || emp?.specialty || emp?.specialties?.join(", ") || emp?.function || emp?.department || void 0,
+      percentage: Number.isFinite(Number(raw.percentage)) ? Number(raw.percentage) : 100,
+      photoUrl: emp?.photoUrl || raw.photoUrl || void 0,
+      isResponsible: Boolean(raw.isResponsible),
+      assignmentRole: raw.assignmentRole || (raw.isResponsible ? "responsavel" : "membro")
+    });
+  }
+  if (normalizedTeam.length === 0 && fallbackTechnicianId) {
+    const emp = empById.get(fallbackTechnicianId);
+    if (emp) {
+      normalizedTeam.push({
+        id: emp.id,
+        name: emp.name,
+        role: emp.function || emp.role || "T\xE9cnico Respons\xE1vel",
+        specialty: emp.specialty || emp.specialties?.join(", ") || emp.function || emp.department || void 0,
+        percentage: 100,
+        photoUrl: emp.photoUrl || void 0,
+        isResponsible: true,
+        assignmentRole: "responsavel"
+      });
+    }
+  }
+  if (normalizedTeam.length > 0 && !normalizedTeam.some((m) => m.isResponsible)) {
+    normalizedTeam[0].isResponsible = true;
+    normalizedTeam[0].assignmentRole = "responsavel";
+  } else if (normalizedTeam.filter((m) => m.isResponsible).length > 1) {
+    let foundFirst = false;
+    for (const m of normalizedTeam) {
+      if (m.isResponsible) {
+        if (!foundFirst) {
+          foundFirst = true;
+          m.assignmentRole = "responsavel";
+        } else {
+          m.isResponsible = false;
+          m.assignmentRole = "membro";
+        }
+      }
+    }
+  }
+  const responsible = normalizedTeam.find((m) => m.isResponsible) || normalizedTeam[0];
+  const technicianIds = normalizedTeam.map((m) => m.id).filter((id) => Boolean(id));
+  const technicianNames = normalizedTeam.map((m) => m.name).filter((n) => Boolean(n));
+  return {
+    team: normalizedTeam,
+    technicianId: responsible?.id || fallbackTechnicianId,
+    technicianName: responsible?.name || technicianNames[0] || void 0,
+    technicianIds,
+    technicianNames
+  };
+}
+function buildSanitizedPortalScheduleView(schedule, employees = [], companyInfo) {
+  const empById = new Map(employees.map((e) => [e.id, e]));
+  const normalizedStatus = normalizeScheduleStatus(schedule.status);
+  const isPending = isSchedulePendingConfirmation(normalizedStatus);
+  const isTechConfirmed = !isPending && schedule.technicianAssignmentStatus === "confirmed" && (schedule.team && schedule.team.length > 0 || Boolean(schedule.technicianId));
+  const assignedTechnicians = isTechConfirmed ? buildScheduleTeamSummary(schedule.team || [], schedule.technicianId, employees).team.map(
+    (m) => {
+      const realEmp = m.id ? empById.get(m.id) : void 0;
+      return {
+        name: realEmp?.name || m.name,
+        role: realEmp?.function || m.role || "T\xE9cnico Especialista",
+        specialty: realEmp?.department || m.specialty,
+        photoUrl: realEmp?.photoUrl || m.photoUrl || null,
+        initials: getInitials(realEmp?.name || m.name),
+        isResponsible: Boolean(m.isResponsible)
+      };
+    }
+  ) : [];
+  const durationMinutes = schedule.durationMinutes || (schedule.endDate ? Math.max(
+    15,
+    Math.round(
+      (Date.parse(schedule.endDate) - Date.parse(schedule.scheduledDate)) / 6e4
+    )
+  ) : getDefaultDurationForServiceType(schedule.serviceType));
+  const history = (schedule.statusHistory || []).map((entry) => ({
+    statusLabel: getScheduleStatusLabel(entry.toStatus, true),
+    changedAt: entry.changedAt,
+    ...entry.reason ? { reason: entry.reason } : {}
+  }));
+  const isTerminal = isScheduleCancelledStatus(normalizedStatus) || isScheduleCompletedStatus(normalizedStatus);
+  return {
+    id: schedule.id,
+    scheduleNumber: schedule.scheduleNumber || schedule.osNumber,
+    osNumber: schedule.osNumber,
+    status: normalizedStatus,
+    statusLabel: getScheduleStatusLabel(normalizedStatus, true),
+    isPendingConfirmation: isPending,
+    scheduledDate: schedule.scheduledDate,
+    endDate: schedule.endDate || computeEndIso(schedule.scheduledDate, durationMinutes),
+    durationMinutes,
+    timezone: schedule.timezone || COMPANY_TIMEZONE,
+    serviceType: schedule.serviceType,
+    locationType: schedule.locationType,
+    location: schedule.addressDetails?.address || schedule.address || schedule.location || "A confirmar",
+    arrivalInstructions: schedule.addressDetails?.arrivalInstructions,
+    device: schedule.device,
+    defect: schedule.defect,
+    observations: schedule.observations || "",
+    technicianConfirmed: isTechConfirmed,
+    technicianAssignmentMessage: isPending ? "Pendente de confirma\xE7\xE3o" : isTechConfirmed ? assignedTechnicians.length > 1 ? "Equipa t\xE9cnica confirmada" : "T\xE9cnico confirmado" : "Atribui\xE7\xE3o t\xE9cnica provis\xF3ria \u2014 aguardando confirma\xE7\xE3o operacional",
+    assignedTechnicians,
+    history,
+    companyContact: {
+      name: companyInfo?.name || "Ama Tec",
+      phone: companyInfo?.phone || "+244 922 018 397",
+      email: companyInfo?.email || "geral@amatec.ao",
+      address: companyInfo?.address || "Luanda, Angola"
+    },
+    canRequestChange: !isTerminal,
+    rescheduleRequest: schedule.rescheduleRequest || null,
+    cancelRequest: schedule.cancelRequest || null
+  };
+}
+function computeSlotLockKeys(companyIdOrTechIds, techIdsOrStartIso, startOrEndIso, maybeEndIso) {
+  const companyId = Array.isArray(companyIdOrTechIds) ? "amatec" : companyIdOrTechIds;
+  const technicianIds = Array.isArray(companyIdOrTechIds) ? companyIdOrTechIds : Array.isArray(techIdsOrStartIso) ? techIdsOrStartIso : [];
+  const startIso = Array.isArray(companyIdOrTechIds) ? techIdsOrStartIso : startOrEndIso;
+  const endIso = Array.isArray(companyIdOrTechIds) ? startOrEndIso : maybeEndIso || computeEndIso(startIso, 60);
+  const startMs = Date.parse(startIso);
+  const endMs = Date.parse(endIso);
+  if (isNaN(startMs) || isNaN(endMs) || endMs <= startMs || technicianIds.length === 0) {
+    return [];
+  }
+  const slotMs = 30 * 60 * 1e3;
+  const firstBucket = Math.floor(startMs / slotMs) * slotMs;
+  const keys = [];
+  const safeCompany = (companyId || "amatec").replace(/[^a-zA-Z0-9_-]/g, "_");
+  for (const rawTechId of Array.from(new Set(technicianIds.filter(Boolean)))) {
+    const safeTech = rawTechId.replace(/[^a-zA-Z0-9_-]/g, "_");
+    for (let t = firstBucket; t < endMs; t += slotMs) {
+      const parts = getLuandaDateParts(new Date(t).toISOString());
+      const bucketLabel = `${parts.dateKey}_${parts.timeStr.replace(":", "-")}`;
+      keys.push(`${safeCompany}__${safeTech}__${bucketLabel}`);
+    }
+  }
+  return keys;
+}
+function getScheduleAssignedTechIds(schedule) {
+  const ids = /* @__PURE__ */ new Set();
+  if (schedule.technicianId) ids.add(schedule.technicianId);
+  if (Array.isArray(schedule.technicianIds)) {
+    schedule.technicianIds.forEach((id) => id && ids.add(id));
+  }
+  if (Array.isArray(schedule.team)) {
+    schedule.team.forEach((m) => m.id && ids.add(m.id));
+  }
+  return Array.from(ids);
+}
+function checkScheduleAvailability(input) {
+  const {
+    startIso,
+    endIso,
+    technicianIds,
+    excludeScheduleId,
+    schedules,
+    employees,
+    leaveRequests = [],
+    serviceOrders = [],
+    workBlocks = []
+  } = input;
+  const targetStart = Date.parse(startIso);
+  const targetEnd = Date.parse(endIso);
+  const conflicts = [];
+  const warnings = [];
+  const limitations = [];
+  const perTechnician = {};
+  if (isNaN(targetStart) || isNaN(targetEnd) || targetEnd <= targetStart) {
+    return {
+      available: false,
+      ok: false,
+      conflicts: [],
+      warnings: ["Intervalo hor\xE1rio inv\xE1lido para verifica\xE7\xE3o de disponibilidade."],
+      limitations: [],
+      requiresAuthorizedValidation: true,
+      perTechnician: {}
+    };
+  }
+  const empMap = new Map(employees.map((e) => [e.id, e]));
+  const uniqueTechIds = Array.from(new Set(technicianIds.filter(Boolean)));
+  if (uniqueTechIds.length === 0) {
+    limitations.push(
+      "Nenhum t\xE9cnico atribu\xEDdo ainda. O agendamento ficar\xE1 pendente de atribui\xE7\xE3o t\xE9cnica."
+    );
+  }
+  const hasExplicitWorkScheduleData = workBlocks.length > 0 || leaveRequests.length > 0;
+  if (!hasExplicitWorkScheduleData) {
+    limitations.push(
+      "Escala hor\xE1ria individual / blocos de folga n\xE3o registados no m\xF3dulo; valida\xE7\xE3o baseada nos agendamentos ativos e estado do colaborador."
+    );
+  }
+  for (const techId of uniqueTechIds) {
+    const emp = empMap.get(techId);
+    const techName = emp?.name || `T\xE9cnico ${techId}`;
+    const techConflicts = [];
+    if (!emp) {
+      techConflicts.push({
+        technicianId: techId,
+        technicianName: techName,
+        type: "employee_status",
+        referenceId: techId,
+        title: "T\xE9cnico n\xE3o encontrado na base de colaboradores",
+        startIso,
+        endIso,
+        details: "Registo de colaborador inexistente."
+      });
+    } else if (emp.status === "inactive") {
+      techConflicts.push({
+        technicianId: techId,
+        technicianName: techName,
+        type: "employee_status",
+        referenceId: techId,
+        title: "Colaborador inativo",
+        startIso,
+        endIso,
+        details: "T\xE9cnico encontra-se com estado inativo no RH."
+      });
+    } else if (emp.status === "on_leave") {
+      techConflicts.push({
+        technicianId: techId,
+        technicianName: techName,
+        type: "employee_status",
+        referenceId: techId,
+        title: "Colaborador ausente / em licen\xE7a",
+        startIso,
+        endIso,
+        details: "Estado atual no RH: Em licen\xE7a / aus\xEAncia."
+      });
+    }
+    for (const s of schedules) {
+      if (excludeScheduleId && s.id === excludeScheduleId) continue;
+      if (!isScheduleActiveBlockingStatus(s.status)) continue;
+      const assignedIds = getScheduleAssignedTechIds(s);
+      if (!assignedIds.includes(techId)) continue;
+      const sStart = Date.parse(s.scheduledDate);
+      if (isNaN(sStart)) continue;
+      const sEnd = s.endDate ? Date.parse(s.endDate) : sStart + (s.durationMinutes || getDefaultDurationForServiceType(s.serviceType)) * 6e4;
+      if (sStart < targetEnd && sEnd > targetStart) {
+        techConflicts.push({
+          technicianId: techId,
+          technicianName: techName,
+          type: "schedule_overlap",
+          referenceId: s.id,
+          title: `Agendamento ${s.scheduleNumber || s.osNumber || s.id} (${s.clientName})`,
+          startIso: s.scheduledDate,
+          endIso: new Date(sEnd).toISOString(),
+          details: `${formatLuandaTime(s.scheduledDate)}\u2013${formatLuandaTime(
+            new Date(sEnd).toISOString()
+          )} \u2022 ${s.device}`
+        });
+      }
+    }
+    const targetDayKey = getLuandaDateParts(startIso).dateKey;
+    const endDayKey = getLuandaDateParts(endIso).dateKey;
+    for (const leave of leaveRequests) {
+      if (leave.employeeId !== techId) continue;
+      const lStatus = String(leave.status || "").toLowerCase();
+      if (["rejected", "cancelada", "recusada", "expirada"].includes(lStatus)) continue;
+      const lStart = (leave.startDate || "").slice(0, 10);
+      const lEnd = (leave.endDate || leave.startDate || "").slice(0, 10);
+      if (!lStart || !lEnd) continue;
+      if (lStart <= endDayKey && lEnd >= targetDayKey) {
+        techConflicts.push({
+          technicianId: techId,
+          technicianName: techName,
+          type: "leave",
+          referenceId: leave.id,
+          title: `Pedido de aus\xEAncia (${leave.type})`,
+          startIso: leave.startDate,
+          endIso: leave.endDate,
+          details: `De ${leave.startDate} at\xE9 ${leave.endDate} (${lStatus === "approved" ? "Aprovado" : "Pendente"})`
+        });
+      }
+    }
+    for (const block of workBlocks) {
+      const blockTechId = block.technicianId || block.employeeId;
+      if (blockTechId !== techId) continue;
+      const bStart = Date.parse(block.startDate);
+      const bEnd = Date.parse(block.endDate);
+      if (isNaN(bStart) || isNaN(bEnd)) continue;
+      if (bStart < targetEnd && bEnd > targetStart) {
+        const msg = block.reason || "Per\xEDodo bloqueado na agenda.";
+        techConflicts.push({
+          technicianId: techId,
+          technicianName: techName,
+          type: "work_block",
+          referenceId: block.id,
+          title: `Bloqueio (${block.type})`,
+          startIso: block.startDate,
+          endIso: block.endDate,
+          details: msg,
+          reason: msg
+        });
+      }
+    }
+    for (const os of serviceOrders) {
+      const osVisitStart = os.scheduledVisitAt || os.scheduledDate;
+      if (!osVisitStart) continue;
+      if (["entrega", "entregue", "concluido", "irreparavel", "sem_reparacao"].includes(
+        String(os.status || "").toLowerCase()
+      )) {
+        continue;
+      }
+      const assignedToOs = os.technician === techId || os.technician === techName || os.team?.some((m) => m.id === techId || m.name === techName);
+      if (!assignedToOs) continue;
+      const oStart = Date.parse(osVisitStart);
+      if (isNaN(oStart)) continue;
+      const oEnd = oStart + 60 * 6e4;
+      if (oStart < targetEnd && oEnd > targetStart) {
+        const msg = `${os.clientName} \u2014 ${os.equipmentType}`;
+        techConflicts.push({
+          technicianId: techId,
+          technicianName: techName,
+          type: "service_order_overlap",
+          referenceId: os.id,
+          title: `Visita OS ${os.osNumber || os.id}`,
+          startIso: osVisitStart,
+          endIso: new Date(oEnd).toISOString(),
+          details: msg,
+          reason: msg
+        });
+      }
+    }
+    for (const tc of techConflicts) {
+      if (!tc.reason) tc.reason = tc.details || tc.title;
+    }
+    conflicts.push(...techConflicts);
+    perTechnician[techId] = {
+      technicianId: techId,
+      technicianName: techName,
+      available: techConflicts.length === 0,
+      statusLabel: techConflicts.length === 0 ? "Dispon\xEDvel" : techConflicts[0].title,
+      conflicts: techConflicts
+    };
+  }
+  return {
+    available: conflicts.length === 0,
+    ok: conflicts.length === 0,
+    conflicts,
+    warnings,
+    limitations,
+    requiresAuthorizedValidation: limitations.length > 0 && conflicts.length === 0,
+    perTechnician
+  };
+}
+function suggestAlternativeSlotsAndTechnicians(input) {
+  const baseStartIso = input.startIso || input.requestedStartIso || (/* @__PURE__ */ new Date()).toISOString();
+  const safeDuration = Math.max(15, Number(input.durationMinutes || 60));
+  const baseEndIso = input.endIso || computeEndIso(baseStartIso, safeDuration);
+  const { technicianIds, employees, maxSlots = 5 } = input;
+  const startMs = Date.parse(baseStartIso);
+  const endMs = Date.parse(baseEndIso);
+  const durationMs = !isNaN(startMs) && !isNaN(endMs) && endMs > startMs ? endMs - startMs : safeDuration * 6e4;
+  const alternativeSlots = [];
+  if (!isNaN(startMs) && technicianIds.length > 0) {
+    const offsetsMinutes = [30, 60, 90, 120, 180, 240];
+    for (const offset of offsetsMinutes) {
+      if (alternativeSlots.length >= maxSlots) break;
+      const candStart = new Date(startMs + offset * 6e4);
+      const parts = getLuandaDateParts(candStart.toISOString());
+      if (parts.minutesOfDay < 8 * 60 || parts.minutesOfDay > 18 * 60) continue;
+      const candEnd = new Date(candStart.getTime() + durationMs);
+      const res = checkScheduleAvailability({
+        ...input,
+        startIso: candStart.toISOString(),
+        endIso: candEnd.toISOString()
+      });
+      if (res.available) {
+        alternativeSlots.push({
+          startIso: candStart.toISOString(),
+          endIso: candEnd.toISOString(),
+          dateKey: parts.dateKey,
+          timeLabel: `${parts.dateKey} \xE0s ${parts.timeStr}`
+        });
+      }
+    }
+    if (alternativeSlots.length < maxSlots) {
+      const nextDay = new Date(startMs + 24 * 60 * 6e4);
+      const nextDateKey = getLuandaDateParts(nextDay.toISOString()).dateKey;
+      for (const tStr of ["09:00", "11:00", "14:00"]) {
+        if (alternativeSlots.length >= maxSlots) break;
+        const candStartIso = combineLuandaDateAndTime(nextDateKey, tStr);
+        const candEndIso = computeEndIso(candStartIso, Math.round(durationMs / 6e4));
+        const res = checkScheduleAvailability({
+          ...input,
+          startIso: candStartIso,
+          endIso: candEndIso
+        });
+        if (res.available) {
+          alternativeSlots.push({
+            startIso: candStartIso,
+            endIso: candEndIso,
+            dateKey: nextDateKey,
+            timeLabel: `${nextDateKey} \xE0s ${tStr}`
+          });
+        }
+      }
+    }
+  }
+  const availableTechnicians = employees.filter((emp) => {
+    if (!isEligibleTechnicianEmployee(emp) || emp.status === "on_leave") return false;
+    const res = checkScheduleAvailability({
+      ...input,
+      startIso: baseStartIso,
+      endIso: baseEndIso,
+      technicianIds: [emp.id]
+    });
+    return res.available;
+  });
+  return {
+    alternativeSlots,
+    suggestedSlots: alternativeSlots,
+    availableTechnicians,
+    suggestedTechnicians: availableTechnicians
+  };
+}
+function generateScheduleCode(seqOrExisting = [], year = (/* @__PURE__ */ new Date()).getFullYear()) {
+  const prefix = `AG-${year}/`;
+  if (typeof seqOrExisting === "number") {
+    const seq = Math.max(1, Math.floor(seqOrExisting));
+    return `${prefix}${String(seq).padStart(4, "0")}`;
+  }
+  let maxSeq = 0;
+  for (const s of seqOrExisting) {
+    const code = s.scheduleNumber || "";
+    if (code.startsWith(prefix)) {
+      const num = parseInt(code.slice(prefix.length), 10);
+      if (Number.isFinite(num) && num > maxSeq) maxSeq = num;
+    }
+  }
+  return `${prefix}${String(maxSeq + 1).padStart(4, "0")}`;
+}
+
+// src/utils/rbac.ts
+var normalizeRole = (role) => {
+  if (typeof role !== "string") return void 0;
+  const cleaned = role.trim().toLowerCase();
+  const valid = [
+    "admin",
+    "gerente",
+    "caixa",
+    "tecnico",
+    "vendedor",
+    "financeiro",
+    "rh",
+    "atendente",
+    "gestor"
+  ];
+  return valid.includes(cleaned) ? cleaned : void 0;
+};
+var hasPermission = (user, action) => {
+  if (!user) return false;
+  const r = normalizeRole(user.role || user.perfil || user.funcao);
+  if (!r) return false;
+  if (r === "admin") return true;
+  switch (action) {
+    case "manage_internal_documents":
+      return r === "gerente" || r === "rh";
+    case "canRequestOwnLeave":
+      return r === "tecnico" || r === "caixa" || r === "vendedor" || r === "financeiro" || r === "rh" || r === "gerente" || r === "atendente" || r === "gestor";
+    case "manage_team":
+      return false;
+    // apenas admin
+    case "view_dashboard":
+      return r === "gerente" || r === "gestor";
+    case "view_hr":
+      return r === "gerente" || r === "rh" || r === "gestor";
+    case "manage_finance":
+      return r === "financeiro" || r === "gerente";
+    case "manage_stock":
+      return r === "gerente" || r === "vendedor";
+    case "view_stock":
+      return true;
+    // Técnico e Caixa podem consultar stock e produtos
+    case "manage_patrimonio":
+      return r === "gerente";
+    case "view_patrimonio":
+      return true;
+    // Técnico pode consultar património atribuído
+    case "request_material":
+      return r === "tecnico" || r === "gerente" || r === "vendedor";
+    // Solicitar material ao armazém
+    case "physical_inventory":
+      return r === "tecnico" || r === "gerente";
+    // Realizar inventário físico
+    case "manage_invoices":
+      return r === "financeiro" || r === "gerente" || r === "vendedor" || r === "caixa";
+    case "repair_equipment":
+      return r === "tecnico" || r === "gerente";
+    case "view_clients_readonly":
+      return r === "tecnico" || r === "gerente" || r === "vendedor" || r === "financeiro" || r === "rh" || r === "caixa" || r === "atendente" || r === "gestor";
+    case "manage_schedules":
+      return r === "tecnico" || r === "gerente" || r === "vendedor" || r === "financeiro" || r === "rh" || r === "caixa" || r === "atendente" || r === "gestor";
+    case "view_schedules":
+      return r === "tecnico" || r === "gerente" || r === "vendedor" || r === "financeiro" || r === "rh" || r === "caixa" || r === "atendente" || r === "gestor";
+    case "create_schedule":
+    case "edit_schedule":
+    case "assign_schedule_technician":
+    case "cancel_schedule":
+    case "convert_schedule_to_os":
+      return r === "gerente" || r === "vendedor" || r === "caixa" || r === "atendente" || r === "gestor";
+    case "set_urgent_schedule_priority":
+    case "manage_schedule_config":
+      return r === "gerente" || r === "gestor";
+    case "update_own_schedule_status":
+      return r === "tecnico" || r === "gerente" || r === "vendedor" || r === "caixa" || r === "atendente" || r === "gestor";
+    case "admin_all":
+      return false;
+    default:
+      return false;
+  }
+};
+var canPerformAction = (role, action) => {
+  if (!role) return false;
+  return hasPermission({ role }, action);
+};
+
+// server/lib/scheduling/schedulingHandlers.ts
+var SchedulingHttpError = class extends Error {
+  constructor(statusCode, message, details) {
+    super(message);
+    this.statusCode = statusCode;
+    this.details = details;
+  }
+};
+function getNormalizedRole(role) {
+  const r = String(role || "tecnico").toLowerCase();
+  if (r === "admin" || r === "gerente" || r === "financeiro" || r === "caixa" || r === "vendedor" || r === "atendente" || r === "tecnico" || r === "rh" || r === "gestor") {
+    return r;
+  }
+  return "tecnico";
+}
+function cleanFirestoreObject(obj) {
+  const result = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== void 0) {
+      result[k] = v;
+    }
+  }
+  return result;
+}
+async function loadAvailabilityContext(adminDb) {
+  const [schedulesSnap, leavesSnap, blocksSnap, employeesSnap, ordersSnap] = await Promise.all([
+    adminDb.collection("serviceSchedules").get(),
+    adminDb.collection("leaveRequests").get(),
+    adminDb.collection("schedule_blocks").get(),
+    adminDb.collection("employees").get(),
+    adminDb.collection("serviceOrders").where("status", "in", ["aberto", "diagnostico", "aprovacao", "reparacao", "teste"]).get().catch(() => ({ docs: [] }))
+  ]);
+  const schedules = schedulesSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const leaveRequests = leavesSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const workBlocks = blocksSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const employees = employeesSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const serviceOrders = (ordersSnap.docs || []).map((d) => ({ id: d.id, ...d.data() }));
+  return { schedules, leaveRequests, workBlocks, employees, serviceOrders };
+}
+function getNotificationChannelStatus() {
+  const emailConfigured = Boolean(process.env.RESEND_API_KEY);
+  const whatsappConfigured = Boolean(
+    process.env.WHATSAPP_API_KEY && process.env.WHATSAPP_PHONE_NUMBER_ID
+  );
+  const smsConfigured = Boolean(
+    process.env.SMS_API_KEY || process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN
+  );
+  return {
+    inApp: {
+      configured: true,
+      provider: "Firestore Notifications",
+      status: "operational"
+    },
+    email: {
+      configured: emailConfigured,
+      provider: "Resend",
+      status: emailConfigured ? "operational" : "not_configured",
+      missingEnvVars: emailConfigured ? [] : ["RESEND_API_KEY"],
+      instructions: emailConfigured ? "Canal Email pronto para envio." : "Configure RESEND_API_KEY (e opcionalmente EMAIL_FROM) nas vari\xE1veis de ambiente do servidor."
+    },
+    whatsapp: {
+      configured: whatsappConfigured,
+      provider: "Meta WhatsApp Cloud API",
+      status: whatsappConfigured ? "operational" : "not_configured",
+      missingEnvVars: [
+        ...!process.env.WHATSAPP_API_KEY ? ["WHATSAPP_API_KEY"] : [],
+        ...!process.env.WHATSAPP_PHONE_NUMBER_ID ? ["WHATSAPP_PHONE_NUMBER_ID"] : []
+      ],
+      instructions: whatsappConfigured ? "Canal WhatsApp Cloud API ativo." : "Configure WHATSAPP_API_KEY e WHATSAPP_PHONE_NUMBER_ID para envio real via Meta WhatsApp Cloud API."
+    },
+    sms: {
+      configured: smsConfigured,
+      provider: "SMS Gateway",
+      status: smsConfigured ? "operational" : "not_configured",
+      missingEnvVars: smsConfigured ? [] : ["SMS_API_KEY"],
+      instructions: smsConfigured ? "Canal SMS ativo." : "Gateway SMS n\xE3o configurado. Configure SMS_API_KEY ou Twilio no servidor."
+    }
+  };
+}
+async function dispatchScheduleNotificationServer(adminDb, params) {
+  const safeKey = String(params.idempotencyKey || `${params.eventType}_${params.scheduleId || Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 120);
+  const docId = `notif_${safeKey}`;
+  const notifRef = adminDb.collection("notifications").doc(docId);
+  const existing = await notifRef.get();
+  if (existing.exists) {
+    return {
+      id: docId,
+      alreadyDispatched: true,
+      inAppSaved: true,
+      channelResults: existing.data()?.channelResults || {}
+    };
+  }
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const channelStatus = getNotificationChannelStatus();
+  const requestedChannels = params.channels && params.channels.length > 0 ? params.channels : ["in_app"];
+  const channelResults = {
+    in_app: { status: "sent", sentAt: nowIso }
+  };
+  const blockCommercialWa = Boolean(params.isInternalApproval && !params.allowCommercialWhatsApp);
+  if (requestedChannels.includes("email")) {
+    if (!params.recipientEmail) {
+      channelResults.email = { status: "skipped", reason: "Destinat\xE1rio sem email registado." };
+    } else if (!channelStatus.email.configured) {
+      channelResults.email = {
+        status: "not_configured",
+        missingEnvVars: channelStatus.email.missingEnvVars,
+        reason: channelStatus.email.instructions
+      };
+    } else {
+      try {
+        const resend = new Resend(process.env.RESEND_API_KEY);
+        const sendRes = await resend.emails.send({
+          from: process.env.EMAIL_FROM || "Ama Tec 365 <onboarding@resend.dev>",
+          to: params.recipientEmail,
+          subject: params.title,
+          html: `<div style="font-family:sans-serif;padding:16px"><h2>${params.title}</h2><p>${params.message}</p></div>`
+        });
+        channelResults.email = sendRes.error ? { status: "failed", reason: sendRes.error.message } : { status: "sent", sentAt: nowIso, providerId: sendRes.data?.id };
+      } catch (err) {
+        channelResults.email = { status: "failed", reason: err?.message || "Erro ao enviar email" };
+      }
+    }
+  }
+  if (requestedChannels.includes("whatsapp")) {
+    if (blockCommercialWa) {
+      channelResults.whatsapp = {
+        status: "blocked_policy",
+        reason: "Aprova\xE7\xF5es internas s\xE3o encaminhadas apenas aos destinat\xE1rios internos autorizados."
+      };
+    } else if (!params.recipientPhone) {
+      channelResults.whatsapp = { status: "skipped", reason: "Destinat\xE1rio sem contacto WhatsApp registado." };
+    } else if (!channelStatus.whatsapp.configured) {
+      channelResults.whatsapp = {
+        status: "not_configured",
+        missingEnvVars: channelStatus.whatsapp.missingEnvVars,
+        reason: channelStatus.whatsapp.instructions
+      };
+    } else {
+      try {
+        const toDigits = normalizePhoneDigits(params.recipientPhone);
+        const formattedTo = toDigits.length === 9 ? `244${toDigits}` : toDigits;
+        const response = await fetch(
+          `https://graph.facebook.com/v19.0/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${process.env.WHATSAPP_API_KEY}`,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+              messaging_product: "whatsapp",
+              to: formattedTo,
+              type: "text",
+              text: { body: `${params.title}
+
+${params.message}` }
+            })
+          }
+        );
+        const json = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          channelResults.whatsapp = {
+            status: "failed",
+            reason: json?.error?.message || `HTTP ${response.status}`
+          };
+        } else {
+          channelResults.whatsapp = {
+            status: "sent",
+            sentAt: nowIso,
+            providerId: json?.messages?.[0]?.id || null
+          };
+        }
+      } catch (err) {
+        channelResults.whatsapp = { status: "failed", reason: err?.message || "Erro WhatsApp" };
+      }
+    }
+  }
+  if (requestedChannels.includes("sms")) {
+    channelResults.sms = {
+      status: channelStatus.sms.configured ? "queued" : "not_configured",
+      missingEnvVars: channelStatus.sms.missingEnvVars,
+      reason: channelStatus.sms.instructions
+    };
+  }
+  const notifDoc = cleanFirestoreObject({
+    companyId: params.companyId || "amatec",
+    idempotencyKey: safeKey,
+    eventType: params.eventType,
+    scheduleId: params.scheduleId || null,
+    scheduleNumber: params.scheduleNumber || null,
+    title: params.title,
+    message: params.message,
+    type: "schedule",
+    category: "agendamentos",
+    targetRoles: params.targetRoles || ["admin", "gerente", "atendente"],
+    targetUserIds: params.targetUserIds || [],
+    clientId: params.clientId || null,
+    clientName: params.clientName || null,
+    read: false,
+    source: "scheduling_module",
+    channelResults,
+    createdAt: nowIso
+  });
+  await notifRef.set(notifDoc);
+  return {
+    id: docId,
+    alreadyDispatched: false,
+    inAppSaved: true,
+    channelResults
+  };
+}
+async function checkAvailabilityServer(adminDb, payload) {
+  const startIso = String(payload.scheduledDate || "").trim();
+  if (!startIso || isNaN(Date.parse(startIso))) {
+    throw new SchedulingHttpError(400, "Data e hora de in\xEDcio inv\xE1lidas.");
+  }
+  const duration = Math.max(15, Number(payload.durationMinutes || 90));
+  const endIso = payload.endDate && !isNaN(Date.parse(payload.endDate)) ? payload.endDate : computeEndIso(startIso, duration);
+  const techIds = Array.from(new Set((payload.technicianIds || []).map((id) => String(id).trim()).filter(Boolean)));
+  const context = await loadAvailabilityContext(adminDb);
+  const result = checkScheduleAvailability({
+    technicianIds: techIds,
+    startIso,
+    endIso,
+    excludeScheduleId: payload.excludeScheduleId || null,
+    schedules: context.schedules,
+    leaveRequests: context.leaveRequests,
+    workBlocks: context.workBlocks,
+    employees: context.employees,
+    serviceOrders: context.serviceOrders
+  });
+  const suggestions = suggestAlternativeSlotsAndTechnicians({
+    requestedStartIso: startIso,
+    durationMinutes: duration,
+    technicianIds: techIds,
+    excludeScheduleId: payload.excludeScheduleId || null,
+    schedules: context.schedules,
+    leaveRequests: context.leaveRequests,
+    workBlocks: context.workBlocks,
+    employees: context.employees,
+    serviceOrders: context.serviceOrders
+  });
+  return {
+    ...result,
+    ...suggestions
+  };
+}
+async function createScheduleServer(adminDb, operator, payload) {
+  const role = getNormalizedRole(operator.role);
+  if (!canPerformAction(role, "create_schedule")) {
+    throw new SchedulingHttpError(403, `O perfil '${role}' n\xE3o tem permiss\xE3o para criar agendamentos.`);
+  }
+  const requestedPriority = String(payload.priority || "normal").toLowerCase();
+  if (requestedPriority === "urgente" && !canPerformAction(role, "set_urgent_schedule_priority")) {
+    throw new SchedulingHttpError(403, "Apenas Administra\xE7\xE3o ou Ger\xEAncia pode definir prioridade 'Urgente'.");
+  }
+  let clientId = String(payload.clientId || "").trim();
+  let clientData = null;
+  if (clientId) {
+    const clientSnap = await adminDb.collection("clients").doc(clientId).get();
+    if (!clientSnap.exists) {
+      throw new SchedulingHttpError(404, `Cliente '${clientId}' n\xE3o encontrado.`);
+    }
+    clientData = clientSnap.data() || {};
+  } else if (payload.newClient && typeof payload.newClient === "object") {
+    const nc = payload.newClient;
+    const ncName = String(nc.name || "").trim();
+    const ncPhone = String(nc.phone || "").trim();
+    if (!ncName || !ncPhone) {
+      throw new SchedulingHttpError(400, "Nome e telefone do novo cliente s\xE3o obrigat\xF3rios.");
+    }
+    const phoneDigits = normalizePhoneDigits(ncPhone);
+    if (phoneDigits.length < 7) {
+      throw new SchedulingHttpError(400, "Telefone do cliente inv\xE1lido (m\xEDnimo 7 d\xEDgitos).");
+    }
+    const existingSnap = await adminDb.collection("clients").where("phoneNormalized", "==", phoneDigits).limit(1).get();
+    if (!existingSnap.empty) {
+      const existingDoc = existingSnap.docs[0];
+      clientId = existingDoc.id;
+      clientData = existingDoc.data();
+    } else {
+      const nowClientIso = (/* @__PURE__ */ new Date()).toISOString();
+      const newClientPayload = cleanFirestoreObject({
+        name: ncName,
+        phone: ncPhone,
+        phoneNormalized: phoneDigits,
+        whatsapp: String(nc.whatsapp || ncPhone).trim(),
+        email: String(nc.email || "").trim(),
+        nif: String(nc.nif || "999999999").trim(),
+        clientType: nc.clientType === "empresarial" ? "empresarial" : "singular",
+        province: String(nc.province || "Luanda").trim(),
+        municipality: String(nc.municipality || "").trim(),
+        neighborhood: String(nc.neighborhood || "Geral").trim(),
+        address: String(nc.address || "").trim(),
+        companyId: operator.companyId || "amatec",
+        branchId: operator.branchId || null,
+        createdAt: nowClientIso
+      });
+      const newClientRef = await adminDb.collection("clients").add(newClientPayload);
+      clientId = newClientRef.id;
+      clientData = newClientPayload;
+    }
+  } else {
+    throw new SchedulingHttpError(400, "\xC9 necess\xE1rio selecionar um cliente existente ou registar um novo cliente.");
+  }
+  let scheduledDateIso = String(payload.scheduledDate || "").trim();
+  if (!scheduledDateIso && payload.datePart && payload.timePart) {
+    scheduledDateIso = combineLuandaDateAndTime(String(payload.datePart), String(payload.timePart));
+  }
+  if (!scheduledDateIso || isNaN(Date.parse(scheduledDateIso))) {
+    throw new SchedulingHttpError(400, "Data e hora previstas s\xE3o obrigat\xF3rias e devem ser v\xE1lidas.");
+  }
+  const durationMinutes = Math.max(15, Number(payload.durationMinutes || 90));
+  const endDateIso = payload.endDate && !isNaN(Date.parse(payload.endDate)) && Date.parse(payload.endDate) > Date.parse(scheduledDateIso) ? String(payload.endDate) : computeEndIso(scheduledDateIso, durationMinutes);
+  const context = await loadAvailabilityContext(adminDb);
+  const rawTeam = Array.isArray(payload.team) ? payload.team : [];
+  const rawTechIds = Array.from(
+    new Set(
+      [
+        ...Array.isArray(payload.technicianIds) ? payload.technicianIds : [],
+        ...rawTeam.map((m) => m?.id).filter(Boolean),
+        payload.technicianId
+      ].map((id) => String(id || "").trim()).filter(Boolean)
+    )
+  );
+  if (rawTechIds.length > 0 && !canPerformAction(role, "assign_schedule_technician")) {
+    throw new SchedulingHttpError(403, `O perfil '${role}' n\xE3o tem permiss\xE3o para atribuir t\xE9cnicos.`);
+  }
+  const resolvedTeam = [];
+  for (let i = 0; i < rawTechIds.length; i++) {
+    const tid = rawTechIds[i];
+    const emp = context.employees.find((e) => e.id === tid);
+    if (!emp) {
+      throw new SchedulingHttpError(404, `T\xE9cnico '${tid}' n\xE3o encontrado na base de funcion\xE1rios do ERP.`);
+    }
+    if (emp.status && emp.status !== "active") {
+      throw new SchedulingHttpError(400, `O funcion\xE1rio '${emp.name}' n\xE3o est\xE1 ativo no momento.`);
+    }
+    const incomingMember = rawTeam.find((m) => m?.id === tid);
+    const isResp = incomingMember?.isResponsible === true || rawTeam.every((m) => !m?.isResponsible) && i === 0;
+    resolvedTeam.push({
+      id: emp.id,
+      name: emp.name,
+      role: incomingMember?.role || (isResp ? "T\xE9cnico Respons\xE1vel" : "T\xE9cnico Auxiliar"),
+      percentage: Number(incomingMember?.percentage ?? (i === 0 ? 100 : 0)),
+      photoUrl: emp.photoUrl || void 0,
+      specialty: emp.specialty || emp.specialties?.join(", ") || emp.role,
+      isResponsible: isResp,
+      assignmentRole: isResp ? "responsavel" : "membro"
+    });
+  }
+  if (resolvedTeam.length > 0 && !resolvedTeam.some((m) => m.isResponsible)) {
+    resolvedTeam[0].isResponsible = true;
+    resolvedTeam[0].assignmentRole = "responsavel";
+  }
+  const teamSummary = buildScheduleTeamSummary(resolvedTeam);
+  const availability = checkScheduleAvailability({
+    technicianIds: teamSummary.technicianIds,
+    startIso: scheduledDateIso,
+    endIso: endDateIso,
+    schedules: context.schedules,
+    leaveRequests: context.leaveRequests,
+    workBlocks: context.workBlocks,
+    employees: context.employees,
+    serviceOrders: context.serviceOrders
+  });
+  if (!availability.ok) {
+    const suggestions = suggestAlternativeSlotsAndTechnicians({
+      requestedStartIso: scheduledDateIso,
+      durationMinutes,
+      technicianIds: teamSummary.technicianIds,
+      schedules: context.schedules,
+      leaveRequests: context.leaveRequests,
+      workBlocks: context.workBlocks,
+      employees: context.employees,
+      serviceOrders: context.serviceOrders
+    });
+    throw new SchedulingHttpError(409, "Conflito de disponibilidade detetado para o hor\xE1rio ou t\xE9cnico selecionado.", {
+      code: "AVAILABILITY_CONFLICT",
+      conflicts: availability.conflicts,
+      ...suggestions,
+      limitations: availability.limitations
+    });
+  }
+  const requestedStatus = normalizeScheduleStatus(payload.status);
+  const initialStatus = requestedStatus === "rascunho" ? "rascunho" : teamSummary.technicianIds.length > 0 && payload.technicianAssignmentStatus === "confirmed" ? "tecnico_atribuido" : requestedStatus === "confirmado" ? "confirmado" : "pending";
+  const linkedOrderId = payload.serviceOrderId ? String(payload.serviceOrderId).trim() : null;
+  let linkedOrderNumber = payload.serviceOrderNumber ? String(payload.serviceOrderNumber).trim() : null;
+  const year = (/* @__PURE__ */ new Date()).getFullYear();
+  const counterRef = adminDb.collection("counters").doc(`schedules_${year}`);
+  const scheduleRef = adminDb.collection("serviceSchedules").doc();
+  const auditRef = adminDb.collection("audit_logs").doc();
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const targetCompanyId = operator.companyId || clientData.companyId || "amatec";
+  const slotKeys = initialStatus !== "rascunho" && teamSummary.technicianIds.length > 0 ? computeSlotLockKeys(targetCompanyId, teamSummary.technicianIds, scheduledDateIso, endDateIso) : [];
+  const createdRecord = await adminDb.runTransaction(async (tx) => {
+    for (const key of slotKeys) {
+      const lockRef = adminDb.collection("schedule_slot_locks").doc(key);
+      const lockSnap = await tx.get(lockRef);
+      if (lockSnap.exists) {
+        const lockData = lockSnap.data() || {};
+        if (lockData.scheduleId && lockData.scheduleId !== scheduleRef.id) {
+          throw new SchedulingHttpError(409, "Conflito simult\xE2neo: este t\xE9cnico j\xE1 possui marca\xE7\xE3o confirmada neste bloco hor\xE1rio.", {
+            code: "CONCURRENT_SLOT_LOCK",
+            conflictLockKey: key,
+            existingScheduleId: lockData.scheduleId
+          });
+        }
+      }
+    }
+    let osRef = null;
+    if (linkedOrderId) {
+      osRef = adminDb.collection("serviceOrders").doc(linkedOrderId);
+      const osSnap = await tx.get(osRef);
+      if (!osSnap.exists) {
+        throw new SchedulingHttpError(404, `Ordem de servi\xE7o vinculada '${linkedOrderId}' n\xE3o encontrada.`);
+      }
+      const osData = osSnap.data() || {};
+      linkedOrderNumber = osData.osNumber || linkedOrderNumber || linkedOrderId;
+    }
+    const counterSnap = await tx.get(counterRef);
+    const nextSeq = counterSnap.exists ? Number(counterSnap.data()?.lastSeq || 0) + 1 : 1;
+    tx.set(counterRef, { lastSeq: nextSeq }, { merge: true });
+    const scheduleNumber = generateScheduleCode(nextSeq, year);
+    const companyId = operator.companyId || clientData.companyId || "amatec";
+    const branchId = payload.branchId !== void 0 ? payload.branchId : operator.branchId || null;
+    const defect = String(payload.defect || "").trim();
+    const desiredService = String(payload.desiredService || payload.serviceType || "").trim();
+    const deviceLabel = String(payload.device || "").trim() || [payload.equipmentType, payload.equipmentBrand, payload.equipmentModel].filter(Boolean).join(" ").trim() || desiredService || "Servi\xE7o T\xE9cnico";
+    const initialHistory = [
+      buildStatusHistoryEntry({
+        fromStatus: null,
+        toStatus: initialStatus,
+        changedByUid: operator.uid,
+        changedByName: operator.name || operator.email || "Operador",
+        changedByRole: role,
+        reason: payload.origin === "ordem_servico" ? "Agendamento criado a partir de Ordem de Servi\xE7o" : "Agendamento criado",
+        timestamp: nowIso
+      })
+    ];
+    const scheduleDoc = cleanFirestoreObject({
+      scheduleNumber,
+      osNumber: linkedOrderNumber || scheduleNumber,
+      clientId,
+      clientName: clientData.name || payload.clientName || "Cliente",
+      clientPhone: clientData.phone || clientData.whatsapp || payload.clientPhone || "",
+      clientAltPhone: payload.clientAltPhone || clientData.whatsapp || "",
+      clientEmail: clientData.email || payload.clientEmail || "",
+      origin: payload.origin || "agendamentos",
+      createdByUid: operator.uid,
+      createdByName: operator.name || operator.email || "Operador",
+      locationType: payload.locationType || "instalacoes_amatec",
+      serviceCategory: payload.serviceCategory || "Assist\xEAncia T\xE9cnica",
+      serviceType: payload.serviceType || "reparacao",
+      desiredService: desiredService || payload.serviceType || "Repara\xE7\xE3o T\xE9cnica",
+      equipmentType: payload.equipmentType || "",
+      equipmentBrand: payload.equipmentBrand || "",
+      equipmentModel: payload.equipmentModel || "",
+      equipmentSerial: payload.equipmentSerial || "",
+      device: deviceLabel,
+      defect: defect || "Diagn\xF3stico t\xE9cnico",
+      priority: requestedPriority,
+      photos: Array.isArray(payload.photos) ? payload.photos.slice(0, 6) : [],
+      observations: String(payload.observations || "").trim(),
+      specialInstructions: String(payload.specialInstructions || "").trim(),
+      scheduledDate: scheduledDateIso,
+      endDate: endDateIso,
+      durationMinutes,
+      timezone: COMPANY_TIMEZONE,
+      location: String(payload.location || payload.addressDetails?.fullAddress || clientData.address || "Instala\xE7\xF5es Ama Tec").trim(),
+      addressDetails: payload.addressDetails || {
+        fullAddress: payload.location || clientData.address || "",
+        neighborhood: clientData.neighborhood || "",
+        municipality: clientData.municipality || "",
+        province: clientData.province || "Luanda",
+        landmark: "",
+        coordinates: "",
+        arrivalInstructions: ""
+      },
+      technicianId: teamSummary.technicianId,
+      technicianName: teamSummary.technicianName,
+      technicianIds: teamSummary.technicianIds,
+      technicianNames: teamSummary.technicianNames,
+      team: resolvedTeam,
+      technicianAssignmentStatus: resolvedTeam.length > 0 && payload.technicianAssignmentStatus === "confirmed" ? "confirmed" : "provisional",
+      status: initialStatus,
+      statusHistory: initialHistory,
+      availabilityOverrideReason: payload.availabilityOverrideReason || null,
+      serviceOrderId: linkedOrderId,
+      serviceOrderNumber: linkedOrderNumber,
+      originBookingId: payload.originBookingId || null,
+      slotLockKeys: slotKeys,
+      rescheduledCount: 0,
+      companyId,
+      branchId,
+      createdAt: nowIso,
+      updatedAt: nowIso
+    });
+    tx.set(scheduleRef, scheduleDoc);
+    for (const key of slotKeys) {
+      tx.set(adminDb.collection("schedule_slot_locks").doc(key), {
+        scheduleId: scheduleRef.id,
+        scheduleNumber,
+        companyId,
+        createdAt: nowIso
+      });
+    }
+    if (osRef) {
+      tx.update(osRef, {
+        linkedScheduleId: scheduleRef.id,
+        linkedScheduleNumber: scheduleNumber,
+        scheduledDate: scheduledDateIso,
+        updatedAt: nowIso
+      });
+    }
+    tx.set(auditRef, {
+      action: "CREATE_SCHEDULE",
+      module: "schedules",
+      userId: operator.uid,
+      userName: operator.name || operator.email || "Operador",
+      companyId,
+      branchId,
+      details: {
+        scheduleId: scheduleRef.id,
+        scheduleNumber,
+        clientId,
+        origin: scheduleDoc.origin,
+        scheduledDate: scheduledDateIso,
+        technicianIds: teamSummary.technicianIds,
+        serviceOrderId: linkedOrderId
+      },
+      timestamp: nowIso,
+      createdAt: nowIso
+    });
+    return { id: scheduleRef.id, ...scheduleDoc };
+  });
+  await dispatchScheduleNotificationServer(adminDb, {
+    idempotencyKey: `sched_created_${createdRecord.id}`,
+    scheduleId: createdRecord.id,
+    scheduleNumber: createdRecord.scheduleNumber,
+    eventType: "schedule_created",
+    title: `Novo Agendamento ${createdRecord.scheduleNumber}`,
+    message: `${createdRecord.clientName} agendado para ${createdRecord.scheduledDate.slice(0, 16).replace("T", " ")} (${createdRecord.device}).`,
+    targetRoles: ["admin", "gerente", "atendente"],
+    targetUserIds: teamSummary.technicianIds,
+    clientId,
+    clientName: createdRecord.clientName,
+    recipientEmail: createdRecord.clientEmail || null,
+    recipientPhone: createdRecord.clientPhone || null,
+    channels: ["in_app"],
+    companyId: createdRecord.companyId
+  }).catch(() => null);
+  return createdRecord;
+}
+async function updateScheduleServer(adminDb, operator, scheduleId, payload) {
+  const role = getNormalizedRole(operator.role);
+  const schedRef = adminDb.collection("serviceSchedules").doc(scheduleId);
+  const snap = await schedRef.get();
+  if (!snap.exists) {
+    throw new SchedulingHttpError(404, "Agendamento n\xE3o encontrado.");
+  }
+  const existing = { id: snap.id, ...snap.data() };
+  const isAssignedTech = Boolean(
+    existing.technicianId === operator.uid || existing.technicianIds?.includes(operator.uid) || existing.team?.some((m) => m.id === operator.uid)
+  );
+  const canEditGeneral = canPerformAction(role, "edit_schedule");
+  const canTechStatusUpdate = role === "tecnico" && canPerformAction(role, "update_own_schedule_status") && isAssignedTech;
+  if (!canEditGeneral && !canTechStatusUpdate) {
+    throw new SchedulingHttpError(403, `O perfil '${role}' n\xE3o tem permiss\xE3o para alterar este agendamento.`);
+  }
+  if (role === "tecnico" && !canEditGeneral) {
+    const allowedTechKeys = /* @__PURE__ */ new Set(["status", "reason", "observations"]);
+    const keys = Object.keys(payload);
+    if (keys.some((k) => !allowedTechKeys.has(k))) {
+      throw new SchedulingHttpError(403, "T\xE9cnico s\xF3 pode atualizar o estado do atendimento e observa\xE7\xF5es nos agendamentos atribu\xEDdos.");
+    }
+  }
+  if (payload.priority === "urgente" && !canPerformAction(role, "set_urgent_schedule_priority")) {
+    throw new SchedulingHttpError(403, "Apenas Administra\xE7\xE3o ou Ger\xEAncia pode definir prioridade 'Urgente'.");
+  }
+  const nextStatus = payload.status ? normalizeScheduleStatus(payload.status) : normalizeScheduleStatus(existing.status);
+  const isReschedule = Boolean(payload.scheduledDate && payload.scheduledDate !== existing.scheduledDate) || Boolean(payload.durationMinutes && Number(payload.durationMinutes) !== Number(existing.durationMinutes || 90));
+  if (isReschedule && !String(payload.reason || "").trim()) {
+    throw new SchedulingHttpError(400, "\xC9 obrigat\xF3rio indicar o motivo do reagendamento.");
+  }
+  if (payload.status && nextStatus !== normalizeScheduleStatus(existing.status)) {
+    const check = canTransitionScheduleStatus(existing.status, nextStatus, role, isAssignedTech);
+    if (!check.allowed) {
+      throw new SchedulingHttpError(400, check.reason || "Transi\xE7\xE3o de estado inv\xE1lida.");
+    }
+  }
+  const context = await loadAvailabilityContext(adminDb);
+  let resolvedTeam = existing.team || [];
+  if (Array.isArray(payload.team) || Array.isArray(payload.technicianIds) || payload.technicianId !== void 0) {
+    if (!canPerformAction(role, "assign_schedule_technician")) {
+      throw new SchedulingHttpError(403, "Sem permiss\xE3o para alterar atribui\xE7\xE3o de t\xE9cnicos.");
+    }
+    const rawTeam = Array.isArray(payload.team) ? payload.team : [];
+    const rawIds = Array.from(
+      new Set(
+        [
+          ...Array.isArray(payload.technicianIds) ? payload.technicianIds : [],
+          ...rawTeam.map((m) => m?.id).filter(Boolean),
+          payload.technicianId
+        ].map((id) => String(id || "").trim()).filter(Boolean)
+      )
+    );
+    resolvedTeam = rawIds.map((tid, idx) => {
+      const emp = context.employees.find((e) => e.id === tid);
+      if (!emp) {
+        throw new SchedulingHttpError(404, `T\xE9cnico '${tid}' n\xE3o encontrado na base de funcion\xE1rios.`);
+      }
+      const incomingMember = rawTeam.find((m) => m?.id === tid);
+      const isResp = incomingMember?.isResponsible === true || rawTeam.every((m) => !m?.isResponsible) && idx === 0;
+      return {
+        id: emp.id,
+        name: emp.name,
+        role: incomingMember?.role || (isResp ? "T\xE9cnico Respons\xE1vel" : "T\xE9cnico Auxiliar"),
+        percentage: Number(incomingMember?.percentage ?? (idx === 0 ? 100 : 0)),
+        photoUrl: emp.photoUrl || void 0,
+        specialty: emp.specialty || emp.specialties?.join(", ") || emp.role,
+        isResponsible: isResp,
+        assignmentRole: isResp ? "responsavel" : "membro"
+      };
+    });
+  }
+  const teamSummary = buildScheduleTeamSummary(resolvedTeam);
+  const nextStartIso = String(payload.scheduledDate || existing.scheduledDate);
+  const nextDuration = Math.max(15, Number(payload.durationMinutes || existing.durationMinutes || 90));
+  const nextEndIso = payload.endDate && !isNaN(Date.parse(payload.endDate)) ? String(payload.endDate) : computeEndIso(nextStartIso, nextDuration);
+  const isActiveSchedule = nextStatus !== "cancelled" && nextStatus !== "cancelado" && nextStatus !== "rascunho";
+  if (isActiveSchedule && (isReschedule || teamSummary.technicianIds.length > 0)) {
+    const avail = checkScheduleAvailability({
+      technicianIds: teamSummary.technicianIds,
+      startIso: nextStartIso,
+      endIso: nextEndIso,
+      excludeScheduleId: scheduleId,
+      schedules: context.schedules,
+      leaveRequests: context.leaveRequests,
+      workBlocks: context.workBlocks,
+      employees: context.employees,
+      serviceOrders: context.serviceOrders
+    });
+    if (!avail.ok) {
+      const suggestions = suggestAlternativeSlotsAndTechnicians({
+        requestedStartIso: nextStartIso,
+        durationMinutes: nextDuration,
+        technicianIds: teamSummary.technicianIds,
+        excludeScheduleId: scheduleId,
+        schedules: context.schedules,
+        leaveRequests: context.leaveRequests,
+        workBlocks: context.workBlocks,
+        employees: context.employees,
+        serviceOrders: context.serviceOrders
+      });
+      throw new SchedulingHttpError(409, "Conflito de hor\xE1rio/disponibilidade ao atualizar o agendamento.", {
+        code: "AVAILABILITY_CONFLICT",
+        conflicts: avail.conflicts,
+        ...suggestions
+      });
+    }
+  }
+  const oldSlotKeys = Array.isArray(existing.slotLockKeys) ? existing.slotLockKeys : [];
+  const newSlotKeys = isActiveSchedule && teamSummary.technicianIds.length > 0 ? computeSlotLockKeys(existing.companyId || operator.companyId || "amatec", teamSummary.technicianIds, nextStartIso, nextEndIso) : [];
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const effectiveStatus = isReschedule && !payload.status ? "reagendado" : nextStatus;
+  const historyEntry = buildStatusHistoryEntry({
+    fromStatus: existing.status,
+    toStatus: effectiveStatus,
+    changedByUid: operator.uid,
+    changedByName: operator.name || operator.email || "Operador",
+    changedByRole: role,
+    reason: payload.reason || (isReschedule ? "Data/hora alterada" : void 0),
+    timestamp: nowIso
+  });
+  const updatedRecord = await adminDb.runTransaction(async (tx) => {
+    const keysToAcquire = newSlotKeys.filter((k) => !oldSlotKeys.includes(k));
+    const keysToRelease = oldSlotKeys.filter((k) => !newSlotKeys.includes(k));
+    for (const key of keysToAcquire) {
+      const lockRef = adminDb.collection("schedule_slot_locks").doc(key);
+      const lockSnap = await tx.get(lockRef);
+      if (lockSnap.exists && lockSnap.data()?.scheduleId !== scheduleId) {
+        throw new SchedulingHttpError(409, "Conflito simult\xE2neo detetado ao reservar novo hor\xE1rio.");
+      }
+    }
+    for (const key of keysToRelease) {
+      tx.delete(adminDb.collection("schedule_slot_locks").doc(key));
+    }
+    for (const key of keysToAcquire) {
+      tx.set(adminDb.collection("schedule_slot_locks").doc(key), {
+        scheduleId,
+        scheduleNumber: existing.scheduleNumber || existing.osNumber || scheduleId,
+        companyId: existing.companyId || operator.companyId || "amatec",
+        createdAt: nowIso
+      });
+    }
+    const updateDocData = cleanFirestoreObject({
+      scheduledDate: nextStartIso,
+      endDate: nextEndIso,
+      durationMinutes: nextDuration,
+      status: effectiveStatus,
+      priority: payload.priority ?? existing.priority,
+      serviceType: payload.serviceType ?? existing.serviceType,
+      serviceCategory: payload.serviceCategory ?? existing.serviceCategory,
+      desiredService: payload.desiredService ?? existing.desiredService,
+      locationType: payload.locationType ?? existing.locationType,
+      location: payload.location ?? existing.location,
+      addressDetails: payload.addressDetails ?? existing.addressDetails,
+      equipmentType: payload.equipmentType ?? existing.equipmentType,
+      equipmentBrand: payload.equipmentBrand ?? existing.equipmentBrand,
+      equipmentModel: payload.equipmentModel ?? existing.equipmentModel,
+      equipmentSerial: payload.equipmentSerial ?? existing.equipmentSerial,
+      device: payload.device ?? existing.device,
+      defect: payload.defect ?? existing.defect,
+      observations: payload.observations ?? existing.observations,
+      specialInstructions: payload.specialInstructions ?? existing.specialInstructions,
+      technicianId: teamSummary.technicianId,
+      technicianName: teamSummary.technicianName,
+      technicianIds: teamSummary.technicianIds,
+      technicianNames: teamSummary.technicianNames,
+      team: resolvedTeam,
+      technicianAssignmentStatus: payload.technicianAssignmentStatus ?? (resolvedTeam.length > 0 ? existing.technicianAssignmentStatus || "confirmed" : "provisional"),
+      rescheduledCount: isReschedule ? Number(existing.rescheduledCount || 0) + 1 : existing.rescheduledCount || 0,
+      lastRescheduledAt: isReschedule ? nowIso : existing.lastRescheduledAt,
+      lastRescheduledReason: isReschedule ? String(payload.reason || "") : existing.lastRescheduledReason,
+      slotLockKeys: newSlotKeys,
+      statusHistory: [...existing.statusHistory || [], historyEntry],
+      rescheduleRequest: payload.rescheduleRequest !== void 0 ? payload.rescheduleRequest : existing.rescheduleRequest,
+      cancelRequest: payload.cancelRequest !== void 0 ? payload.cancelRequest : existing.cancelRequest,
+      updatedAt: nowIso
+    });
+    tx.update(schedRef, updateDocData);
+    tx.set(adminDb.collection("audit_logs").doc(), {
+      action: isReschedule ? "RESCHEDULE_SCHEDULE" : "UPDATE_SCHEDULE",
+      module: "schedules",
+      userId: operator.uid,
+      userName: operator.name || operator.email || "Operador",
+      companyId: existing.companyId || operator.companyId || "amatec",
+      details: {
+        scheduleId,
+        scheduleNumber: existing.scheduleNumber || existing.osNumber || scheduleId,
+        fromStatus: existing.status,
+        toStatus: effectiveStatus,
+        reason: payload.reason || null
+      },
+      timestamp: nowIso,
+      createdAt: nowIso
+    });
+    return { ...existing, ...updateDocData };
+  });
+  await dispatchScheduleNotificationServer(adminDb, {
+    idempotencyKey: `sched_upd_${scheduleId}_${effectiveStatus}_${nowIso.slice(0, 16)}`,
+    scheduleId,
+    scheduleNumber: updatedRecord.scheduleNumber || updatedRecord.osNumber,
+    eventType: isReschedule ? "schedule_rescheduled" : effectiveStatus === "concluido" ? "schedule_completed" : "schedule_status_changed",
+    title: isReschedule ? `Agendamento Reagendado (${updatedRecord.scheduleNumber || updatedRecord.osNumber})` : `Estado Atualizado: ${updatedRecord.scheduleNumber || updatedRecord.osNumber}`,
+    message: isReschedule ? `O agendamento de ${updatedRecord.clientName} foi reagendado para ${nextStartIso.slice(0, 16).replace("T", " ")}. Motivo: ${payload.reason}.` : `Estado atualizado para '${effectiveStatus}'.`,
+    targetRoles: ["admin", "gerente", "atendente"],
+    targetUserIds: teamSummary.technicianIds,
+    clientId: updatedRecord.clientId,
+    clientName: updatedRecord.clientName,
+    channels: ["in_app"],
+    companyId: updatedRecord.companyId
+  }).catch(() => null);
+  return updatedRecord;
+}
+async function cancelScheduleServer(adminDb, operator, scheduleId, reason) {
+  const role = getNormalizedRole(operator.role);
+  if (!canPerformAction(role, "cancel_schedule")) {
+    throw new SchedulingHttpError(403, `O perfil '${role}' n\xE3o tem permiss\xE3o para cancelar agendamentos.`);
+  }
+  const cleanReason = String(reason || "").trim();
+  if (!cleanReason) {
+    throw new SchedulingHttpError(400, "O motivo do cancelamento \xE9 obrigat\xF3rio.");
+  }
+  const schedRef = adminDb.collection("serviceSchedules").doc(scheduleId);
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const cancelled = await adminDb.runTransaction(async (tx) => {
+    const snap = await tx.get(schedRef);
+    if (!snap.exists) {
+      throw new SchedulingHttpError(404, "Agendamento n\xE3o encontrado.");
+    }
+    const existing = { id: snap.id, ...snap.data() };
+    const norm = normalizeScheduleStatus(existing.status);
+    if (norm === "cancelled" || norm === "cancelado") {
+      return existing;
+    }
+    if (norm === "concluido" || norm === "converted") {
+      throw new SchedulingHttpError(400, "N\xE3o \xE9 poss\xEDvel cancelar um agendamento j\xE1 conclu\xEDdo ou convertido em OS.");
+    }
+    const oldLockKeys = Array.isArray(existing.slotLockKeys) ? existing.slotLockKeys : [];
+    for (const key of oldLockKeys) {
+      tx.delete(adminDb.collection("schedule_slot_locks").doc(key));
+    }
+    const historyEntry = buildStatusHistoryEntry({
+      fromStatus: existing.status,
+      toStatus: "cancelled",
+      changedByUid: operator.uid,
+      changedByName: operator.name || operator.email || "Operador",
+      changedByRole: role,
+      reason: cleanReason,
+      timestamp: nowIso
+    });
+    const patch = {
+      status: "cancelled",
+      cancellationReason: cleanReason,
+      cancelledAt: nowIso,
+      cancelledBy: operator.name || operator.email || "Operador",
+      cancelledByUid: operator.uid,
+      slotLockKeys: [],
+      statusHistory: [...existing.statusHistory || [], historyEntry],
+      updatedAt: nowIso
+    };
+    tx.update(schedRef, patch);
+    tx.set(adminDb.collection("audit_logs").doc(), {
+      action: "CANCEL_SCHEDULE",
+      module: "schedules",
+      userId: operator.uid,
+      userName: operator.name || operator.email || "Operador",
+      companyId: existing.companyId || operator.companyId || "amatec",
+      details: {
+        scheduleId,
+        scheduleNumber: existing.scheduleNumber || existing.osNumber,
+        reason: cleanReason
+      },
+      timestamp: nowIso,
+      createdAt: nowIso
+    });
+    return { ...existing, ...patch };
+  });
+  await dispatchScheduleNotificationServer(adminDb, {
+    idempotencyKey: `sched_cancel_${scheduleId}`,
+    scheduleId,
+    scheduleNumber: cancelled.scheduleNumber || cancelled.osNumber,
+    eventType: "schedule_cancelled",
+    title: `Agendamento Cancelado (${cancelled.scheduleNumber || cancelled.osNumber})`,
+    message: `O agendamento de ${cancelled.clientName} foi cancelado. Motivo: ${cleanReason}`,
+    targetRoles: ["admin", "gerente", "atendente"],
+    targetUserIds: cancelled.technicianIds || [],
+    clientId: cancelled.clientId,
+    clientName: cancelled.clientName,
+    channels: ["in_app"],
+    companyId: cancelled.companyId
+  }).catch(() => null);
+  return cancelled;
+}
+async function convertScheduleToOSServer(adminDb, operator, scheduleId) {
+  const role = getNormalizedRole(operator.role);
+  if (!canPerformAction(role, "convert_schedule_to_os")) {
+    throw new SchedulingHttpError(403, `O perfil '${role}' n\xE3o tem permiss\xE3o para converter agendamentos em OS.`);
+  }
+  const schedRef = adminDb.collection("serviceSchedules").doc(scheduleId);
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const year = (/* @__PURE__ */ new Date()).getFullYear();
+  const osCounterRef = adminDb.collection("counters").doc(`os_${year}`);
+  return adminDb.runTransaction(async (tx) => {
+    const schedSnap = await tx.get(schedRef);
+    if (!schedSnap.exists) {
+      throw new SchedulingHttpError(404, "Agendamento n\xE3o encontrado.");
+    }
+    const sched = { id: schedSnap.id, ...schedSnap.data() };
+    if (sched.serviceOrderId) {
+      const existingOsSnap = await tx.get(adminDb.collection("serviceOrders").doc(sched.serviceOrderId));
+      if (existingOsSnap.exists) {
+        return {
+          alreadyExisted: true,
+          serviceOrderId: sched.serviceOrderId,
+          serviceOrderNumber: existingOsSnap.data()?.osNumber || sched.serviceOrderNumber || sched.osNumber,
+          scheduleId
+        };
+      }
+    }
+    const norm = normalizeScheduleStatus(sched.status);
+    if (norm === "cancelled" || norm === "cancelado") {
+      throw new SchedulingHttpError(400, "N\xE3o \xE9 poss\xEDvel gerar Ordem de Servi\xE7o a partir de um agendamento cancelado.");
+    }
+    const counterSnap = await tx.get(osCounterRef);
+    const nextSeq = counterSnap.exists ? Number(counterSnap.data()?.lastSeq || 0) + 1 : 1;
+    tx.set(osCounterRef, { lastSeq: nextSeq }, { merge: true });
+    const osNumber = `OS-${year}/${String(nextSeq).padStart(4, "0")}`;
+    const eqRef = adminDb.collection("equipment").doc();
+    const osRef = adminDb.collection("serviceOrders").doc();
+    tx.set(eqRef, {
+      clientId: sched.clientId,
+      type: sched.equipmentType || sched.device || "Equipamento",
+      brand: sched.equipmentBrand || "N/A",
+      model: sched.equipmentModel || sched.device || "Geral",
+      serialNumber: sched.equipmentSerial || "",
+      condition: "Agendado",
+      accessories: "",
+      companyId: sched.companyId || operator.companyId || "amatec",
+      createdAt: nowIso
+    });
+    tx.set(osRef, {
+      osNumber,
+      scheduleId: sched.id,
+      scheduleNumber: sched.scheduleNumber || sched.osNumber || null,
+      secureToken: sched.secureToken || null,
+      accessCode: sched.accessCode || null,
+      clientId: sched.clientId,
+      clientName: sched.clientName,
+      clientPhone: sched.clientPhone || "",
+      equipmentId: eqRef.id,
+      equipmentType: sched.equipmentType || sched.device || "Equipamento",
+      brand: sched.equipmentBrand || "",
+      model: sched.equipmentModel || "",
+      serialNumber: sched.equipmentSerial || "",
+      equipmentCondition: "agendado",
+      reportedDefect: sched.defect || "Diagn\xF3stico t\xE9cnico",
+      observations: sched.observations || "",
+      status: "aberto",
+      priority: sched.priority === "urgente" || sched.priority === "alta" ? "alta" : "normal",
+      technicianId: sched.technicianId || null,
+      technician: sched.technicianName || "",
+      team: sched.team || [],
+      budget: 0,
+      companyId: sched.companyId || operator.companyId || "amatec",
+      branchId: sched.branchId || operator.branchId || null,
+      createdAt: nowIso,
+      updatedAt: nowIso
+    });
+    const historyEntry = buildStatusHistoryEntry({
+      fromStatus: sched.status,
+      toStatus: "converted",
+      changedByUid: operator.uid,
+      changedByName: operator.name || operator.email || "Operador",
+      changedByRole: role,
+      reason: `Convertido na Ordem de Servi\xE7o ${osNumber}`,
+      timestamp: nowIso
+    });
+    tx.update(schedRef, {
+      status: "converted",
+      serviceOrderId: osRef.id,
+      serviceOrderNumber: osNumber,
+      osNumber,
+      statusHistory: [...sched.statusHistory || [], historyEntry],
+      updatedAt: nowIso
+    });
+    tx.set(adminDb.collection("audit_logs").doc(), {
+      action: "CONVERT_SCHEDULE_TO_OS",
+      module: "schedules",
+      userId: operator.uid,
+      userName: operator.name || operator.email || "Operador",
+      companyId: sched.companyId || operator.companyId || "amatec",
+      details: {
+        scheduleId: sched.id,
+        scheduleNumber: sched.scheduleNumber || sched.osNumber,
+        serviceOrderId: osRef.id,
+        osNumber
+      },
+      timestamp: nowIso,
+      createdAt: nowIso
+    });
+    return {
+      alreadyExisted: false,
+      serviceOrderId: osRef.id,
+      serviceOrderNumber: osNumber,
+      scheduleId: sched.id
+    };
+  });
+}
+async function handlePortalScheduleRequestServer(adminDb, params) {
+  const schedRef = adminDb.collection("serviceSchedules").doc(String(params.scheduleId || "").trim());
+  const snap = await schedRef.get();
+  if (!snap.exists) {
+    throw new SchedulingHttpError(404, "Agendamento n\xE3o encontrado.");
+  }
+  const sched = { id: snap.id, ...snap.data() };
+  let authorized = false;
+  if (params.authenticatedClientId && sched.clientId && sched.clientId === params.authenticatedClientId) {
+    authorized = true;
+  } else if (params.pinDigits && String(params.pinDigits).trim().length === 4) {
+    const pin = String(params.pinDigits).trim();
+    const digits = normalizePhoneDigits(sched.clientPhone || "");
+    const last4 = digits.length >= 4 ? digits.slice(-4) : digits;
+    if (last4 && pin === last4 || sched.accessCode && pin === sched.accessCode) {
+      authorized = true;
+    }
+  }
+  if (!authorized) {
+    throw new SchedulingHttpError(403, "N\xE3o autorizado a submeter pedido para este agendamento.");
+  }
+  const normStatus = normalizeScheduleStatus(sched.status);
+  if (["cancelled", "cancelado", "concluido", "converted", "em_atendimento"].includes(normStatus)) {
+    throw new SchedulingHttpError(
+      400,
+      `N\xE3o \xE9 poss\xEDvel pedir altera\xE7\xE3o quando o agendamento est\xE1 no estado '${sched.status}'. Contacte a equipa Ama Tec.`
+    );
+  }
+  const cleanReason = String(params.reason || "").trim();
+  if (!cleanReason) {
+    throw new SchedulingHttpError(400, "Por favor, informe o motivo do pedido.");
+  }
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const requestPayload = {
+    status: "pending",
+    requestedAt: nowIso,
+    requestedBy: "portal_cliente",
+    reason: cleanReason.slice(0, 500),
+    ...params.requestType === "reschedule" ? {
+      requestedDate: String(params.requestedDate || "").slice(0, 40),
+      requestedTime: String(params.requestedTime || "").slice(0, 10)
+    } : {}
+  };
+  const historyEntry = buildStatusHistoryEntry({
+    fromStatus: sched.status,
+    toStatus: sched.status,
+    changedByUid: params.authenticatedClientId || `portal_client_${sched.clientId}`,
+    changedByName: sched.clientName || "Cliente (Portal)",
+    changedByRole: "client",
+    reason: params.requestType === "reschedule" ? `Pedido de reagendamento pelo cliente: ${cleanReason}` : `Pedido de cancelamento pelo cliente: ${cleanReason}`,
+    timestamp: nowIso
+  });
+  await schedRef.update({
+    ...params.requestType === "reschedule" ? { rescheduleRequest: requestPayload } : { cancelRequest: requestPayload },
+    statusHistory: [...sched.statusHistory || [], historyEntry],
+    updatedAt: nowIso
+  });
+  await dispatchScheduleNotificationServer(adminDb, {
+    idempotencyKey: `portal_${params.requestType}_${sched.id}_${nowIso.slice(0, 16)}`,
+    scheduleId: sched.id,
+    scheduleNumber: sched.scheduleNumber || sched.osNumber,
+    eventType: "portal_change_request",
+    title: params.requestType === "reschedule" ? `Pedido de Reagendamento \u2014 ${sched.scheduleNumber || sched.osNumber}` : `Pedido de Cancelamento \u2014 ${sched.scheduleNumber || sched.osNumber}`,
+    message: `O cliente ${sched.clientName} solicitou ${params.requestType === "reschedule" ? "reagendamento" : "cancelamento"}: "${cleanReason}".`,
+    targetRoles: ["admin", "gerente", "atendente"],
+    clientId: sched.clientId,
+    clientName: sched.clientName,
+    isInternalApproval: true,
+    channels: ["in_app"],
+    companyId: sched.companyId
+  }).catch(() => null);
+  return {
+    success: true,
+    requestType: params.requestType,
+    request: requestPayload
+  };
+}
+
+// src/lib/portalUtils.ts
+function generatePortalSearchVariants(term) {
+  const raw = (term || "").trim();
+  if (!raw) return [];
+  const variants = /* @__PURE__ */ new Set();
+  variants.add(raw);
+  variants.add(raw.toUpperCase());
+  variants.add(raw.toLowerCase());
+  const cleanNoSlash = raw.replace(/\//g, "-");
+  const cleanSlash = raw.replace(/-/g, "/");
+  const cleanNoSpace = raw.replace(/\s+/g, "");
+  const cleanAlphanumeric = raw.replace(/[^a-zA-Z0-9]/g, "");
+  variants.add(cleanNoSlash);
+  variants.add(cleanSlash);
+  variants.add(cleanNoSpace);
+  variants.add(cleanAlphanumeric);
+  variants.add(cleanNoSlash.toUpperCase());
+  variants.add(cleanSlash.toUpperCase());
+  variants.add(cleanNoSpace.toUpperCase());
+  variants.add(cleanAlphanumeric.toUpperCase());
+  const numMatch = raw.match(/(\d+)$/);
+  if (numMatch) {
+    const rawNum = parseInt(numMatch[1], 10);
+    if (!isNaN(rawNum)) {
+      const padded4 = rawNum.toString().padStart(4, "0");
+      const padded5 = rawNum.toString().padStart(5, "0");
+      const unpadded = rawNum.toString();
+      const yearMatch = raw.match(/(20\d\d)/);
+      const currentYear = yearMatch ? yearMatch[1] : (/* @__PURE__ */ new Date()).getFullYear().toString();
+      const prefixes = ["", "ATPS", "ATPS-", "ATPS/", "ATPS "];
+      for (const p of prefixes) {
+        variants.add(`OS-${p}${currentYear}/${padded4}`);
+        variants.add(`OS-${p}${currentYear}/${unpadded}`);
+        variants.add(`OS-${p}${currentYear}-${padded4}`);
+        variants.add(`OS-${p}${currentYear}-${unpadded}`);
+        variants.add(`OS-${p}/${currentYear}/${padded4}`);
+        variants.add(`OS-${p}/${currentYear}/${unpadded}`);
+        variants.add(`OS-${p}-${currentYear}-${padded4}`);
+        variants.add(`OS-${p}-${currentYear}-${unpadded}`);
+        variants.add(`${p}${currentYear}/${padded4}`);
+        variants.add(`${p}${currentYear}/${unpadded}`);
+        variants.add(`${p}${currentYear}-${padded4}`);
+        variants.add(`${p}${currentYear}-${unpadded}`);
+      }
+      variants.add(`OS-${currentYear}/${padded4}`);
+      variants.add(`OS-${currentYear}/${unpadded}`);
+      variants.add(`OS-${currentYear}-${padded4}`);
+      variants.add(`OS-${currentYear}-${unpadded}`);
+      variants.add(`OS-ATPS${currentYear}/${padded4}`);
+      variants.add(`OS-ATPS${currentYear}/${unpadded}`);
+      variants.add(`OS-ATPS-${currentYear}/${padded4}`);
+      variants.add(`OS-ATPS-${currentYear}/${unpadded}`);
+      variants.add(`OS-ATPS-${currentYear}-${padded4}`);
+      variants.add(`OS-ATPS-${currentYear}-${unpadded}`);
+      variants.add(`OS-ATPS/${currentYear}/${padded4}`);
+      variants.add(`OS-ATPS/${currentYear}/${unpadded}`);
+      variants.add(`ATPS-${currentYear}/${padded4}`);
+      variants.add(`ATPS-${currentYear}/${unpadded}`);
+      variants.add(`ATPS/${currentYear}/${padded4}`);
+      variants.add(`ATPS/${currentYear}/${unpadded}`);
+      variants.add(`AG-${currentYear}/${padded4}`);
+      variants.add(`AG-${currentYear}/${unpadded}`);
+      variants.add(`AG-${currentYear}-${padded4}`);
+      variants.add(`AG-${padded4}`);
+      variants.add(`${currentYear}/${padded4}`);
+      variants.add(`${currentYear}/${unpadded}`);
+      variants.add(`${currentYear}-${padded4}`);
+      variants.add(`${currentYear}-${unpadded}`);
+      variants.add(padded4);
+      variants.add(padded5);
+      variants.add(unpadded);
+    }
+  }
+  return Array.from(variants).filter(Boolean);
+}
+function normalizePortalCode(value) {
+  return String(value || "").trim().replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+}
+function matchesPortalRecord(record, queryTerm, precomputedVariants) {
+  if (!record || !queryTerm || !queryTerm.trim()) return false;
+  const variants = precomputedVariants || generatePortalSearchVariants(queryTerm);
+  const variantSet = new Set(variants.map((v) => v.trim().toUpperCase()));
+  const rawUpper = queryTerm.trim().toUpperCase();
+  const rawNormalized = normalizePortalCode(rawUpper);
+  const isPureNumericQuery = /^\d+$/.test(queryTerm.trim());
+  const structuredNormalizedSet = /* @__PURE__ */ new Set();
+  if (rawNormalized) structuredNormalizedSet.add(rawNormalized);
+  for (const v of variants) {
+    const norm = normalizePortalCode(v);
+    if (!norm) continue;
+    if (!isPureNumericQuery && /^\d{1,6}$/.test(norm)) {
+      continue;
+    }
+    structuredNormalizedSet.add(norm);
+  }
+  const candidateFields = [
+    record.osNumber,
+    record.scheduleNumber,
+    record.serviceOrderNumber,
+    record.bookingNumber,
+    record.accessCode,
+    record.secureToken,
+    record.id
+  ];
+  for (const field of candidateFields) {
+    if (typeof field !== "string" && typeof field !== "number") continue;
+    const rawCandidate = String(field).trim();
+    if (!rawCandidate) continue;
+    const upperCandidate = rawCandidate.toUpperCase();
+    if (variantSet.has(upperCandidate)) return true;
+    const normCandidate = normalizePortalCode(rawCandidate);
+    if (normCandidate && structuredNormalizedSet.has(normCandidate)) return true;
+  }
+  return false;
+}
+
+// server/lib/portalLookup.ts
+function isAdminPermissionError(err) {
+  const code = err?.code;
+  const msg = String(err?.message || err || "").toUpperCase();
+  return code === 7 || code === "PERMISSION_DENIED" || msg.includes("PERMISSION_DENIED") || msg.includes("MISSING OR INSUFFICIENT PERMISSIONS") || msg.includes("COULD NOT LOAD THE DEFAULT CREDENTIALS") || msg.includes("UNAUTHENTICATED");
+}
+function chunkArray(items, size) {
+  const out = [];
+  for (let i = 0; i < items.length; i += size) {
+    out.push(items.slice(i, i + size));
+  }
+  return out;
+}
+function normalizeBookingRecord(id, bData) {
+  return {
+    ...bData,
+    id,
+    osNumber: bData.osNumber || bData.bookingNumber || `BK-${id.substring(0, 6).toUpperCase()}`,
+    clientId: bData.clientId || "",
+    clientName: bData.clientName || bData.name || "Cliente",
+    clientPhone: bData.clientPhone || bData.phone || bData.whatsapp || "",
+    device: bData.device || bData.equipment || bData.serviceType || "Equipamento",
+    defect: bData.defect || bData.description || bData.notes || "Agendamento Online",
+    observations: bData.observations || "",
+    scheduledDate: bData.scheduledDate || bData.date || (/* @__PURE__ */ new Date()).toISOString(),
+    status: bData.status || "pending",
+    accessCode: bData.accessCode || ""
+  };
+}
+async function queryCollectionByVariants(adminDb, collectionName, fields, variants) {
+  const uniqueVariants = Array.from(new Set(variants.map((v) => v.trim()).filter(Boolean)));
+  const batches = chunkArray(uniqueVariants, 30);
+  for (const field of fields) {
+    for (const batch of batches) {
+      try {
+        const snap = await adminDb.collection(collectionName).where(field, "in", batch).limit(1).get();
+        if (snap && !snap.empty) {
+          const doc2 = snap.docs[0];
+          return { id: doc2.id, data: doc2.data() || {}, ref: doc2.ref };
+        }
+      } catch (err) {
+        if (isAdminPermissionError(err)) {
+          throw err;
+        }
+        for (const v of batch) {
+          try {
+            const singleSnap = await adminDb.collection(collectionName).where(field, "==", v).limit(1).get();
+            if (singleSnap && !singleSnap.empty) {
+              const doc2 = singleSnap.docs[0];
+              return { id: doc2.id, data: doc2.data() || {}, ref: doc2.ref };
+            }
+          } catch (innerErr) {
+            if (isAdminPermissionError(innerErr)) {
+              throw innerErr;
+            }
+          }
+        }
+      }
+    }
+  }
+  const docIdCandidates = uniqueVariants.filter((v) => !v.includes("/")).slice(0, 6);
+  for (const candidateId of docIdCandidates) {
+    try {
+      const directDoc = await adminDb.collection(collectionName).doc(candidateId).get();
+      if (directDoc && directDoc.exists) {
+        return { id: directDoc.id, data: directDoc.data() || {}, ref: directDoc.ref };
+      }
+    } catch (err) {
+      if (isAdminPermissionError(err)) {
+        throw err;
+      }
+    }
+  }
+  return null;
+}
+async function scanCollectionWithNormalization(adminDb, collectionName, rawTerm, variants, limitCount) {
+  let snap = null;
+  try {
+    snap = await adminDb.collection(collectionName).orderBy("createdAt", "desc").limit(limitCount).get();
+  } catch (err) {
+    if (isAdminPermissionError(err)) {
+      throw err;
+    }
+    try {
+      snap = await adminDb.collection(collectionName).limit(limitCount).get();
+    } catch (fallbackErr) {
+      if (isAdminPermissionError(fallbackErr)) {
+        throw fallbackErr;
+      }
+      return null;
+    }
+  }
+  if (!snap || snap.empty) return null;
+  for (const d of snap.docs) {
+    const data = d.data() || {};
+    if (matchesPortalRecord({ id: d.id, ...data }, rawTerm, variants)) {
+      return { id: d.id, data, ref: d.ref };
+    }
+  }
+  return null;
+}
+async function lookupPortalRecordServer(adminDb, rawTerm) {
+  const cleanTerm = String(rawTerm || "").trim();
+  if (!cleanTerm) return null;
+  const variants = generatePortalSearchVariants(cleanTerm);
+  const osMatch = await queryCollectionByVariants(
+    adminDb,
+    "serviceOrders",
+    ["osNumber", "scheduleNumber", "serviceOrderNumber", "accessCode", "secureToken"],
+    variants
+  );
+  if (osMatch) {
+    return {
+      foundDoc: { id: osMatch.id, ...osMatch.data },
+      docRef: osMatch.ref,
+      docType: "order",
+      collectionName: "serviceOrders"
+    };
+  }
+  const schedMatch = await queryCollectionByVariants(
+    adminDb,
+    "serviceSchedules",
+    ["scheduleNumber", "osNumber", "serviceOrderNumber", "accessCode", "secureToken"],
+    variants
+  );
+  if (schedMatch) {
+    return {
+      foundDoc: { id: schedMatch.id, ...schedMatch.data },
+      docRef: schedMatch.ref,
+      docType: "schedule",
+      collectionName: "serviceSchedules"
+    };
+  }
+  const bookingMatch = await queryCollectionByVariants(
+    adminDb,
+    "bookings",
+    ["bookingNumber", "osNumber", "accessCode"],
+    variants
+  );
+  if (bookingMatch) {
+    return {
+      foundDoc: normalizeBookingRecord(bookingMatch.id, bookingMatch.data),
+      docRef: bookingMatch.ref,
+      docType: "schedule",
+      collectionName: "bookings"
+    };
+  }
+  const scanOs = await scanCollectionWithNormalization(
+    adminDb,
+    "serviceOrders",
+    cleanTerm,
+    variants,
+    250
+  );
+  if (scanOs) {
+    return {
+      foundDoc: { id: scanOs.id, ...scanOs.data },
+      docRef: scanOs.ref,
+      docType: "order",
+      collectionName: "serviceOrders"
+    };
+  }
+  const scanSched = await scanCollectionWithNormalization(
+    adminDb,
+    "serviceSchedules",
+    cleanTerm,
+    variants,
+    150
+  );
+  if (scanSched) {
+    return {
+      foundDoc: { id: scanSched.id, ...scanSched.data },
+      docRef: scanSched.ref,
+      docType: "schedule",
+      collectionName: "serviceSchedules"
+    };
+  }
+  const scanBook = await scanCollectionWithNormalization(
+    adminDb,
+    "bookings",
+    cleanTerm,
+    variants,
+    150
+  );
+  if (scanBook) {
+    return {
+      foundDoc: normalizeBookingRecord(scanBook.id, scanBook.data),
+      docRef: scanBook.ref,
+      docType: "schedule",
+      collectionName: "bookings"
+    };
+  }
+  return null;
+}
+async function resolvePortalClientContact(adminDb, foundDoc) {
+  let clientId = foundDoc?.clientId || null;
+  let clientPhone = foundDoc?.clientPhone || foundDoc?.phone || foundDoc?.contactPhone || foundDoc?.telefone || "";
+  let clientWhatsapp = foundDoc?.clientWhatsapp || foundDoc?.whatsapp || "";
+  let clientName = foundDoc?.clientName || foundDoc?.name || "";
+  let clientAccessPin = foundDoc?.accessPin || "";
+  if (clientId) {
+    try {
+      const clientSnap = await adminDb.collection("clients").doc(clientId).get();
+      if (clientSnap && clientSnap.exists) {
+        const cData = clientSnap.data() || {};
+        clientPhone = cData.phone || clientPhone;
+        clientWhatsapp = cData.whatsapp || clientWhatsapp;
+        clientName = cData.name || clientName;
+        clientAccessPin = cData.accessPin || clientAccessPin;
+      }
+    } catch (_) {
+    }
+  }
+  return {
+    clientId,
+    clientPhone,
+    clientWhatsapp,
+    clientName,
+    clientAccessPin
+  };
+}
+
 // server.ts
 dotenv.config();
 if (process.env.NODE_ENV === "production" && process.env.AGT_MODE === "mock") {
@@ -2008,7 +4142,7 @@ if (process.env.NODE_ENV !== "production" && isPublishedService) {
 }
 var getResendClient = () => {
   const apiKey = process.env.RESEND_API_KEY;
-  return apiKey ? new Resend(apiKey) : null;
+  return apiKey ? new Resend2(apiKey) : null;
 };
 var cachedApiAppPromise = null;
 function getApiApp() {
@@ -2032,20 +4166,6 @@ async function createApiApp() {
       environment: process.env.VERCEL ? "vercel" : process.env.NODE_ENV || "development"
     });
   });
-  registerFileRoutes(app, {
-    verifyIdToken: (token) => adminAuth.verifyIdToken(token),
-    getUserProfile: async (uid) => {
-      const snap = await adminDb.collection("users").doc(uid).get();
-      if (!snap.exists) return null;
-      const d = snap.data() || {};
-      return {
-        role: d.role,
-        isSuperAdmin: d.isSuperAdmin === true,
-        active: !(d.active === false || d.disabled === true || d.status === "inactive")
-      };
-    },
-    masterAdminEmails: (process.env.AGT_MASTER_ADMIN_EMAILS || "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean)
-  });
   app.post("/api/portal/generate-token", async (req, res) => {
     const { osCode, pinDigits } = req.body;
     if (!osCode || typeof osCode !== "string" || !osCode.trim()) {
@@ -2063,87 +4183,33 @@ async function createApiApp() {
       let targetClientName = "";
       let targetClientAccessPin = "";
       let matchedOsDocRef = null;
-      let osSnap = await adminDb.collection("serviceOrders").where("osNumber", "==", cleanOsCode).limit(1).get();
-      if (osSnap.empty) {
-        osSnap = await adminDb.collection("serviceOrders").where("osNumber", "==", cleanOsCode.toUpperCase()).limit(1).get();
+      const lookupMatch = await lookupPortalRecordServer(adminDb, cleanOsCode);
+      if (lookupMatch) {
+        if (lookupMatch.collectionName === "serviceOrders") {
+          matchedOsDocRef = lookupMatch.docRef;
+        }
+        const contactInfo = await resolvePortalClientContact(adminDb, lookupMatch.foundDoc);
+        targetClientId = contactInfo.clientId;
+        targetClientPhone = contactInfo.clientPhone;
+        targetClientWhatsapp = contactInfo.clientWhatsapp;
+        targetClientName = contactInfo.clientName;
+        targetClientAccessPin = contactInfo.clientAccessPin;
       }
-      if (!osSnap.empty) {
-        matchedOsDocRef = osSnap.docs[0].ref;
-        const osData = osSnap.docs[0].data() || {};
-        targetClientId = osData.clientId || null;
-        targetClientPhone = osData.clientPhone || "";
-        targetClientWhatsapp = osData.clientWhatsapp || "";
-        targetClientName = osData.clientName || "";
-      } else {
-        try {
-          const directOsDoc = await adminDb.collection("serviceOrders").doc(cleanOsCode).get();
-          if (directOsDoc.exists) {
-            matchedOsDocRef = directOsDoc.ref;
-            const osData = directOsDoc.data() || {};
-            targetClientId = osData.clientId || null;
-            targetClientPhone = osData.clientPhone || "";
-            targetClientWhatsapp = osData.clientWhatsapp || "";
-            targetClientName = osData.clientName || "";
-          }
-        } catch (_) {
-        }
-      }
-      if (!targetClientId && !targetClientPhone) {
-        let schedSnap = await adminDb.collection("serviceSchedules").where("osNumber", "==", cleanOsCode).limit(1).get();
-        if (schedSnap.empty) {
-          schedSnap = await adminDb.collection("serviceSchedules").where("osNumber", "==", cleanOsCode.toUpperCase()).limit(1).get();
-        }
-        if (schedSnap.empty) {
-          schedSnap = await adminDb.collection("serviceSchedules").where("accessCode", "==", cleanOsCode.toUpperCase()).limit(1).get();
-        }
-        if (!schedSnap.empty) {
-          const schedData = schedSnap.docs[0].data() || {};
-          targetClientId = schedData.clientId || null;
-          targetClientPhone = schedData.clientPhone || schedData.phone || "";
-          targetClientWhatsapp = schedData.clientWhatsapp || "";
-          targetClientName = schedData.clientName || "";
-        } else {
-          try {
-            const directSchedDoc = await adminDb.collection("serviceSchedules").doc(cleanOsCode).get();
-            if (directSchedDoc.exists) {
-              const schedData = directSchedDoc.data() || {};
-              targetClientId = schedData.clientId || null;
-              targetClientPhone = schedData.clientPhone || schedData.phone || "";
-              targetClientWhatsapp = schedData.clientWhatsapp || "";
-              targetClientName = schedData.clientName || "";
-            }
-          } catch (_) {
-          }
-        }
-      }
-      if (!targetClientId) {
+      if (!targetClientId && !cleanOsCode.includes("/")) {
         try {
           const clientDoc = await adminDb.collection("clients").doc(cleanOsCode).get();
           if (clientDoc.exists) {
             targetClientId = clientDoc.id;
             const cData = clientDoc.data() || {};
-            targetClientPhone = cData.phone || "";
-            targetClientWhatsapp = cData.whatsapp || "";
-            targetClientName = cData.name || "";
-            targetClientAccessPin = cData.accessPin || "";
-          }
-        } catch (_) {
-        }
-      }
-      if (targetClientId) {
-        try {
-          const clientDoc = await adminDb.collection("clients").doc(targetClientId).get();
-          if (clientDoc.exists) {
-            const cData = clientDoc.data() || {};
             targetClientPhone = cData.phone || targetClientPhone;
             targetClientWhatsapp = cData.whatsapp || targetClientWhatsapp;
             targetClientName = cData.name || targetClientName;
-            targetClientAccessPin = cData.accessPin || "";
+            targetClientAccessPin = cData.accessPin || targetClientAccessPin;
           }
         } catch (_) {
         }
       }
-      if (!targetClientId && !targetClientPhone) {
+      if (!targetClientId && !targetClientPhone && !targetClientWhatsapp) {
         return res.status(404).json({ error: "Ordem de Servi\xE7o ou Cliente n\xE3o encontrado." });
       }
       const extractLast4 = (phone) => {
@@ -2214,6 +4280,12 @@ async function createApiApp() {
       });
     } catch (err) {
       console.error("[GenerateClientToken] Error generating token:", err);
+      if (isAdminPermissionError(err)) {
+        return res.status(503).json({
+          error: "Servidor sem permiss\xF5es de acesso ao Firestore neste ambiente de pr\xE9-visualiza\xE7\xE3o.",
+          code: "ADMIN_PERMISSION_DENIED"
+        });
+      }
       return res.status(500).json({ error: "Erro interno ao validar dados e gerar token: " + err.message });
     }
   });
@@ -2409,51 +4481,23 @@ async function createApiApp() {
       });
     }
     try {
-      let foundDoc = null;
-      let docType = "schedule";
-      const osSnap = await adminDb.collection("serviceOrders").where("osNumber", "==", cleanTermUpper).limit(1).get();
-      if (!osSnap.empty) {
-        foundDoc = { id: osSnap.docs[0].id, ...osSnap.docs[0].data() };
-        docType = "order";
-      } else {
-        try {
-          const directOs = await adminDb.collection("serviceOrders").doc(cleanTerm).get();
-          if (directOs.exists) {
-            foundDoc = { id: directOs.id, ...directOs.data() };
-            docType = "order";
-          }
-        } catch (_) {
-        }
-      }
-      if (!foundDoc) {
-        const schedSnap = await adminDb.collection("serviceSchedules").where("osNumber", "==", cleanTermUpper).limit(1).get();
-        if (!schedSnap.empty) {
-          foundDoc = { id: schedSnap.docs[0].id, ...schedSnap.docs[0].data() };
-        } else {
-          const accessSnap = await adminDb.collection("serviceSchedules").where("accessCode", "==", cleanTermUpper).limit(1).get();
-          if (!accessSnap.empty) {
-            foundDoc = { id: accessSnap.docs[0].id, ...accessSnap.docs[0].data() };
-          } else {
-            try {
-              const directSched = await adminDb.collection("serviceSchedules").doc(cleanTerm).get();
-              if (directSched.exists) {
-                foundDoc = { id: directSched.id, ...directSched.data() };
-              }
-            } catch (_) {
-            }
-          }
-        }
-      }
-      if (!foundDoc) {
+      const lookupMatch = await lookupPortalRecordServer(adminDb, cleanTerm);
+      if (!lookupMatch) {
         return res.status(404).json({ error: "Nenhum registo encontrado com o identificador fornecido." });
       }
-      const registeredPhone = foundDoc.clientPhone || foundDoc.phone || foundDoc.whatsapp || "";
-      const cleanDigits = registeredPhone.replace(/\D/g, "");
-      const expectedLast4 = cleanDigits.length >= 4 ? cleanDigits.slice(-4) : cleanDigits;
+      const foundDoc = lookupMatch.foundDoc;
+      const docType = lookupMatch.docType;
+      const contactInfo = await resolvePortalClientContact(adminDb, foundDoc);
+      const cleanPhoneDigits = (contactInfo.clientPhone || "").replace(/\D/g, "");
+      const cleanWaDigits = (contactInfo.clientWhatsapp || "").replace(/\D/g, "");
+      const expectedLast4Phone = cleanPhoneDigits.length >= 4 ? cleanPhoneDigits.slice(-4) : cleanPhoneDigits;
+      const expectedLast4Wa = cleanWaDigits.length >= 4 ? cleanWaDigits.slice(-4) : cleanWaDigits;
+      const maskedSourceDigits = cleanPhoneDigits || cleanWaDigits;
+      const maskedLast4 = expectedLast4Phone || expectedLast4Wa;
       let isVerified = false;
       if (pinDigits && typeof pinDigits === "string") {
         const cleanPin = pinDigits.trim();
-        if (cleanPin === expectedLast4 || foundDoc.accessCode && cleanPin === foundDoc.accessCode) {
+        if (expectedLast4Phone && cleanPin === expectedLast4Phone || expectedLast4Wa && cleanPin === expectedLast4Wa || foundDoc.accessCode && cleanPin === String(foundDoc.accessCode).trim() || contactInfo.clientAccessPin && cleanPin === String(contactInfo.clientAccessPin).trim()) {
           isVerified = true;
         } else {
           recordFailedPinAttempt(cleanTermUpper);
@@ -2479,14 +4523,30 @@ async function createApiApp() {
           requiresPin: true,
           type: docType,
           id: foundDoc.id,
-          maskedPhone: cleanDigits.length >= 4 ? `\u2022\u2022\u2022\u2022\u2022${expectedLast4}` : "\u2022\u2022\u2022\u2022",
-          clientName: (foundDoc.clientName || "Cliente").split(" ")[0]
+          osNumber: foundDoc.osNumber || foundDoc.scheduleNumber || cleanTermUpper,
+          maskedPhone: maskedSourceDigits.length >= 4 ? `\u2022\u2022\u2022\u2022\u2022${maskedLast4}` : "\u2022\u2022\u2022\u2022",
+          clientName: (contactInfo.clientName || foundDoc.clientName || "Cliente").split(" ")[0]
         });
       }
       clearFailedPinAttempts(cleanTermUpper);
-      const sanitizedRecord = { ...foundDoc };
+      let sanitizedRecord = { ...foundDoc };
+      if (!sanitizedRecord.clientPhone && contactInfo.clientPhone) {
+        sanitizedRecord.clientPhone = contactInfo.clientPhone;
+      }
+      if (!sanitizedRecord.clientName && contactInfo.clientName) {
+        sanitizedRecord.clientName = contactInfo.clientName;
+      }
       delete sanitizedRecord.secureToken;
       delete sanitizedRecord.hash;
+      if (docType === "schedule") {
+        let empList = [];
+        try {
+          const empSnap = await adminDb.collection("employees").get();
+          empList = empSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        } catch (_) {
+        }
+        sanitizedRecord = buildSanitizedPortalScheduleView(sanitizedRecord, empList);
+      }
       try {
         await adminDb.collection("audit_logs").add({
           action: "PORTAL_LOOKUP_VERIFIED",
@@ -2495,7 +4555,7 @@ async function createApiApp() {
           details: {
             docId: foundDoc.id,
             type: docType,
-            osNumber: foundDoc.osNumber || null
+            osNumber: foundDoc.osNumber || foundDoc.scheduleNumber || null
           },
           createdAt: (/* @__PURE__ */ new Date()).toISOString()
         });
@@ -2509,7 +4569,56 @@ async function createApiApp() {
       });
     } catch (err) {
       console.error("[LookupSchedule] Erro:", err);
+      if (isAdminPermissionError(err)) {
+        return res.status(503).json({
+          error: "Servidor de consulta p\xFAblica sem permiss\xF5es de acesso ao Firestore neste ambiente.",
+          code: "ADMIN_PERMISSION_DENIED"
+        });
+      }
       return res.status(500).json({ error: "Erro interno na consulta: " + err.message });
+    }
+  });
+  app.post("/api/portal/schedule-request", async (req, res) => {
+    const clientIp = String(req.ip || req.headers["x-forwarded-for"] || "anonymous");
+    if (!checkPortalRateLimit(clientIp)) {
+      return res.status(429).json({ error: "Demasiados pedidos no portal. Aguarde 1 minuto." });
+    }
+    try {
+      let authenticatedClientId = null;
+      const authHeader = req.headers.authorization;
+      if (authHeader && authHeader.startsWith("Bearer ")) {
+        const token = authHeader.split(" ")[1]?.trim();
+        if (token) {
+          try {
+            const decoded = await adminAuth.verifyIdToken(token);
+            authenticatedClientId = decoded.clientId || decoded.uid;
+          } catch (_) {
+          }
+        }
+      }
+      const { scheduleId, requestType, reason, requestedDate, requestedTime, pinDigits } = req.body || {};
+      if (!scheduleId || !requestType || !["reschedule", "cancel"].includes(requestType)) {
+        return res.status(400).json({ error: "Par\xE2metros inv\xE1lidos para o pedido de altera\xE7\xE3o." });
+      }
+      const result = await handlePortalScheduleRequestServer(adminDb, {
+        scheduleId,
+        requestType,
+        reason,
+        requestedDate,
+        requestedTime,
+        authenticatedClientId,
+        pinDigits
+      });
+      return res.json(result);
+    } catch (err) {
+      if (err instanceof SchedulingHttpError) {
+        return res.status(err.statusCode).json({ error: err.message, ...err.details || {} });
+      }
+      const msg = String(err?.message || err);
+      if (!isServiceAccountConfigured() && (msg.includes("default credentials") || msg.includes("PERMISSION_DENIED"))) {
+        return res.status(503).json({ error: "Servidor Admin SDK sem credenciais neste ambiente.", code: "ADMIN_NOT_CONFIGURED" });
+      }
+      return res.status(500).json({ error: "Erro ao submeter pedido: " + msg });
     }
   });
   const clientLookupRateLimits = /* @__PURE__ */ new Map();
@@ -2583,7 +4692,7 @@ async function createApiApp() {
       return res.status(500).json({ error: "Erro ao verificar telefone, tente novamente." });
     }
   });
-  const signatureRateLimiter = rateLimit3({
+  const signatureRateLimiter = rateLimit2({
     windowMs: 60 * 1e3,
     // 1 minuto
     max: 30,
@@ -2592,7 +4701,7 @@ async function createApiApp() {
     legacyHeaders: false,
     message: { error: "Demasiados pedidos de assinatura fiscal. Tente novamente em 1 minuto." }
   });
-  const emissionRateLimiter = rateLimit3({
+  const emissionRateLimiter = rateLimit2({
     windowMs: 60 * 1e3,
     // 1 minuto
     max: 30,
@@ -2601,7 +4710,7 @@ async function createApiApp() {
     legacyHeaders: false,
     message: { error: "Demasiados pedidos de emiss\xE3o de faturas. Limite excedido." }
   });
-  const submissionRateLimiter = rateLimit3({
+  const submissionRateLimiter = rateLimit2({
     windowMs: 5 * 60 * 1e3,
     // 5 minutos
     max: 15,
@@ -2631,20 +4740,36 @@ async function createApiApp() {
         }
         return res.status(403).json({ error: "Acesso interdito: O seu papel n\xE3o tem permiss\xE3o para aceder a opera\xE7\xF5es fiscais AGT." });
       }
+      let decodedToken;
       try {
-        const decodedToken = await adminAuth.verifyIdToken(token);
-        const masterAdminEmails = (process.env.AGT_MASTER_ADMIN_EMAILS || "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
-        const userDoc = await adminDb.collection("users").doc(decodedToken.uid).get();
-        const userData = userDoc.exists ? userDoc.data() : null;
-        const resolvedRole = resolveAgtRole(decodedToken, userData, masterAdminEmails, allowedRoles);
-        if (resolvedRole) {
-          req.user = { uid: decodedToken.uid, email: decodedToken.email, role: resolvedRole };
-          return next();
-        }
-        return res.status(403).json({ error: "Acesso interdito: O seu papel n\xE3o tem permiss\xE3o para aceder a opera\xE7\xF5es fiscais AGT." });
+        decodedToken = await adminAuth.verifyIdToken(token);
       } catch (err) {
         return res.status(401).json({ error: "N\xE3o autorizado: Token inv\xE1lido ou expirado." });
       }
+      const masterAdminEmails = (process.env.AGT_MASTER_ADMIN_EMAILS || "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+      let userData = null;
+      try {
+        const userDoc = await adminDb.collection("users").doc(decodedToken.uid).get();
+        userData = userDoc.exists ? userDoc.data() || null : null;
+      } catch (dbErr) {
+        if (isAdminPermissionError(dbErr)) {
+          const fallbackRole = resolveAgtRole(decodedToken, null, masterAdminEmails, allowedRoles);
+          if (!fallbackRole) {
+            return res.status(503).json({
+              error: "Admin SDK n\xE3o configurado neste ambiente.",
+              code: "ADMIN_NOT_CONFIGURED"
+            });
+          }
+        } else {
+          return res.status(500).json({ error: "Erro ao validar perfil fiscal do utilizador." });
+        }
+      }
+      const resolvedRole = resolveAgtRole(decodedToken, userData, masterAdminEmails, allowedRoles);
+      if (resolvedRole) {
+        req.user = { uid: decodedToken.uid, email: decodedToken.email, role: resolvedRole };
+        return next();
+      }
+      return res.status(403).json({ error: "Acesso interdito: O seu papel n\xE3o tem permiss\xE3o para aceder a opera\xE7\xF5es fiscais AGT." });
     };
   };
   const requireStaffRole = (allowedRoles = ["admin", "gerente", "atendente", "tecnico", "gestor", "financeiro"]) => {
@@ -2670,24 +4795,39 @@ async function createApiApp() {
         }
         return res.status(403).json({ error: `Acesso interdito: Papel '${mockRole}' n\xE3o autorizado.` });
       }
+      let decodedToken;
       try {
-        const decodedToken = await adminAuth.verifyIdToken(token);
-        const userEmail = (decodedToken.email || "").toLowerCase();
-        const extraMasters = (process.env.AGT_MASTER_ADMIN_EMAILS || "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
-        const isMasterAdmin = (decodedToken.email_verified === true || Boolean(decodedToken.email)) && (userEmail === "josuefranciscojaime@gmail.com" || userEmail === "amatec.electronica@gmail.com" || extraMasters.includes(userEmail));
-        const userDoc = await adminDb.collection("users").doc(decodedToken.uid).get();
-        const userData = userDoc.exists ? userDoc.data() : null;
-        const role = isMasterAdmin ? userEmail === "amatec.electronica@gmail.com" ? "gerente" : "admin" : String(decodedToken.role || userData?.role || userData?.profile || "").toLowerCase();
-        const companyId = String(userData?.companyId || "amatec");
-        const branchId = userData?.branchId || null;
-        if (role && allowedRoles.includes(role)) {
-          req.user = { uid: decodedToken.uid, email: decodedToken.email, role, companyId, branchId };
-          return next();
-        }
-        return res.status(403).json({ error: `Acesso interdito: O papel '${role || "sem_perfil"}' n\xE3o tem permiss\xE3o para esta opera\xE7\xE3o.` });
+        decodedToken = await adminAuth.verifyIdToken(token);
       } catch (err) {
         return res.status(401).json({ error: "N\xE3o autorizado: Token inv\xE1lido ou expirado." });
       }
+      const userEmail = (decodedToken.email || "").toLowerCase();
+      const extraMasters = (process.env.AGT_MASTER_ADMIN_EMAILS || "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+      const isMasterAdmin = (decodedToken.email_verified === true || Boolean(decodedToken.email)) && (userEmail === "josuefranciscojaime@gmail.com" || userEmail === "amatec.electronica@gmail.com" || extraMasters.includes(userEmail));
+      let userData = null;
+      try {
+        const userDoc = await adminDb.collection("users").doc(decodedToken.uid).get();
+        userData = userDoc.exists ? userDoc.data() || null : null;
+      } catch (dbErr) {
+        if (isAdminPermissionError(dbErr)) {
+          if (!isMasterAdmin && !decodedToken.role) {
+            return res.status(503).json({
+              error: "Admin SDK n\xE3o configurado neste ambiente.",
+              code: "ADMIN_NOT_CONFIGURED"
+            });
+          }
+        } else {
+          return res.status(500).json({ error: "Erro ao validar perfil do utilizador no servidor." });
+        }
+      }
+      const role = isMasterAdmin ? userEmail === "amatec.electronica@gmail.com" ? "gerente" : "admin" : String(decodedToken.role || userData?.role || userData?.profile || "").toLowerCase();
+      const companyId = String(userData?.companyId || "amatec");
+      const branchId = userData?.branchId || null;
+      if (role && allowedRoles.includes(role)) {
+        req.user = { uid: decodedToken.uid, email: decodedToken.email, role, companyId, branchId };
+        return next();
+      }
+      return res.status(403).json({ error: `Acesso interdito: O papel '${role || "sem_perfil"}' n\xE3o tem permiss\xE3o para esta opera\xE7\xE3o.` });
     };
   };
   registerTechnicianReviewRoutes(app, {
@@ -3192,6 +5332,105 @@ async function createApiApp() {
       res.status(code).json({ error: err.message || "Erro interno ao evoluir pedido para agendamento." });
     }
   });
+  const handleSchedulingError = (res, err, fallbackMessage) => {
+    if (err instanceof SchedulingHttpError) {
+      return res.status(err.statusCode).json({ error: err.message, ...err.details || {} });
+    }
+    const msg = String(err?.message || err);
+    if (isAdminPermissionError(err) || !isServiceAccountConfigured() && (msg.includes("default credentials") || msg.includes("PERMISSION_DENIED") || msg.includes("UNAUTHENTICATED"))) {
+      return res.status(503).json({
+        error: "Admin SDK n\xE3o configurado neste ambiente.",
+        code: "ADMIN_NOT_CONFIGURED"
+      });
+    }
+    return res.status(500).json({ error: msg || fallbackMessage });
+  };
+  app.post(
+    "/api/schedules/check-availability",
+    requireStaffRole(["admin", "gerente", "atendente", "tecnico", "gestor", "financeiro", "vendedor"]),
+    async (req, res) => {
+      try {
+        const result = await checkAvailabilityServer(adminDb, req.body || {});
+        return res.json({ success: true, ...result });
+      } catch (err) {
+        return handleSchedulingError(res, err, "Erro ao verificar disponibilidade.");
+      }
+    }
+  );
+  app.post(
+    "/api/schedules",
+    requireStaffRole(["admin", "gerente", "atendente", "gestor", "financeiro", "vendedor", "tecnico"]),
+    async (req, res) => {
+      try {
+        const operator = req.user;
+        const schedule = await createScheduleServer(adminDb, operator, req.body || {});
+        return res.status(201).json({ success: true, schedule });
+      } catch (err) {
+        return handleSchedulingError(res, err, "Erro ao criar agendamento.");
+      }
+    }
+  );
+  app.patch(
+    "/api/schedules/:id",
+    requireStaffRole(["admin", "gerente", "atendente", "gestor", "financeiro", "vendedor", "tecnico"]),
+    async (req, res) => {
+      try {
+        const operator = req.user;
+        const schedule = await updateScheduleServer(adminDb, operator, req.params.id, req.body || {});
+        return res.json({ success: true, schedule });
+      } catch (err) {
+        return handleSchedulingError(res, err, "Erro ao atualizar agendamento.");
+      }
+    }
+  );
+  app.post(
+    "/api/schedules/:id/cancel",
+    requireStaffRole(["admin", "gerente", "atendente", "gestor", "financeiro", "vendedor", "tecnico"]),
+    async (req, res) => {
+      try {
+        const operator = req.user;
+        const schedule = await cancelScheduleServer(adminDb, operator, req.params.id, req.body?.reason || "");
+        return res.json({ success: true, schedule });
+      } catch (err) {
+        return handleSchedulingError(res, err, "Erro ao cancelar agendamento.");
+      }
+    }
+  );
+  app.post(
+    "/api/schedules/:id/convert-to-os",
+    requireStaffRole(["admin", "gerente", "atendente", "gestor", "financeiro", "vendedor"]),
+    async (req, res) => {
+      try {
+        const operator = req.user;
+        const result = await convertScheduleToOSServer(adminDb, operator, req.params.id);
+        return res.json({ success: true, ...result });
+      } catch (err) {
+        return handleSchedulingError(res, err, "Erro ao converter agendamento em OS.");
+      }
+    }
+  );
+  app.get(
+    "/api/schedules/notifications/status",
+    requireStaffRole(["admin", "gerente", "atendente", "gestor", "financeiro", "vendedor", "tecnico"]),
+    (_req, res) => {
+      return res.json({
+        success: true,
+        channels: getNotificationChannelStatus()
+      });
+    }
+  );
+  app.post(
+    "/api/schedules/notifications/dispatch",
+    requireStaffRole(["admin", "gerente", "atendente", "gestor", "financeiro", "vendedor"]),
+    async (req, res) => {
+      try {
+        const result = await dispatchScheduleNotificationServer(adminDb, req.body || {});
+        return res.json({ success: true, ...result });
+      } catch (err) {
+        return handleSchedulingError(res, err, "Erro ao registar notifica\xE7\xE3o.");
+      }
+    }
+  );
   app.get("/api/agt/saft/generate", requireAgtRole(["admin", "gerente", "financeiro"]), async (req, res) => {
     const { startDate, endDate } = req.query;
     try {
@@ -4071,8 +6310,30 @@ async function startServer() {
   if (process.env.NODE_ENV !== "production") {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false, ws: false },
       appType: "spa"
+    });
+    app.get("/@vite/client", async (_req, res, next) => {
+      try {
+        const result = await vite.transformRequest("/@vite/client");
+        if (!result) return next();
+        const patchedCode = result.code.replace(
+          /transport\.connect\(createHMRHandler\(handleMessage\)\);?/,
+          "/* HMR disabled: WebSocket transport.connect skipped */"
+        ).replace(
+          /throw new Error\(["']send was called before connect["']\);?/g,
+          "return; /* HMR disabled */"
+        ).replace(
+          /throw new Error\(["']invoke was called before connect["']\);?/g,
+          "return undefined; /* HMR disabled */"
+        );
+        res.status(200).set({
+          "Content-Type": "application/javascript; charset=utf-8",
+          "Cache-Control": "no-cache"
+        }).end(patchedCode);
+      } catch (e) {
+        next(e);
+      }
     });
     app.use(vite.middlewares);
     app.get("*", async (req, res, next) => {

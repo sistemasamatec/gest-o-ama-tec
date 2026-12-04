@@ -473,7 +473,7 @@ export function PublicMarketplacePage({
             initial={{ opacity: 0, y: -20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -20 }}
-            className="fixed top-4 right-4 z-50 px-4 py-3 rounded-2xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xl border border-slate-700/40 dark:border-slate-300 flex items-center gap-2 text-xs font-bold"
+            className="fixed top-4 right-4 z-[99999] px-4 py-3 rounded-2xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xl border border-slate-700/40 dark:border-slate-300 flex items-center gap-2 text-xs font-bold"
           >
             <CheckCircle2 size={16} className="text-emerald-500" />
             <span>{cartToast}</span>

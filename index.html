@@ -25,13 +25,12 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="apple-touch-icon" sizes="192x192" href="/icon-192.png" />
 
-    <!-- Web App Manifest -->
+    <!-- Web App Manifest (gerado pelo VitePWA) -->
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="alternate" type="application/manifest+json" href="/manifest.json" />
   </head>
   <body>
     <div id="root"></div>
-    <div id="error-overlay" style="display: none; position: fixed; bottom: 1rem; right: 1rem; max-width: 28rem; max-height: 55vh; background: #991b1b; color: white; padding: 1rem; border-radius: 0.75rem; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.4); z-index: 9999; font-family: ui-monospace, monospace; font-size: 12px; overflow: auto;">
+    <div id="error-overlay" style="display: none; position: fixed; bottom: 1rem; right: 1rem; max-width: 28rem; max-height: 55vh; background: #991b1b; color: white; padding: 1rem; border-radius: 0.75rem; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.4); z-index: 99999; font-family: ui-monospace, monospace; font-size: 12px; overflow: auto;">
       <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.5rem; border-bottom: 1px solid rgba(255,255,255,0.2); padding-bottom: 0.5rem;">
         <strong>Aviso de Execução</strong>
         <div style="display: flex; gap: 0.5rem;">
@@ -79,20 +78,6 @@
           showDiagnostic('Erro Assíncrono: ' + (event.reason.stack || msg));
         });
       })();
-    </script>
-    <script>
-      // Register Progressive Web App Service Worker
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', function() {
-          navigator.serviceWorker.register('/sw.js')
-            .then(function(registration) {
-              console.log('PWA ServiceWorker registered successfully with scope:', registration.scope);
-            })
-            .catch(function(err) {
-              console.log('PWA ServiceWorker registration failed:', err);
-            });
-        });
-      }
     </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>

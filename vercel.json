@@ -10,7 +10,7 @@
       ]
     },
     {
-      "source": "/(sw.js|manifest.webmanifest|manifest.json)",
+      "source": "/(sw.js|registerSW.js|manifest.webmanifest)",
       "headers": [
         {
           "key": "Cache-Control",

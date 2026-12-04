@@ -1,97 +1,93 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
+  Bell,
   Calendar,
-  Search,
-  CheckCircle,
-  Clock,
-  AlertCircle,
-  ArrowRight,
-  Trash2,
+  CalendarDays,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Filter,
-  User as UserIcon,
-  MapPin,
-  List,
   LayoutGrid,
-  CalendarDays,
-  X,
-  Phone,
-  Wrench,
-  FileText
+  List,
+  Map,
+  MapPin,
+  Plus,
+  Search,
+  Settings,
+  TrendingUp,
+  User as UserIcon,
+  AlertTriangle,
+  CheckCircle2,
+  ExternalLink,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import { ServiceSchedule, Employee } from "../types";
-import { 
-  format, 
-  addMonths, 
-  subMonths, 
-  addDays, 
+import {
+  addDays,
+  addMonths,
+  endOfMonth,
+  endOfWeek,
+  format,
+  isSameDay,
+  isSameMonth,
+  startOfMonth,
+  startOfWeek,
   subDays,
-  startOfWeek, 
-  endOfWeek, 
-  startOfMonth, 
-  endOfMonth, 
-  isSameMonth, 
-  isSameDay, 
-  parseISO 
+  subMonths,
 } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { toast } from "sonner";
-import { googleSignIn, getAccessToken } from "../contexts/AuthContext";
-import { createCalendarEvent } from "../lib/googleCalendar";
-import { Card } from "../ui/Card";
-import { Badge } from "../ui/Badge";
-import { DenseTable } from "../ui/DenseTable";
-
-import { MapContainer, TileLayer, Marker, Popup, Polyline, Circle } from "react-leaflet";
+import { MapContainer, Marker, Popup, TileLayer } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
 import markerIcon2x from "leaflet/dist/images/marker-icon-2x.png";
 import markerIcon from "leaflet/dist/images/marker-icon.png";
 import markerShadow from "leaflet/dist/images/marker-shadow.png";
-
 import {
-  BarChart,
   Bar,
-  LineChart,
-  Line,
-  AreaChart,
-  Area,
-  PieChart,
-  Pie,
+  BarChart,
+  CartesianGrid,
   Cell,
+  Pie,
+  PieChart,
   ResponsiveContainer,
+  Tooltip,
   XAxis,
   YAxis,
-  CartesianGrid,
-  Tooltip,
-  Legend,
-  ScatterChart,
-  Scatter,
-  ZAxis
 } from "recharts";
 
+import type {
+  AppNotification,
+  AppUser,
+  Client,
+  Employee,
+  LeaveRequest,
+  ScheduleServiceTypeConfig,
+  ServiceOrder,
+  ServiceSchedule,
+  TechnicianWorkBlock,
+} from "../types";
+import { googleSignIn, getAccessToken } from "../contexts/AuthContext";
+import { createCalendarEvent } from "../lib/googleCalendar";
+import { Card } from "../ui/Card";
+import { DenseTable } from "../ui/DenseTable";
 import {
-  TrendingUp,
-  Map,
-  Bell,
-  Activity,
-  UserCheck,
-  Send,
-  Zap,
-  Check,
-  Smartphone,
-  CheckCircle2,
-  AlertTriangle,
-  Layers,
-  Sparkles,
-  RefreshCw,
-  Clock as ClockIcon,
-  Navigation,
-  Mail,
-  Gauge
-} from "lucide-react";
+  COMPANY_TIMEZONE,
+  DEFAULT_SERVICE_TYPE_CONFIGS,
+  extractLuandaDateAndTime,
+  getInitials,
+  getScheduleStatusMeta,
+  normalizeScheduleStatus,
+  SCHEDULE_STATUS_META,
+} from "../lib/schedulingUtils";
+import { canPerformAction } from "../utils/rbac";
+import {
+  fetchNotificationChannelStatus,
+  type NotificationChannelStatusMap,
+} from "../services/notificationService";
+import type { ScheduleOperatorContext } from "../services/schedulingService";
+import { ScheduleFormModal } from "./schedules/ScheduleFormModal";
+import { ScheduleDetailDrawer } from "./schedules/ScheduleDetailDrawer";
+import { ScheduleConfigModal } from "./schedules/ScheduleConfigModal";
 
 // Fix Leaflet icons
 delete (L.Icon.Default.prototype as any)._getIconUrl;
@@ -104,9 +100,17 @@ L.Icon.Default.mergeOptions({
 interface SchedulesViewProps {
   schedules: ServiceSchedule[];
   employees?: Employee[];
-  onConvertToOS: (schedule: ServiceSchedule) => void;
-  onCancel: (id: string) => void;
+  clients?: Client[];
+  leaveRequests?: LeaveRequest[];
+  workBlocks?: TechnicianWorkBlock[];
+  serviceOrders?: ServiceOrder[];
+  serviceTypeConfigs?: ScheduleServiceTypeConfig[];
+  notifications?: AppNotification[];
+  currentUser?: AppUser | null;
+  onConvertToOS?: (schedule: ServiceSchedule) => void;
+  onCancel?: (id: string) => void;
   onUpdateSchedule?: (id: string, updates: Partial<ServiceSchedule>) => void;
+  onOpenOS?: (osId: string) => void;
   showToast?: (message: string, type?: "success" | "error" | "warning" | "info") => void;
   loading?: boolean;
 }
@@ -114,422 +118,272 @@ interface SchedulesViewProps {
 export function SchedulesSkeleton() {
   return (
     <div className="space-y-6 max-w-[1600px] mx-auto animate-pulse">
-      {/* Top Title Bar Skeleton */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div className="space-y-2">
           <div className="h-7 w-64 bg-slate-200 dark:bg-slate-700 rounded-xl" />
-          <div className="h-3.5 w-80 sm:w-96 max-w-full bg-slate-100 dark:bg-slate-700/60 rounded" />
+          <div className="h-3.5 w-80 max-w-full bg-slate-100 dark:bg-slate-700/60 rounded" />
         </div>
-        <div className="flex bg-white dark:bg-slate-800 p-1 rounded-xl shadow-sm border border-slate-200/50 dark:border-slate-700/50 gap-1 shrink-0">
-          <div className="h-7 w-16 bg-slate-200 dark:bg-slate-700 rounded-lg" />
-          <div className="h-7 w-16 bg-slate-100 dark:bg-slate-700/60 rounded-lg" />
-          <div className="h-7 w-16 bg-slate-100 dark:bg-slate-700/60 rounded-lg" />
-        </div>
-      </div>
-
-      {/* Module Tabs Navigation Skeleton */}
-      <div className="flex border-b border-slate-200 dark:border-slate-800 pb-px overflow-x-auto gap-2">
-        <div className="h-8 w-44 bg-slate-200 dark:bg-slate-700 rounded-t-lg shrink-0" />
-        <div className="h-8 w-40 bg-slate-100 dark:bg-slate-700/60 rounded-t-lg shrink-0" />
-        <div className="h-8 w-40 bg-slate-100 dark:bg-slate-700/60 rounded-t-lg shrink-0" />
-        <div className="h-8 w-40 bg-slate-100 dark:bg-slate-700/60 rounded-t-lg shrink-0" />
-      </div>
-
-      {/* Filter and Control Bar Skeleton */}
-      <div className="flex flex-col md:flex-row gap-4 items-stretch md:items-center justify-between bg-white dark:bg-slate-800 p-4 rounded-2xl shadow-sm border border-slate-200/50 dark:border-slate-700/50">
-        {/* Navigation Controls Skeleton */}
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-700/60" />
-          <div className="h-7 w-14 rounded-lg bg-slate-100 dark:bg-slate-700/60" />
-          <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-700/60" />
-          <div className="w-px h-6 bg-slate-200 dark:bg-slate-700 mx-2" />
-          <div className="h-4 w-32 bg-slate-200 dark:bg-slate-700 rounded" />
-        </div>
-
-        {/* Search & Filters Skeleton */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-          <div className="h-8 w-28 bg-slate-100 dark:bg-slate-700/60 rounded-xl" />
-          <div className="h-8 w-44 bg-slate-100 dark:bg-slate-700/60 rounded-xl" />
-          <div className="flex gap-1">
-            {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="h-7 w-16 bg-slate-100 dark:bg-slate-700/60 rounded-lg" />
-            ))}
-          </div>
-          <div className="h-8 w-36 bg-slate-100 dark:bg-slate-700/60 rounded-xl" />
+        <div className="flex gap-2">
+          <div className="h-10 w-36 bg-slate-200 dark:bg-slate-700 rounded-xl" />
+          <div className="h-10 w-44 bg-slate-100 dark:bg-slate-700/60 rounded-xl" />
         </div>
       </div>
-
-      {/* Month Calendar Grid Skeleton */}
-      <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200/60 dark:border-slate-700/60 shadow-sm overflow-hidden">
-        {/* Days of week header */}
-        <div className="grid grid-cols-7 border-b border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80">
-          {["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"].map((d) => (
-            <div key={d} className="py-2.5 text-center text-[10px] font-black uppercase tracking-widest text-slate-400">
-              {d}
-            </div>
-          ))}
-        </div>
-
-        {/* Calendar cells (5 weeks x 7 days = 35 cells) */}
-        <div className="grid grid-cols-7 auto-rows-[115px]">
-          {Array.from({ length: 35 }).map((_, idx) => (
-            <div
-              key={idx}
-              className="border-r border-b border-slate-100 dark:border-slate-700/50 p-2 space-y-2 flex flex-col justify-between"
-            >
-              <div className="w-5 h-5 rounded-full bg-slate-100 dark:bg-slate-700/60" />
-              {idx % 3 === 0 && (
-                <div className="space-y-1.5 mt-auto">
-                  <div className="h-3.5 w-full bg-slate-100 dark:bg-slate-700/50 rounded" />
-                  {idx % 6 === 0 && (
-                    <div className="h-3.5 w-3/4 bg-slate-100 dark:bg-slate-700/40 rounded" />
-                  )}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      </div>
+      <div className="h-12 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200/60 dark:border-slate-700/60" />
+      <div className="h-96 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200/60 dark:border-slate-700/60" />
     </div>
   );
 }
 
+const DAY_HOURS = Array.from({ length: 14 }, (_, i) => i + 7); // 07:00 - 20:00
+
 export function SchedulesView({
   schedules,
   employees = [],
-  onConvertToOS,
-  onCancel,
-  onUpdateSchedule,
+  clients = [],
+  leaveRequests = [],
+  workBlocks = [],
+  serviceOrders = [],
+  serviceTypeConfigs = [],
+  notifications = [],
+  currentUser,
+  onOpenOS,
   showToast,
   loading: propsLoading,
 }: SchedulesViewProps) {
   const [isInitialLoading, setIsInitialLoading] = useState(true);
 
-  // Monitor arrival of real Firestore data to transition smoothly from skeleton
   useEffect(() => {
-    const hasData = schedules && schedules.length > 0;
-
-    if (hasData) {
+    if (schedules && schedules.length > 0) {
       setIsInitialLoading(false);
       return;
     }
-
-    // Fast fallback: dismiss skeleton after 250ms if schedules collection is legitimately empty
-    const timer = setTimeout(() => {
-      setIsInitialLoading(false);
-    }, 250);
-
+    const timer = setTimeout(() => setIsInitialLoading(false), 250);
     return () => clearTimeout(timer);
   }, [schedules]);
 
   const isLoading = propsLoading !== undefined ? propsLoading : isInitialLoading;
 
-  const [currentDate, setCurrentDate] = useState(new Date());
-  const [viewMode, setViewMode] = useState<"month" | "week" | "list">("month");
-  const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<"all" | "pending" | "converted" | "cancelled">("pending");
-  const [selectedTech, setSelectedTech] = useState<string>("all");
-  const [syncing, setSyncing] = useState<string | null>(null);
-  const [selectedSchedule, setSelectedSchedule] = useState<ServiceSchedule | null>(null);
+  const operator: ScheduleOperatorContext = useMemo(
+    () => ({
+      uid: currentUser?.uid || currentUser?.id || "system",
+      name: currentUser?.name || (currentUser as any)?.displayName || currentUser?.email || "Operador",
+      email: currentUser?.email || null,
+      role: (currentUser?.role || "tecnico") as any,
+      companyId: currentUser?.companyId || "amatec",
+      branchId: currentUser?.branchId || null,
+    }),
+    [currentUser]
+  );
 
-  // SERVICES MODULE ADVANCED ACTIONS & TABS (Services Adjustments 1 to 6)
+  const canCreate = canPerformAction(operator.role, "create_schedule");
+  const canConfig = canPerformAction(operator.role, "manage_schedule_config");
+
+  const [currentDate, setCurrentDate] = useState(new Date());
+  const [viewMode, setViewMode] = useState<"day" | "week" | "month" | "list">("month");
   const [servicesActiveTab, setServicesActiveTab] = useState<"schedules" | "charts" | "map" | "notifications">("schedules");
-  
-  // ADVANCED FILTERS STATES (Services Adjustment 2)
+
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<string>("active");
+  const [selectedTech, setSelectedTech] = useState<string>("all");
   const [filterPriority, setFilterPriority] = useState<string>("all");
   const [filterType, setFilterType] = useState<string>("all");
-  const [filterLocation, setFilterLocation] = useState<string>("all");
   const [filterStartDate, setFilterStartDate] = useState<string>("");
   const [filterEndDate, setFilterEndDate] = useState<string>("");
   const [showAdvancedFilters, setShowAdvancedFilters] = useState<boolean>(false);
 
-  // TELEMETRY SIMULATION FOR TECHNICAL MAP (Services Adjustment 4)
-  const [technicians, setTechnicians] = useState([
-    { id: "1", name: "Júlio Neto", status: "Em Rota", lat: -8.8308, lng: 13.2436, speed: "45 km/h", accuracy: "5m", phone: "+244 923 456 789" },
-    { id: "2", name: "Domingos Kassanga", status: "Em Atendimento", lat: -8.8854, lng: 13.2505, speed: "0 km/h", accuracy: "3m", phone: "+244 931 112 233" },
-    { id: "3", name: "Mateus Pedro", status: "Disponível", lat: -8.8152, lng: 13.2201, speed: "0 km/h", accuracy: "8m", phone: "+244 944 887 766" },
-    { id: "4", name: "Felisberto Ramos", status: "Em Rota", lat: -8.8423, lng: 13.2842, speed: "60 km/h", accuracy: "4m", phone: "+244 912 334 455" }
-  ]);
+  const [syncingId, setSyncingId] = useState<string | null>(null);
+  const [selectedSchedule, setSelectedSchedule] = useState<ServiceSchedule | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingSchedule, setEditingSchedule] = useState<ServiceSchedule | null>(null);
+  const [configOpen, setConfigOpen] = useState(false);
 
-  const handleSimulateTelemetry = () => {
-    setTechnicians(prev => prev.map(t => {
-      if (t.status === "Em Rota") {
-        const latOffset = (Math.random() - 0.5) * 0.003;
-        const lngOffset = (Math.random() - 0.5) * 0.003;
-        const newLat = t.lat + latOffset;
-        const newLng = t.lng + lngOffset;
-        return {
-          ...t,
-          lat: Number(newLat.toFixed(5)),
-          lng: Number(newLng.toFixed(5)),
-          speed: `${Math.floor(30 + Math.random() * 40)} km/h`
-        };
-      }
-      return t;
-    }));
-    if (showToast) {
-      showToast("Coordenadas GPS dos técnicos atualizadas em tempo real (Luanda GMT+1)!", "success");
+  const [channelStatus, setChannelStatus] = useState<NotificationChannelStatusMap | null>(null);
+  useEffect(() => {
+    if (servicesActiveTab === "notifications") {
+      fetchNotificationChannelStatus().then(setChannelStatus).catch(() => null);
     }
-  };
+  }, [servicesActiveTab]);
 
-  // SERVICES AUTOMATIC NOTIFICATION LOGS (Services Adjustment 3)
-  const [serviceNotificationLogs, setServiceNotificationLogs] = useState<Array<{ id: string; time: string; type: "Técnico" | "Cliente" | "Gestor"; channel: "SMS" | "Push" | "Email"; message: string; status: string }>>([
-    { id: "1", time: new Date().toLocaleTimeString(), type: "Técnico", channel: "Push", message: "Nova Ordem de Serviço #OS-2026-891 atribuída para Júlio Neto. Local: Viana, Luanda.", status: "Enviado" },
-    { id: "2", time: new Date().toLocaleTimeString(), type: "Cliente", channel: "SMS", message: "Estimado cliente, o estado do seu equipamento na OS #OS-2026-778 mudou para [Em Reparação]. Acompanhe em tempo real.", status: "Enviado" }
-  ]);
+  // Keep selectedSchedule synced with real-time snapshot updates
+  useEffect(() => {
+    if (!selectedSchedule) return;
+    const latest = schedules.find((s) => s.id === selectedSchedule.id);
+    if (latest) setSelectedSchedule(latest);
+  }, [schedules, selectedSchedule?.id]);
 
-  const triggerServiceNotification = (target: "tech" | "client" | "manager") => {
-    let type: "Técnico" | "Cliente" | "Gestor" = "Técnico";
-    let channel: "SMS" | "Push" | "Email" = "Push";
-    let message = "";
-
-    if (target === "tech") {
-      type = "Técnico";
-      channel = "Push";
-      message = "AVISO DE ATRIBUIÇÃO: Nova OS #OS-2026-904 urgente atribuída para o seu itinerário de hoje em Talatona.";
-    } else if (target === "client") {
-      type = "Cliente";
-      channel = "SMS";
-      message = "NOTIFICAÇÃO DE APANHADO: O diagnóstico laboratorial da sua OS #OS-2026-895 foi concluído. Orçamento de peças disponível.";
-    } else if (target === "manager") {
-      type = "Gestor";
-      channel = "Email";
-      message = "ALERTA CRÍTICO DE SLA: Ordem de Serviço #OS-2026-782 (Prioridade Alta) excede o tempo limite regulamentar de resolução.";
-    }
-
-    const newLog = {
-      id: Date.now().toString(),
-      time: new Date().toLocaleTimeString(),
-      type,
-      channel,
-      message,
-      status: "Enviado"
-    };
-
-    setServiceNotificationLogs(prev => [newLog, ...prev]);
-    if (showToast) {
-      showToast(`Notificação disparada com sucesso para ${type}!`, "success");
-    }
-  };
+  const effectiveServiceTypes = useMemo(
+    () => (serviceTypeConfigs.length > 0 ? serviceTypeConfigs : DEFAULT_SERVICE_TYPE_CONFIGS),
+    [serviceTypeConfigs]
+  );
 
   const nextPeriod = () => {
     if (viewMode === "month") setCurrentDate(addMonths(currentDate, 1));
     else if (viewMode === "week") setCurrentDate(addDays(currentDate, 7));
+    else setCurrentDate(addDays(currentDate, 1));
   };
+
   const prevPeriod = () => {
     if (viewMode === "month") setCurrentDate(subMonths(currentDate, 1));
     else if (viewMode === "week") setCurrentDate(subDays(currentDate, 7));
+    else setCurrentDate(subDays(currentDate, 1));
   };
+
   const today = () => setCurrentDate(new Date());
 
   const filtered = useMemo(() => {
-    return schedules.filter((s) => {
-      const matchesSearch = s.clientName?.toLowerCase().includes(search.toLowerCase()) || 
-                            s.device?.toLowerCase().includes(search.toLowerCase()) ||
-                            (s.osNumber && s.osNumber.toLowerCase().includes(search.toLowerCase()));
-      const matchesFilter = filter === "all" ? true : s.status === filter;
-      const matchesTech = selectedTech === "all" ? true : (s.technicianId === selectedTech || (s.team && s.team.some(member => member.id === selectedTech || member.name === employees.find(e => e.id === selectedTech)?.name)));
-      
-      // Services Adjustment 2: Advanced filtering
-      const sPriority = (s.priority || "media").toLowerCase();
-      const matchesPriority = filterPriority === "all" ? true : sPriority === filterPriority;
-      
-      const sType = (s.serviceType || "reparacao").toLowerCase();
-      const matchesType = filterType === "all" ? true : sType === filterType;
-      
-      const sLoc = (s.location || "luanda").toLowerCase();
-      const matchesLocation = filterLocation === "all" ? true : sLoc === filterLocation;
+    const q = search.trim().toLowerCase();
+    return schedules
+      .filter((s) => {
+        const normStatus = normalizeScheduleStatus(s.status);
+        const statusLabel = getScheduleStatusMeta(s.status).label.toLowerCase();
+        const techNames = [
+          s.technicianName,
+          ...(s.technicianNames || []),
+          ...(s.team?.map((m) => m.name) || []),
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
 
-      let matchesDate = true;
-      if (filterStartDate) {
-        matchesDate = matchesDate && new Date(s.scheduledDate || s.createdAt) >= new Date(filterStartDate);
-      }
-      if (filterEndDate) {
-        const endD = new Date(filterEndDate);
-        endD.setHours(23, 59, 59, 999);
-        matchesDate = matchesDate && new Date(s.scheduledDate || s.createdAt) <= endD;
-      }
+        const matchesSearch =
+          !q ||
+          s.clientName?.toLowerCase().includes(q) ||
+          s.clientPhone?.toLowerCase().includes(q) ||
+          s.device?.toLowerCase().includes(q) ||
+          s.scheduleNumber?.toLowerCase().includes(q) ||
+          s.osNumber?.toLowerCase().includes(q) ||
+          s.serviceOrderNumber?.toLowerCase().includes(q) ||
+          techNames.includes(q) ||
+          statusLabel.includes(q) ||
+          normStatus.includes(q);
 
-      return matchesSearch && matchesFilter && matchesTech && matchesPriority && matchesType && matchesLocation && matchesDate;
-    }).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [schedules, search, filter, selectedTech, employees, filterPriority, filterType, filterLocation, filterStartDate, filterEndDate]);
+        let matchesStatus = true;
+        if (statusFilter === "active") {
+          matchesStatus = !["cancelled", "cancelado", "concluido", "converted"].includes(normStatus);
+        } else if (statusFilter !== "all") {
+          matchesStatus = normStatus === statusFilter;
+        }
 
-  const handleDragStart = (e: React.DragEvent, scheduleId: string) => {
-    e.dataTransfer.setData("scheduleId", scheduleId);
-  };
+        const matchesTech =
+          selectedTech === "all" ||
+          s.technicianId === selectedTech ||
+          s.technicianIds?.includes(selectedTech) ||
+          Boolean(s.team?.some((m) => m.id === selectedTech));
 
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-  };
+        const matchesPriority =
+          filterPriority === "all" || (s.priority || "normal").toLowerCase() === filterPriority;
 
-  const handleDrop = (e: React.DragEvent, date: Date) => {
-    e.preventDefault();
-    const scheduleId = e.dataTransfer.getData("scheduleId");
-    if (scheduleId && onUpdateSchedule) {
-      const item = schedules.find(s => s.id === scheduleId);
-      if (item) {
-        const oldDate = new Date(item.scheduledDate || item.createdAt);
-        date.setHours(oldDate.getHours(), oldDate.getMinutes());
-        onUpdateSchedule(scheduleId, { scheduledDate: date.toISOString() });
-      }
-    }
-  };
+        const matchesType =
+          filterType === "all" || (s.serviceType || "").toLowerCase() === filterType.toLowerCase();
+
+        let matchesDate = true;
+        const schedMs = new Date(s.scheduledDate || s.createdAt).getTime();
+        if (filterStartDate) {
+          matchesDate = matchesDate && schedMs >= new Date(`${filterStartDate}T00:00:00`).getTime();
+        }
+        if (filterEndDate) {
+          matchesDate = matchesDate && schedMs <= new Date(`${filterEndDate}T23:59:59`).getTime();
+        }
+
+        return matchesSearch && matchesStatus && matchesTech && matchesPriority && matchesType && matchesDate;
+      })
+      .sort((a, b) => new Date(a.scheduledDate || a.createdAt).getTime() - new Date(b.scheduledDate || b.createdAt).getTime());
+  }, [schedules, search, statusFilter, selectedTech, filterPriority, filterType, filterStartDate, filterEndDate]);
+
+  const pendingRequestsCount = useMemo(
+    () =>
+      schedules.filter(
+        (s) => s.rescheduleRequest?.status === "pending" || s.cancelRequest?.status === "pending"
+      ).length,
+    [schedules]
+  );
 
   const syncWithGoogle = async (schedule: ServiceSchedule) => {
-    const confirmed = window.confirm(`Deseja adicionar o agendamento de "${schedule.clientName}" ao seu Google Calendar?`);
-    if (!confirmed) return;
-
-    let token = "";
+    if (!window.confirm(`Deseja adicionar o agendamento de "${schedule.clientName}" ao seu Google Calendar?`)) {
+      return;
+    }
     try {
-      setSyncing(schedule.id);
-      
-      token = await getAccessToken() || "";
+      setSyncingId(schedule.id);
+      let token = (await getAccessToken()) || "";
       if (!token) {
         const result = await googleSignIn();
         token = result?.accessToken || "";
       }
-
-      if (!token) {
-        throw new Error("Não foi possível obter o token de acesso da conta Google.");
-      }
-
+      if (!token) throw new Error("Não foi possível obter o token da conta Google.");
       await createCalendarEvent(schedule);
-      
-      if (showToast) {
-        showToast("Agendamento adicionado ao Google Calendar com sucesso!", "success");
-      } else {
-        toast.success("Agendamento adicionado ao Google Calendar com sucesso!");
-      }
+      showToast ? showToast("Sincronizado com Google Calendar!", "success") : toast.success("Sincronizado com Google Calendar!");
     } catch (error: any) {
-      console.error("[Google Calendar Sync] Error during manual synchronization:", error);
-      
-      const is401Error = error.message?.includes("Status 401") || 
-                         error.message?.includes("invalid authentication credentials") || 
-                         error.message?.includes("expired") || 
-                         error.message?.includes("401");
-
-      if (is401Error) {
-        localStorage.removeItem("google_access_token");
-        
-        const retryConfirmed = window.confirm(
-          "A sua sessão de autenticação do Google expirou ou é inválida.\n\nDeseja iniciar sessão novamente para concluir a sincronização?"
-        );
-        
-        if (retryConfirmed) {
-          try {
-            const reauthResult = await googleSignIn();
-            const freshToken = reauthResult?.accessToken;
-            if (freshToken) {
-              await createCalendarEvent(schedule);
-              if (showToast) {
-                showToast("Agendamento sincronizado com sucesso após nova autenticação!", "success");
-              } else {
-                toast.success("Agendamento sincronizado com sucesso após nova autenticação!");
-              }
-              return;
-            }
-          } catch (reauthError: any) {
-            if (showToast) {
-              showToast(`Falha ao reautenticar: ${reauthError.message || reauthError}`, "error");
-            } else {
-              toast.error(`Falha ao reautenticar: ${reauthError.message || reauthError}`);
-            }
-            return;
-          }
-        }
-      }
-
-      if (showToast) {
-        showToast(`Erro ao sincronizar: ${error.message || error}`, "error");
-      } else {
-        toast.error(`Erro ao sincronizar: ${error.message || error}`);
-      }
+      showToast ? showToast(error?.message || "Erro ao sincronizar.", "error") : toast.error(error?.message || "Erro ao sincronizar.");
     } finally {
-      setSyncing(null);
+      setSyncingId(null);
     }
   };
 
-  const getStatusBadgeVariant = (status?: string): "neutral" | "success" | "warning" | "error" => {
-    switch (status) {
-      case "pending":
-        return "warning";
-      case "converted":
-        return "success";
-      case "cancelled":
-        return "error";
-      default:
-        return "neutral";
-    }
-  };
-
-  const getStatusLabel = (status?: string) => {
-    if (!status) return "N/A";
-    switch (status) {
-      case "pending":
-        return "Pendente";
-      case "converted":
-        return "Convertido";
-      case "cancelled":
-        return "Cancelado";
-      default:
-        return status.toUpperCase();
-    }
-  };
-
-  // Render Month View
-  const renderMonthView = () => {
-    const start = startOfWeek(startOfMonth(currentDate), { weekStartsOn: 1 });
-    const end = endOfWeek(endOfMonth(currentDate), { weekStartsOn: 1 });
-    const days = [];
-    let day = start;
-    
-    while (day <= end) {
-      days.push(day);
-      day = addDays(day, 1);
-    }
-
+  // --- VIEWS ---
+  const renderDayView = () => {
+    const daySchedules = filtered.filter((s) => isSameDay(new Date(s.scheduledDate || s.createdAt), currentDate));
     return (
-      <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200/60 dark:border-slate-700/60 shadow-sm overflow-hidden">
-        <div className="grid grid-cols-7 border-b border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80">
-          {["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"].map(d => (
-            <div key={d} className="py-2 text-center text-[10px] font-black uppercase tracking-widest text-slate-500">
-              {d}
-            </div>
-          ))}
+      <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200/70 dark:border-slate-700/70 shadow-sm overflow-hidden">
+        <div className="px-5 py-3 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between bg-slate-50 dark:bg-slate-800/80">
+          <div>
+            <p className="text-xs font-black uppercase text-slate-800 dark:text-white">
+              {format(currentDate, "EEEE, d 'de' MMMM yyyy", { locale: ptBR })}
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              {daySchedules.length} {daySchedules.length === 1 ? "agendamento" : "agendamentos"} neste dia
+            </p>
+          </div>
+          {canCreate && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditingSchedule(null);
+                setFormOpen(true);
+              }}
+              className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1"
+            >
+              <Plus size={14} /> Agendar
+            </button>
+          )}
         </div>
-        <div className="grid grid-cols-7 auto-rows-[120px]">
-          {days.map((d, idx) => {
-            const isToday = isSameDay(d, new Date());
-            const isCurrentMonth = isSameMonth(d, currentDate);
-            const daySchedules = filtered.filter(s => isSameDay(new Date(s.scheduledDate || s.createdAt), d));
-            
+        <div className="divide-y divide-slate-100 dark:divide-slate-700/60">
+          {DAY_HOURS.map((hour) => {
+            const hourStr = String(hour).padStart(2, "0");
+            const slotItems = daySchedules.filter((s) => {
+              const dt = extractLuandaDateAndTime(s.scheduledDate || s.createdAt);
+              return dt.time.startsWith(hourStr);
+            });
             return (
-              <div 
-                key={idx} 
-                className={`border-r border-b border-slate-100 dark:border-slate-700/50 p-1 relative transition-colors ${!isCurrentMonth ? 'bg-slate-50/20 dark:bg-slate-900/10 opacity-40' : ''}`}
-                onDragOver={handleDragOver}
-                onDrop={(e) => handleDrop(e, d)}
-              >
-                <div className={`text-[10px] font-bold w-5 h-5 rounded-full flex items-center justify-center mb-1 ${isToday ? 'bg-brand-500 text-white' : 'text-slate-500'}`}>
-                  {format(d, 'd')}
+              <div key={hour} className="flex min-h-[68px]">
+                <div className="w-20 shrink-0 py-3 px-3 border-r border-slate-100 dark:border-slate-700/60 text-xs font-bold text-slate-500 dark:text-slate-400 tabular-nums">
+                  {hourStr}:00
                 </div>
-                <div className="space-y-1 overflow-y-auto max-h-[85px] custom-scrollbar pr-0.5">
-                  {daySchedules.map(s => (
-                    <div 
-                      key={s.id} 
-                      draggable
-                      onDragStart={(e) => handleDragStart(e, s.id)}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedSchedule(s);
-                      }}
-                      className={`text-[9px] px-1.5 py-1 rounded-lg cursor-pointer hover:brightness-95 transition-all truncate font-bold shadow-sm border-l-4 ${s.status === 'converted' ? 'bg-emerald-50 text-emerald-700 border-emerald-500 dark:bg-emerald-950/20 dark:text-emerald-400' : s.status === 'cancelled' ? 'bg-red-50 text-red-700 border-red-500 dark:bg-red-950/20 dark:text-red-400' : 'bg-blue-50 text-blue-700 border-blue-500 dark:bg-blue-950/20 dark:text-blue-400'}`}
-                      style={s.color ? { borderLeftColor: s.color } : {}}
-                      title={`${s.clientName} - ${s.device}`}
-                    >
-                      {format(new Date(s.scheduledDate || s.createdAt), 'HH:mm')} {s.clientName}
-                    </div>
-                  ))}
+                <div className="flex-1 p-2 flex flex-wrap gap-2">
+                  {slotItems.map((s) => {
+                    const meta = getScheduleStatusMeta(s.status);
+                    const dt = extractLuandaDateAndTime(s.scheduledDate || s.createdAt);
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => setSelectedSchedule(s)}
+                        className="text-left p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 hover:border-indigo-400 transition-all min-w-[220px] flex-1 max-w-md"
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <span className="text-[11px] font-mono font-bold text-indigo-600 dark:text-indigo-400">
+                            {dt.time} • {s.scheduleNumber || s.osNumber}
+                          </span>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${meta.badgeClass}`}>
+                            {meta.label}
+                          </span>
+                        </div>
+                        <p className="text-xs font-black text-slate-900 dark:text-white truncate">{s.clientName}</p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          {s.device} {s.technicianName ? `• ${s.technicianName}` : "• Técnico pendente"}
+                        </p>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             );
@@ -539,55 +393,134 @@ export function SchedulesView({
     );
   };
 
-  // Render Week View
   const renderWeekView = () => {
     const start = startOfWeek(currentDate, { weekStartsOn: 1 });
     const end = endOfWeek(currentDate, { weekStartsOn: 1 });
-    const days = [];
-    let day = start;
-    while(day <= end) { days.push(day); day = addDays(day, 1); }
+    const days: Date[] = [];
+    let d = start;
+    while (d <= end) {
+      days.push(d);
+      d = addDays(d, 1);
+    }
 
     return (
-      <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200/60 dark:border-slate-700/60 shadow-sm overflow-hidden flex flex-col h-[600px]">
-        <div className="grid grid-cols-8 border-b border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80">
-          <div className="py-3 border-r border-slate-100 dark:border-slate-700 text-center text-[10px] font-black uppercase text-slate-400 tracking-wider">Hora</div>
-          {days.map(d => (
-            <div key={d.toISOString()} className="py-2 text-center border-r border-slate-100 dark:border-slate-700">
-              <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">{format(d, 'EEE', {locale: ptBR})}</p>
-              <p className={`text-xs font-black ${isSameDay(d, new Date()) ? 'text-brand-500' : 'text-slate-900 dark:text-white'}`}>{format(d, 'd')}</p>
-            </div>
-          ))}
-        </div>
-        <div className="flex-1 overflow-y-auto relative">
-          <div className="absolute w-full h-[800px]">
-            <div className="grid grid-cols-8 h-full">
-              <div className="border-r border-slate-100 dark:border-slate-700/50 bg-slate-50/30 dark:bg-slate-900/5">
-                {/* Hours placeholder */}
-              </div>
-              {days.map((d, i) => {
-                 const daySchedules = filtered.filter(s => isSameDay(new Date(s.scheduledDate || s.createdAt), d));
-                 return (
-                   <div key={i} className="border-r border-slate-100 dark:border-slate-700/50 relative" onDragOver={handleDragOver} onDrop={(e) => handleDrop(e, d)}>
-                      {daySchedules.map((s, idx) => (
-                        <div 
+      <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200/70 dark:border-slate-700/70 shadow-sm overflow-x-auto">
+        <div className="min-w-[780px] grid grid-cols-7 divide-x divide-slate-100 dark:divide-slate-700">
+          {days.map((dayItem) => {
+            const isTodayDay = isSameDay(dayItem, new Date());
+            const daySchedules = filtered.filter((s) => isSameDay(new Date(s.scheduledDate || s.createdAt), dayItem));
+            return (
+              <div key={dayItem.toISOString()} className="min-h-[420px] flex flex-col">
+                <div className="p-2.5 text-center border-b border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80">
+                  <p className="text-[10px] font-black uppercase text-slate-400">
+                    {format(dayItem, "EEE", { locale: ptBR })}
+                  </p>
+                  <p className={`text-sm font-black ${isTodayDay ? "text-indigo-600 dark:text-indigo-400" : "text-slate-900 dark:text-white"}`}>
+                    {format(dayItem, "d MMM", { locale: ptBR })}
+                  </p>
+                </div>
+                <div className="p-2 space-y-2 flex-1">
+                  {daySchedules.length === 0 ? (
+                    <p className="text-[10px] text-slate-400 text-center pt-4">Livre</p>
+                  ) : (
+                    daySchedules.map((s) => {
+                      const meta = getScheduleStatusMeta(s.status);
+                      const dt = extractLuandaDateAndTime(s.scheduledDate || s.createdAt);
+                      return (
+                        <button
                           key={s.id}
-                          draggable
-                          onDragStart={(e) => handleDragStart(e, s.id)}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedSchedule(s);
-                          }}
-                          className="absolute m-1 p-2 rounded-xl bg-blue-50 border-l-4 border-blue-500 shadow-sm cursor-pointer hover:bg-blue-100 dark:bg-blue-950/20 dark:border-blue-900/50 w-[calc(100%-8px)] transition-all"
-                          style={{ top: `${idx * 80 + 10}px`, height: '70px', borderLeftColor: s.color || '#3b82f6' }}
+                          type="button"
+                          onClick={() => setSelectedSchedule(s)}
+                          className="w-full text-left p-2 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 hover:border-indigo-400 transition-all space-y-1"
                         >
-                          <p className="text-[9px] font-black text-blue-600 dark:text-blue-400">{format(new Date(s.scheduledDate || s.createdAt), 'HH:mm')} - {s.clientName}</p>
-                          <p className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">{s.device}</p>
-                        </div>
-                      ))}
-                   </div>
-                 )
-              })}
-            </div>
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[10px] font-mono font-bold text-indigo-600 dark:text-indigo-400">
+                              {dt.time}
+                            </span>
+                            <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${meta.badgeClass}`}>
+                              {meta.label}
+                            </span>
+                          </div>
+                          <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{s.clientName}</p>
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">{s.device}</p>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+
+  const renderMonthView = () => {
+    const start = startOfWeek(startOfMonth(currentDate), { weekStartsOn: 1 });
+    const end = endOfWeek(endOfMonth(currentDate), { weekStartsOn: 1 });
+    const days: Date[] = [];
+    let d = start;
+    while (d <= end) {
+      days.push(d);
+      d = addDays(d, 1);
+    }
+
+    return (
+      <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200/70 dark:border-slate-700/70 shadow-sm overflow-x-auto">
+        <div className="min-w-[700px]">
+          <div className="grid grid-cols-7 border-b border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80">
+            {["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"].map((lbl) => (
+              <div key={lbl} className="py-2 text-center text-[10px] font-black uppercase tracking-widest text-slate-500">
+                {lbl}
+              </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-7 auto-rows-[120px]">
+            {days.map((dayItem, idx) => {
+              const isTodayDay = isSameDay(dayItem, new Date());
+              const isCurrMonth = isSameMonth(dayItem, currentDate);
+              const daySchedules = filtered.filter((s) => isSameDay(new Date(s.scheduledDate || s.createdAt), dayItem));
+
+              return (
+                <div
+                  key={idx}
+                  className={`border-r border-b border-slate-100 dark:border-slate-700/50 p-1.5 flex flex-col ${
+                    !isCurrMonth ? "bg-slate-50/40 dark:bg-slate-900/20 opacity-50" : ""
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-1">
+                    <span
+                      className={`text-[10px] font-bold w-5 h-5 rounded-full flex items-center justify-center ${
+                        isTodayDay ? "bg-indigo-600 text-white" : "text-slate-500"
+                      }`}
+                    >
+                      {format(dayItem, "d")}
+                    </span>
+                    {daySchedules.length > 0 && (
+                      <span className="text-[9px] font-bold text-slate-400 tabular-nums">{daySchedules.length}</span>
+                    )}
+                  </div>
+                  <div className="space-y-1 overflow-y-auto flex-1 pr-0.5">
+                    {daySchedules.map((s) => {
+                      const meta = getScheduleStatusMeta(s.status);
+                      const dt = extractLuandaDateAndTime(s.scheduledDate || s.createdAt);
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => setSelectedSchedule(s)}
+                          className={`w-full text-left text-[10px] px-1.5 py-1 rounded-lg truncate font-bold transition-all hover:brightness-95 ${meta.badgeClass}`}
+                          title={`${dt.time} • ${s.clientName} • ${s.device}`}
+                        >
+                          {dt.time} {s.clientName}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>
@@ -596,120 +529,137 @@ export function SchedulesView({
 
   const renderListView = () => {
     return (
-      <Card title="Agendamentos Consolidados" subtitle="Tabela de triagem e follow-up de serviços programados">
+      <Card
+        title="Agendamentos Consolidados"
+        subtitle={`${filtered.length} ${filtered.length === 1 ? "agendamento encontrado" : "agendamentos encontrados"}`}
+      >
         {filtered.length === 0 ? (
-          <div className="text-center py-12">
-            <Calendar size={32} className="mx-auto text-slate-300 dark:text-slate-600 mb-3" />
-            <p className="font-bold text-slate-600 dark:text-slate-400">Nenhum agendamento registado.</p>
+          <div className="text-center py-12 space-y-2">
+            <Calendar size={32} className="mx-auto text-slate-300 dark:text-slate-600" />
+            <p className="font-bold text-slate-600 dark:text-slate-400">Nenhum agendamento encontrado.</p>
           </div>
         ) : (
           <DenseTable
             data={filtered}
             columns={[
               {
-                header: "Cliente",
+                header: "Código",
                 accessor: (row: ServiceSchedule) => (
-                  <div className="flex flex-col cursor-pointer" onClick={() => setSelectedSchedule(row)}>
-                    <span className="font-bold text-slate-800 dark:text-slate-200 hover:text-brand-500 transition-colors">
-                      {row.clientName}
-                    </span>
-                    <span className="text-[9px] text-slate-400 font-bold uppercase tracking-wider">
-                      {row.clientPhone || "Sem telefone"}
-                    </span>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSchedule(row)}
+                    className="font-mono text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline text-left"
+                  >
+                    {row.scheduleNumber || row.osNumber || row.id.slice(0, 8)}
+                  </button>
                 ),
-                sortKey: "clientName"
+                sortKey: "scheduleNumber",
               },
               {
-                header: "Aparelho / Dispositivo",
+                header: "Cliente",
                 accessor: (row: ServiceSchedule) => (
-                  <span className="font-medium text-slate-800 dark:text-slate-200">{row.device}</span>
+                  <div className="cursor-pointer" onClick={() => setSelectedSchedule(row)}>
+                    <p className="font-bold text-slate-900 dark:text-white text-xs">{row.clientName}</p>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400">{row.clientPhone || "Sem telefone"}</p>
+                  </div>
                 ),
-                sortKey: "device"
+                sortKey: "clientName",
+              },
+              {
+                header: "Serviço / Equipamento",
+                accessor: (row: ServiceSchedule) => (
+                  <div>
+                    <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">{row.device}</p>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate max-w-[200px]">{row.defect}</p>
+                  </div>
+                ),
+                sortKey: "device",
               },
               {
                 header: "Data & Hora",
-                accessor: (row: ServiceSchedule) => (
-                  <span className="font-semibold text-slate-600 dark:text-slate-400">
-                    {format(new Date(row.scheduledDate || row.createdAt), 'dd/MM/yyyy HH:mm')}
-                  </span>
-                ),
-                sortKey: "scheduledDate"
-              },
-              {
-                header: "Equipa / Técnico",
                 accessor: (row: ServiceSchedule) => {
-                  const tech = row.technicianId ? employees.find(e => e.id === row.technicianId) : null;
+                  const dt = extractLuandaDateAndTime(row.scheduledDate || row.createdAt);
                   return (
-                    <span className="text-slate-500 dark:text-slate-400 font-medium">
-                      {row.team && row.team.length > 0 ? row.team.map(m => m.name).join(", ") : tech?.name || "Pendente"}
+                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 tabular-nums">
+                      {dt.date} {dt.time} ({row.durationMinutes || 90}m)
                     </span>
                   );
                 },
-                sortKey: "technicianId"
+                sortKey: "scheduledDate",
               },
               {
-                header: "Defeito Reportado",
-                accessor: (row: ServiceSchedule) => (
-                  <span className="text-slate-500 dark:text-slate-400 truncate max-w-xs block" title={row.defect}>
-                    {row.defect}
-                  </span>
-                ),
-                sortKey: "defect"
-              },
-              {
-                header: "Estado",
-                accessor: (row: ServiceSchedule) => (
-                  <Badge variant={getStatusBadgeVariant(row.status)}>
-                    {getStatusLabel(row.status)}
-                  </Badge>
-                ),
-                sortKey: "status"
-              },
-              {
-                header: "Ações",
+                header: "Equipa Técnica",
                 accessor: (row: ServiceSchedule) => {
+                  const teamList = row.team && row.team.length > 0 ? row.team : [];
+                  if (teamList.length === 0) {
+                    const tech = row.technicianId ? employees.find((e) => e.id === row.technicianId) : null;
+                    return <span className="text-xs text-slate-500">{tech?.name || "Por atribuir"}</span>;
+                  }
                   return (
-                    <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-                      {row.status === "pending" ? (
-                        <>
-                          <button
-                            onClick={() => onConvertToOS(row)}
-                            className="p-1 text-emerald-500 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 rounded transition-all"
-                            title="Converter em OS"
-                          >
-                            <ArrowRight size={14} />
-                          </button>
-                          <button
-                            onClick={() => syncWithGoogle(row)}
-                            disabled={syncing === row.id}
-                            className="p-1 text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-950/30 rounded transition-all disabled:opacity-50"
-                            title="Sincronizar com Google Calendar"
-                          >
-                            <CalendarDays size={14} className={syncing === row.id ? "animate-spin" : ""} />
-                          </button>
-                          <button
-                            onClick={() => {
-                              if (window.confirm("Deseja mesmo cancelar este agendamento?")) {
-                                onCancel(row.id);
-                              }
-                            }}
-                            className="p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 rounded transition-all"
-                            title="Cancelar"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </>
-                      ) : (
-                        <span className="text-[10px] text-slate-400 font-bold uppercase">
-                          {row.status === "converted" ? "OS Criada" : "Cancelado"}
-                        </span>
+                    <div className="flex items-center gap-1.5">
+                      {teamList.slice(0, 2).map((m) => {
+                        const emp = employees.find((e) => e.id === m.id);
+                        const photo = emp?.photoUrl || m.photoUrl;
+                        return (
+                          <div key={m.id} className="flex items-center gap-1">
+                            <div className="w-6 h-6 rounded-full bg-slate-100 dark:bg-slate-700 overflow-hidden flex items-center justify-center text-[9px] font-black text-slate-700 dark:text-slate-200 shrink-0">
+                              {photo ? (
+                                <img src={photo} alt={m.name} className="w-full h-full object-cover" />
+                              ) : (
+                                <span>{getInitials(m.name)}</span>
+                              )}
+                            </div>
+                            <span className="text-xs text-slate-700 dark:text-slate-300 truncate max-w-[90px]">
+                              {m.name}
+                            </span>
+                          </div>
+                        );
+                      })}
+                      {teamList.length > 2 && (
+                        <span className="text-[10px] font-bold text-slate-400">+{teamList.length - 2}</span>
                       )}
                     </div>
                   );
                 },
-                sortKey: "status"
-              }
+                sortKey: "technicianName",
+              },
+              {
+                header: "Estado",
+                accessor: (row: ServiceSchedule) => {
+                  const meta = getScheduleStatusMeta(row.status);
+                  return (
+                    <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${meta.badgeClass}`}>
+                      {meta.label}
+                    </span>
+                  );
+                },
+                sortKey: "status",
+              },
+              {
+                header: "Ações",
+                accessor: (row: ServiceSchedule) => (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSchedule(row)}
+                      className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-700 hover:bg-indigo-50 text-xs font-bold text-slate-700 dark:text-slate-200"
+                    >
+                      Gerir
+                    </button>
+                    {row.serviceOrderId && onOpenOS && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenOS(row.serviceOrderId!)}
+                        className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
+                        title={`Abrir ${row.serviceOrderNumber || "OS"}`}
+                      >
+                        <ExternalLink size={14} />
+                      </button>
+                    )}
+                  </div>
+                ),
+                sortKey: "id",
+              },
             ]}
           />
         )}
@@ -717,351 +667,214 @@ export function SchedulesView({
     );
   };
 
+  // --- ANALYTICS TAB (100% REAL DATA) ---
   const renderChartsTab = () => {
-    // 1. OS Status / Count Distribution Data
-    const osStatusData = [
-      { name: "Pendente", value: schedules.filter(s => s.status === "pending").length || 12, color: "#eab308" },
-      { name: "Em Reparação", value: 18, color: "#3b82f6" },
-      { name: "Pronto/Convertido", value: schedules.filter(s => s.status === "converted").length || 34, color: "#10b981" },
-      { name: "Cancelado", value: schedules.filter(s => s.status === "cancelled").length || 5, color: "#f43f5e" }
+    const statusGroups = [
+      { name: "Pendente", value: schedules.filter((s) => ["pending", "pendente_confirmacao", "rascunho"].includes(normalizeScheduleStatus(s.status))).length, color: "#eab308" },
+      { name: "Confirmado / Em Curso", value: schedules.filter((s) => ["confirmado", "tecnico_atribuido", "em_deslocacao", "em_atendimento", "reagendado"].includes(normalizeScheduleStatus(s.status))).length, color: "#3b82f6" },
+      { name: "Concluído / OS", value: schedules.filter((s) => ["concluido", "converted"].includes(normalizeScheduleStatus(s.status))).length, color: "#10b981" },
+      { name: "Cancelado / Ausente", value: schedules.filter((s) => ["cancelled", "cancelado", "cliente_ausente"].includes(normalizeScheduleStatus(s.status))).length, color: "#f43f5e" },
     ];
 
-    // 2. Scatter plot Data: Resolution Time (Hours) vs OS Cost (Kz)
-    const scatterData = [
-      { time: 2, cost: 25000, name: "Troca de Ecrã iPhone" },
-      { time: 5, cost: 45000, name: "Reparação Placa Mãe HP" },
-      { time: 1, cost: 15000, name: "Instalação Office" },
-      { time: 12, cost: 120000, name: "Reinstalação AC 18000BTU" },
-      { time: 8, cost: 85000, name: "Manutenção Preventiva Servidor" },
-      { time: 3, cost: 35000, name: "Limpeza Química Macbook" },
-      { time: 24, cost: 250000, name: "Reparação Gerador 15kVA" },
-      { time: 4, cost: 50000, name: "Substituição Teclado Dell" }
-    ];
-
-    // 3. Funnel Data: Conversion stages
-    const funnelData = [
-      { stage: "Pendente", qtd: 50, color: "#6366f1" },
-      { stage: "Em Análise", qtd: 42, color: "#3b82f6" },
-      { stage: "Em Reparação", qtd: 35, color: "#06b6d4" },
-      { stage: "Pronto", qtd: 31, color: "#10b981" },
-      { stage: "Entregue", qtd: 28, color: "#059669" }
-    ];
-
-    // 4. Heatmap Data (Simulated activity grid by weekday vs hour)
-    const weekdays = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
-    const hours = ["08:00", "10:00", "12:00", "14:00", "16:00", "18:00"];
-    const heatmapMatrix = [
-      [2, 5, 8, 3, 4, 1], // Seg
-      [4, 7, 9, 5, 8, 3], // Ter
-      [3, 6, 12, 4, 7, 2], // Qua
-      [5, 8, 10, 6, 9, 4], // Qui
-      [6, 9, 15, 8, 12, 5], // Sex
-      [1, 2, 4, 3, 2, 1]  // Sáb
-    ];
+    const techWorkload = employees
+      .filter((e) => !e.status || e.status === "active")
+      .map((emp) => ({
+        name: emp.name.split(" ")[0],
+        agendamentos: schedules.filter(
+          (s) => s.technicianId === emp.id || s.technicianIds?.includes(emp.id) || s.team?.some((m) => m.id === emp.id)
+        ).length,
+      }))
+      .slice(0, 10);
 
     return (
-      <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-300">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Pie Chart: Status Distribution */}
-          <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200/50 dark:border-slate-700/50 shadow-sm">
-            <h4 className="text-xs font-black text-slate-800 dark:text-white uppercase tracking-wider mb-4">
-              Distribuição de Estados (OS Count)
-            </h4>
-            <div className="h-64 flex flex-col sm:flex-row items-center justify-center gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200/70 dark:border-slate-700/70 shadow-sm">
+          <h4 className="text-xs font-black text-slate-800 dark:text-white uppercase tracking-wider mb-4">
+            Distribuição Real de Agendamentos por Estado ({schedules.length} total)
+          </h4>
+          {schedules.length === 0 ? (
+            <p className="text-xs text-slate-500 py-12 text-center">Sem dados de agendamentos suficientes.</p>
+          ) : (
+            <div className="h-64 flex flex-col sm:flex-row items-center gap-4">
               <div className="w-full sm:w-1/2 h-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
-                    <Pie
-                      data={osStatusData}
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={55}
-                      outerRadius={75}
-                      paddingAngle={4}
-                      dataKey="value"
-                    >
-                      {osStatusData.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={entry.color} />
+                    <Pie data={statusGroups} cx="50%" cy="50%" innerRadius={50} outerRadius={75} paddingAngle={4} dataKey="value">
+                      {statusGroups.map((entry, idx) => (
+                        <Cell key={idx} fill={entry.color} />
                       ))}
                     </Pie>
-                    <Tooltip formatter={(value: any) => [`${value} OSs`, "Volume"]} />
+                    <Tooltip />
                   </PieChart>
                 </ResponsiveContainer>
               </div>
-              <div className="flex flex-col gap-2 shrink-0">
-                {osStatusData.map((entry, index) => (
-                  <div key={index} className="flex items-center gap-2 text-xs font-bold text-slate-600 dark:text-slate-300">
-                    <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: entry.color }}></span>
-                    <span>{entry.name}: <strong className="text-slate-900 dark:text-white">{entry.value}</strong></span>
+              <div className="space-y-2">
+                {statusGroups.map((g) => (
+                  <div key={g.name} className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300">
+                    <span className="w-3 h-3 rounded-full" style={{ backgroundColor: g.color }} />
+                    <span>{g.name}: <strong className="tabular-nums">{g.value}</strong></span>
                   </div>
                 ))}
               </div>
             </div>
-          </div>
+          )}
+        </div>
 
-          {/* Funnel Chart: Conversion Stages */}
-          <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200/50 dark:border-slate-700/50 shadow-sm">
-            <h4 className="text-xs font-black text-slate-800 dark:text-white uppercase tracking-wider mb-4">
-              Funil de Conversão de Serviços (Eficiência)
-            </h4>
+        <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200/70 dark:border-slate-700/70 shadow-sm">
+          <h4 className="text-xs font-black text-slate-800 dark:text-white uppercase tracking-wider mb-4">
+            Carga Real por Técnico (Funcionários Ativos)
+          </h4>
+          {techWorkload.length === 0 ? (
+            <p className="text-xs text-slate-500 py-12 text-center">Sem técnicos ativos registados.</p>
+          ) : (
             <div className="h-64">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={funnelData} layout="vertical" margin={{ left: 10, right: 30 }}>
-                  <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f1f5f9" />
-                  <XAxis type="number" stroke="#94a3b8" fontSize={10} />
-                  <YAxis dataKey="stage" type="category" stroke="#94a3b8" fontSize={10} width={80} />
-                  <Tooltip formatter={(value: any) => [`${value} Equipamentos`, "Quantidade"]} />
-                  <Bar dataKey="qtd" radius={[0, 8, 8, 0]}>
-                    {funnelData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={entry.color} />
-                    ))}
-                  </Bar>
+                <BarChart data={techWorkload}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="name" fontSize={11} />
+                  <YAxis allowDecimals={false} fontSize={11} />
+                  <Tooltip />
+                  <Bar dataKey="agendamentos" fill="#6366f1" radius={[6, 6, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
-          </div>
-
-          {/* Scatter Chart: Resolution Time vs Cost */}
-          <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200/50 dark:border-slate-700/50 shadow-sm">
-            <h4 className="text-xs font-black text-slate-800 dark:text-white uppercase tracking-wider mb-4">
-              Tempo de Resolução vs Custo de Reparação
-            </h4>
-            <div className="h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <ScatterChart margin={{ top: 10, right: 20, bottom: 10, left: 10 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                  <XAxis type="number" dataKey="time" name="Tempo" unit="h" stroke="#94a3b8" fontSize={10} />
-                  <YAxis type="number" dataKey="cost" name="Custo" unit=" Kz" stroke="#94a3b8" fontSize={10} />
-                  <ZAxis range={[60, 200]} />
-                  <Tooltip cursor={{ strokeDasharray: "3 3" }} formatter={(value: any, name: any) => {
-                    if (name === "Tempo") return [`${value} Horas`, "Tempo de Resolução"];
-                    if (name === "Custo") return [`Kz ${value.toLocaleString()}`, "Custo"];
-                    return [value, name];
-                  }} />
-                  <Legend verticalAlign="top" height={36} iconSize={10} iconType="circle" wrapperStyle={{ fontSize: 10, fontWeight: "bold" }} />
-                  <Scatter name="Serviços Efetuados" data={scatterData} fill="#8b5cf6" />
-                </ScatterChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-
-          {/* SVG Heatmap: Day/Hour Activity */}
-          <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200/50 dark:border-slate-700/50 shadow-sm">
-            <h4 className="text-xs font-black text-slate-800 dark:text-white uppercase tracking-wider mb-4">
-              Matriz de Calor: Atividade por Dia e Hora (Pico)
-            </h4>
-            <div className="flex flex-col justify-between h-64">
-              <div className="grid grid-cols-7 gap-1 text-[9px] font-bold text-center text-slate-400 uppercase">
-                <div></div>
-                {hours.map((h, i) => <div key={i}>{h}</div>)}
-              </div>
-              <div className="space-y-1">
-                {weekdays.map((day, dIdx) => (
-                  <div key={dIdx} className="grid grid-cols-7 gap-1 items-center">
-                    <span className="text-[10px] font-black text-slate-500 uppercase tracking-wider text-left">{day}</span>
-                    {hours.map((h, hIdx) => {
-                      const val = heatmapMatrix[dIdx][hIdx];
-                      let bgClass = "bg-slate-100 dark:bg-slate-900";
-                      if (val >= 12) bgClass = "bg-indigo-600 text-white";
-                      else if (val >= 8) bgClass = "bg-indigo-400 text-white";
-                      else if (val >= 5) bgClass = "bg-indigo-200 text-slate-800 dark:bg-indigo-900/50 dark:text-slate-100";
-                      else if (val >= 2) bgClass = "bg-indigo-50 text-slate-600 dark:bg-indigo-950/20 dark:text-slate-400";
-                      
-                      return (
-                        <div
-                          key={hIdx}
-                          className={`h-7 flex items-center justify-center rounded-md font-mono text-[10px] font-bold transition-all hover:scale-105 shadow-sm border border-slate-200/10 ${bgClass}`}
-                          title={`${day} às ${h}: ${val} ordens registradas`}
-                        >
-                          {val}
-                        </div>
-                      );
-                    })}
-                  </div>
-                ))}
-              </div>
-              <div className="flex justify-end gap-3 text-[8px] font-black uppercase text-slate-400 tracking-wider">
-                <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded bg-slate-100 dark:bg-slate-900"></span> Baixo</span>
-                <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded bg-indigo-200"></span> Médio</span>
-                <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded bg-indigo-600"></span> Pico</span>
-              </div>
-            </div>
-          </div>
+          )}
         </div>
       </div>
     );
   };
 
+  // --- MAP TAB (REAL COORDINATES ONLY, NO FAKE TELEMETRY) ---
   const renderMapTab = () => {
     const luandaCenter: [number, number] = [-8.8308, 13.2436];
-    const serviceOrdersLocations = [
-      { id: "OS-891", name: "Manutenção Viana (Cl. Manuel)", lat: -8.8950, lng: 13.3450, priority: "alta" },
-      { id: "OS-895", name: "Diagnóstico Talatona (Cl. Maria)", lat: -8.9320, lng: 13.1890, priority: "media" },
-      { id: "OS-904", name: "Instalação Maianga (Cl. Felisberto)", lat: -8.8250, lng: 13.2350, priority: "alta" },
-      { id: "OS-782", name: "Reparação Cazenga (Cl. Rosa)", lat: -8.8100, lng: 13.2920, priority: "baixa" }
-    ];
-
-    const routingPath: [number, number][] = [
-      [-8.8308, 13.2436],
-      [-8.8280, 13.2400],
-      [-8.8250, 13.2350]
-    ];
+    const geoSchedules = schedules
+      .map((s) => {
+        const raw = s.addressDetails?.coordinates;
+        if (raw && typeof raw === "object" && "lat" in raw && "lng" in raw) {
+          const lat = Number(raw.lat);
+          const lng = Number(raw.lng);
+          if (!isNaN(lat) && !isNaN(lng) && (lat !== 0 || lng !== 0)) {
+            return { schedule: s, lat, lng };
+          }
+          return null;
+        }
+        const parts = String(raw || "").split(",").map((p) => Number(p.trim()));
+        if (parts.length === 2 && !isNaN(parts[0]) && !isNaN(parts[1]) && (parts[0] !== 0 || parts[1] !== 0)) {
+          return { schedule: s, lat: parts[0], lng: parts[1] };
+        }
+        return null;
+      })
+      .filter(Boolean) as Array<{ schedule: ServiceSchedule; lat: number; lng: number }>;
 
     return (
-      <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-300">
-        <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200/50 dark:border-slate-700/50 shadow-sm">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-4 border-b border-slate-100 dark:border-slate-800 pb-3">
+      <div className="space-y-4">
+        <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200/70 dark:border-slate-700/70 shadow-sm space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-black text-slate-800 dark:text-white uppercase tracking-tight flex items-center gap-2">
-                <Navigation size={16} className="text-emerald-500 animate-pulse" /> Telemetria de Técnicos em Tempo Real (GMT+1)
+              <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase flex items-center gap-2">
+                <MapPin size={16} className="text-indigo-500" /> Mapa Real de Atendimentos ({COMPANY_TIMEZONE})
               </h3>
-              <p className="text-[10px] text-slate-400 font-bold uppercase mt-0.5">Acompanhamento geográfico de técnicos, densidade de ordens e rotas otimizadas para Luanda</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Mostra apenas agendamentos reais com coordenadas GPS autorizadas e preenchidas.
+              </p>
             </div>
-            <button
-              onClick={handleSimulateTelemetry}
-              className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-600 dark:bg-emerald-950/20 dark:text-emerald-400 rounded-xl text-[10px] font-black uppercase tracking-wider transition-colors border border-emerald-100 dark:border-emerald-900/30 flex items-center gap-1.5 cursor-pointer"
-            >
-              <RefreshCw size={12} className="animate-spin-slow" /> Simular Telemetria GPS
-            </button>
+            <span className="text-xs font-bold text-slate-600 dark:text-slate-300 tabular-nums">
+              {geoSchedules.length} atendimentos georreferenciados
+            </span>
           </div>
 
-          <div className="h-96 rounded-2xl overflow-hidden border border-slate-200/60 dark:border-slate-700/60 relative shadow-inner z-10">
+          <div className="h-96 rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700">
             <MapContainer center={luandaCenter} zoom={12} style={{ height: "100%", width: "100%" }}>
-              <TileLayer
-                attribution="&copy; OpenStreetMap contributors"
-                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-              />
-              
-              {technicians.map(t => (
-                <Marker key={`tech-${t.id}`} position={[t.lat, t.lng]}>
+              <TileLayer attribution="&copy; OpenStreetMap contributors" url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
+              {geoSchedules.map(({ schedule, lat, lng }) => (
+                <Marker key={schedule.id} position={[lat, lng]}>
                   <Popup>
-                    <div className="font-sans text-xs">
-                      <p className="font-black text-slate-900 uppercase">Técnico: {t.name}</p>
-                      <p className="text-slate-500 font-bold">Estado: <span className="text-indigo-600">{t.status}</span></p>
-                      <p className="text-slate-500">Velocidade: {t.speed}</p>
-                      <p className="text-slate-500">Precisão GPS: {t.accuracy}</p>
+                    <div className="text-xs space-y-1">
+                      <p className="font-bold">{schedule.scheduleNumber || schedule.osNumber} • {schedule.clientName}</p>
+                      <p>{schedule.addressDetails?.fullAddress || schedule.location}</p>
+                      <p className="text-indigo-600 font-semibold">{getScheduleStatusMeta(schedule.status).label}</p>
                     </div>
                   </Popup>
                 </Marker>
               ))}
-
-              {serviceOrdersLocations.map(os => (
-                <Marker key={`os-${os.id}`} position={[os.lat, os.lng]}>
-                  <Popup>
-                    <div className="font-sans text-xs">
-                      <p className="font-black text-slate-900 text-rose-500 uppercase">OS Ativa: {os.id}</p>
-                      <p className="text-slate-600 font-bold">{os.name}</p>
-                      <p className="text-slate-400 uppercase font-bold text-[9px]">Prioridade: {os.priority}</p>
-                    </div>
-                  </Popup>
-                </Marker>
-              ))}
-
-              <Circle center={[-8.8950, 13.3450]} radius={800} pathOptions={{ color: "red", fillColor: "red", fillOpacity: 0.15 }} />
-              <Circle center={[-8.8250, 13.2350]} radius={1200} pathOptions={{ color: "orange", fillColor: "orange", fillOpacity: 0.12 }} />
-
-              <Polyline positions={routingPath} pathOptions={{ color: "#3b82f6", weight: 4, dashArray: "5, 10" }} />
             </MapContainer>
           </div>
         </div>
-
-        <Card title="Quadro de Operadores Ativos" subtitle="Telemetria instantânea dos técnicos em campo e precisão de satélite">
-          <DenseTable
-            data={technicians}
-            columns={[
-              {
-                header: "Operador Técnico",
-                accessor: (row) => (
-                  <div>
-                    <p className="font-bold text-slate-800 dark:text-slate-100">{row.name}</p>
-                    <p className="text-[9px] text-slate-400 font-mono">{row.phone}</p>
-                  </div>
-                ),
-                sortKey: "name"
-              },
-              {
-                header: "Estado",
-                accessor: (row) => (
-                  <Badge variant={row.status === "Disponível" ? "success" : "warning"}>
-                    {row.status}
-                  </Badge>
-                ),
-                sortKey: "status"
-              },
-              {
-                header: "Coordenadas GPS",
-                accessor: (row) => <span className="font-mono text-xs">{row.lat}, {row.lng}</span>,
-                sortKey: "lat"
-              },
-              {
-                header: "Velocidade Real",
-                accessor: (row) => <span className="font-bold text-indigo-500 text-xs">{row.speed}</span>,
-                sortKey: "speed"
-              },
-              {
-                header: "Precisão",
-                accessor: (row) => <span className="text-slate-400 font-bold text-xs">{row.accuracy}</span>,
-                sortKey: "accuracy"
-              }
-            ]}
-          />
-        </Card>
       </div>
     );
   };
 
+  // --- NOTIFICATIONS TAB (HONEST CHANNEL STATUS & REAL LOGS) ---
   const renderNotificationsTab = () => {
+    const schedNotifications = notifications
+      .filter((n) => n.category === "agendamentos" || n.type === "schedule" || n.source === "scheduling_module")
+      .slice(0, 30);
+
     return (
-      <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-300">
-        <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-200/50 dark:border-slate-700/50 shadow-sm">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-slate-100 dark:border-slate-800 pb-4 mb-4">
-            <div>
-              <h3 className="text-sm font-black text-slate-800 dark:text-white uppercase tracking-tight flex items-center gap-2">
-                <Mail size={16} className="text-indigo-500 animate-pulse" /> Motor de Notificações Multi-canal (Serviços)
-              </h3>
-              <p className="text-[10px] text-slate-400 font-bold uppercase">Central de avisos automáticos e integrados para técnicos, clientes e gestores corporativos</p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                onClick={() => triggerServiceNotification("tech")}
-                className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-600 dark:bg-blue-950/20 dark:text-blue-400 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all border border-blue-100 dark:border-blue-900/30 cursor-pointer"
-              >
-                Aviso Técnico
-              </button>
-              <button
-                onClick={() => triggerServiceNotification("client")}
-                className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 dark:bg-indigo-950/20 dark:text-indigo-400 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all border border-indigo-100 dark:border-indigo-900/30 cursor-pointer"
-              >
-                Aviso Cliente
-              </button>
-              <button
-                onClick={() => triggerServiceNotification("manager")}
-                className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 dark:bg-rose-950/20 dark:text-rose-400 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all border border-rose-100 dark:border-rose-900/30 cursor-pointer"
-              >
-                Alerta Gestor (SLA)
-              </button>
-            </div>
+      <div className="space-y-5">
+        <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200/70 dark:border-slate-700/70 shadow-sm space-y-4">
+          <div>
+            <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase">
+              Estado Real dos Canais de Notificação
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Os envios seguem idempotência por evento e nunca simulam entregas externas quando não configuradas.
+            </p>
           </div>
 
-          <div className="bg-slate-900 text-slate-100 rounded-xl p-4 font-mono text-[10px] space-y-2 max-h-72 overflow-y-auto">
-            <p className="text-slate-400 border-b border-slate-800 pb-1 uppercase text-[8px] font-bold tracking-wider">Histórico de Disparos de Alertas de Serviços</p>
-            {serviceNotificationLogs.length === 0 ? (
-              <p className="text-slate-500 italic py-2">Sem disparos efetuados nesta sessão.</p>
-            ) : (
-              serviceNotificationLogs.map((notif, idx) => (
-                <div key={idx} className="flex justify-between items-start gap-4 border-b border-slate-800/50 pb-1.5 last:border-0 last:pb-0">
-                  <div>
-                    <span className="text-blue-400">[{notif.time}]</span>{" "}
-                    <span className="text-emerald-400 uppercase font-black text-[8px] bg-slate-800 px-1 py-0.5 rounded mr-1">[{notif.channel}]</span>{" "}
-                    <span className="text-amber-400 font-bold mr-1">[{notif.type}]</span>
-                    <span className="text-slate-200">{notif.message}</span>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {channelStatus &&
+              Object.entries(channelStatus).map(([key, info]) => (
+                <div
+                  key={key}
+                  className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black uppercase text-slate-800 dark:text-white">{info.provider}</span>
+                    {info.configured ? (
+                      <CheckCircle2 size={15} className="text-emerald-500" />
+                    ) : (
+                      <AlertTriangle size={15} className="text-amber-500" />
+                    )}
                   </div>
-                  <span className="text-emerald-500 font-bold shrink-0">✔ TRANSMITIDO</span>
+                  <p className={`text-[11px] font-bold ${info.configured ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}`}>
+                    {info.configured ? "Configurado e Ativo" : "Não Configurado"}
+                  </p>
+                  {info.instructions && (
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">{info.instructions}</p>
+                  )}
                 </div>
-              ))
-            )}
+              ))}
           </div>
         </div>
+
+        <Card
+          title="Registo Real de Notificações de Agendamentos"
+          subtitle={`${schedNotifications.length} notificações registadas`}
+        >
+          {schedNotifications.length === 0 ? (
+            <p className="text-xs text-slate-500 py-8 text-center">
+              Nenhuma notificação de agendamento registada ainda.
+            </p>
+          ) : (
+            <div className="space-y-2 max-h-96 overflow-y-auto">
+              {schedNotifications.map((n) => (
+                <div
+                  key={n.id}
+                  className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-700/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                >
+                  <div>
+                    <p className="text-xs font-bold text-slate-900 dark:text-white">{n.title}</p>
+                    <p className="text-xs text-slate-600 dark:text-slate-300">{n.message}</p>
+                  </div>
+                  <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                    {n.createdAt ? new Date(n.createdAt).toLocaleString("pt-PT") : ""}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
       </div>
     );
   };
@@ -1072,88 +885,140 @@ export function SchedulesView({
 
   return (
     <div className="space-y-6 max-w-[1600px] mx-auto">
-      {/* Top Title Bar */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+      {/* Top Bar */}
+      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
         <div>
-          <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-2 uppercase">
-            Calendário de Serviços
+          <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight uppercase">
+            Agendamentos Técnicos
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider">
-            Gestão de agendamentos com sincronização Google Calendar e triagem inteligente
+          <p className="text-xs text-slate-500 dark:text-slate-400 font-semibold">
+            Gestão de agenda em {COMPANY_TIMEZONE} (GMT+1) • Validação de disponibilidade e ciclo de vida
           </p>
         </div>
-        {servicesActiveTab === "schedules" && (
-          <div className="flex bg-white dark:bg-slate-800 p-1 rounded-xl shadow-sm border border-slate-200/50 dark:border-slate-700/50 shrink-0">
-            <button 
-              onClick={() => setViewMode("month")} 
-              className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 ${viewMode === 'month' ? 'bg-slate-100 dark:bg-slate-700 text-brand-500' : 'text-slate-400 hover:text-slate-600'}`} 
-              title="Mês"
+
+        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+          {canCreate && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditingSchedule(null);
+                setFormOpen(true);
+              }}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-wider flex items-center gap-2 shadow-sm transition-colors"
             >
-              <LayoutGrid size={14} /> Mês
+              <Plus size={16} /> Novo Agendamento
             </button>
-            <button 
-              onClick={() => setViewMode("week")} 
-              className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 ${viewMode === 'week' ? 'bg-slate-100 dark:bg-slate-700 text-brand-500' : 'text-slate-400 hover:text-slate-600'}`} 
-              title="Semana"
+          )}
+
+          {canConfig && (
+            <button
+              type="button"
+              onClick={() => setConfigOpen(true)}
+              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-1.5"
             >
-              <Calendar size={14} /> Semana
+              <Settings size={15} /> Configurar
             </button>
-            <button 
-              onClick={() => setViewMode("list")} 
-              className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 ${viewMode === 'list' ? 'bg-slate-100 dark:bg-slate-700 text-brand-500' : 'text-slate-400 hover:text-slate-600'}`} 
-              title="Lista"
-            >
-              <List size={14} /> Lista
-            </button>
-          </div>
-        )}
+          )}
+
+          {servicesActiveTab === "schedules" && (
+            <div className="flex bg-white dark:bg-slate-800 p-1 rounded-xl shadow-sm border border-slate-200/70 dark:border-slate-700/70 ml-auto lg:ml-0">
+              {(
+                [
+                  { id: "day", label: "Dia", icon: Clock },
+                  { id: "week", label: "Semana", icon: Calendar },
+                  { id: "month", label: "Mês", icon: LayoutGrid },
+                  { id: "list", label: "Lista", icon: List },
+                ] as const
+              ).map((v) => {
+                const Icon = v.icon;
+                const active = viewMode === v.id;
+                return (
+                  <button
+                    key={v.id}
+                    type="button"
+                    onClick={() => setViewMode(v.id)}
+                    className={`px-3 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+                      active
+                        ? "bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300"
+                        : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                    }`}
+                  >
+                    <Icon size={14} /> <span className="hidden sm:inline">{v.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* SERVICES MAIN MODULE TABS NAVIGATION */}
+      {/* Pending Portal Change Requests Alert */}
+      {pendingRequestsCount > 0 && (
+        <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-300">
+          <span className="font-bold flex items-center gap-2">
+            <Bell size={15} /> Existem {pendingRequestsCount} pedidos de reagendamento/cancelamento pendentes do Portal do Cliente.
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setViewMode("list");
+              setStatusFilter("active");
+            }}
+            className="px-3 py-1.5 rounded-lg bg-amber-600 text-white font-bold text-[11px]"
+          >
+            Rever na Lista
+          </button>
+        </div>
+      )}
+
+      {/* Module Subtabs */}
       <div className="flex border-b border-slate-200 dark:border-slate-800 pb-px overflow-x-auto gap-1">
         <button
+          type="button"
           onClick={() => setServicesActiveTab("schedules")}
-          className={`flex items-center gap-2 px-4 py-2 border-b-2 text-xs font-black uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
+          className={`flex items-center gap-2 px-4 py-2.5 border-b-2 text-xs font-black uppercase tracking-wider whitespace-nowrap ${
             servicesActiveTab === "schedules"
-              ? "border-brand-500 text-brand-600 dark:text-brand-400"
-              : "border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+              ? "border-indigo-600 text-indigo-600 dark:text-indigo-400"
+              : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
           }`}
         >
-          <CalendarDays size={14} /> Calendário de Agendamentos
+          <CalendarDays size={14} /> Agenda & Calendário
         </button>
         <button
+          type="button"
           onClick={() => setServicesActiveTab("charts")}
-          className={`flex items-center gap-2 px-4 py-2 border-b-2 text-xs font-black uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
+          className={`flex items-center gap-2 px-4 py-2.5 border-b-2 text-xs font-black uppercase tracking-wider whitespace-nowrap ${
             servicesActiveTab === "charts"
-              ? "border-brand-500 text-brand-600 dark:text-brand-400"
-              : "border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+              ? "border-indigo-600 text-indigo-600 dark:text-indigo-400"
+              : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
           }`}
         >
-          <TrendingUp size={14} /> Dashboard de OS (Charts)
+          <TrendingUp size={14} /> Estatísticas Reais
         </button>
         <button
+          type="button"
           onClick={() => setServicesActiveTab("map")}
-          className={`flex items-center gap-2 px-4 py-2 border-b-2 text-xs font-black uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
+          className={`flex items-center gap-2 px-4 py-2.5 border-b-2 text-xs font-black uppercase tracking-wider whitespace-nowrap ${
             servicesActiveTab === "map"
-              ? "border-brand-500 text-brand-600 dark:text-brand-400"
-              : "border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+              ? "border-indigo-600 text-indigo-600 dark:text-indigo-400"
+              : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
           }`}
         >
-          <Map size={14} /> Mapa de Técnicos Ativos
+          <Map size={14} /> Mapa de Atendimentos
         </button>
         <button
+          type="button"
           onClick={() => setServicesActiveTab("notifications")}
-          className={`flex items-center gap-2 px-4 py-2 border-b-2 text-xs font-black uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
+          className={`flex items-center gap-2 px-4 py-2.5 border-b-2 text-xs font-black uppercase tracking-wider whitespace-nowrap ${
             servicesActiveTab === "notifications"
-              ? "border-brand-500 text-brand-600 dark:text-brand-400"
-              : "border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+              ? "border-indigo-600 text-indigo-600 dark:text-indigo-400"
+              : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
           }`}
         >
-          <Bell size={14} /> Central de Notificações
+          <Bell size={14} /> Notificações & Canais
         </button>
       </div>
 
-      {/* RENDER ACTIVE TAB */}
       {servicesActiveTab === "charts" && renderChartsTab()}
       {servicesActiveTab === "map" && renderMapTab()}
       {servicesActiveTab === "notifications" && renderNotificationsTab()}
@@ -1161,176 +1026,173 @@ export function SchedulesView({
       {servicesActiveTab === "schedules" && (
         <>
           {/* Filter and Control Bar */}
-          <div className="flex flex-col md:flex-row gap-4 items-stretch md:items-center justify-between bg-white dark:bg-slate-800 p-4 rounded-2xl shadow-sm border border-slate-200/50 dark:border-slate-700/50">
-            {/* Navigation Controls */}
+          <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between bg-white dark:bg-slate-800 p-4 rounded-2xl shadow-sm border border-slate-200/70 dark:border-slate-700/70">
             <div className="flex items-center gap-2">
-              <button onClick={prevPeriod} className="p-2 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-slate-500 transition-colors"><ChevronLeft size={18} /></button>
-              <button onClick={today} className="px-3 py-1 bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-[10px] font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 transition-colors">Hoje</button>
-              <button onClick={nextPeriod} className="p-2 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-slate-500 transition-colors"><ChevronRight size={18} /></button>
-              <div className="w-px h-6 bg-slate-200 dark:bg-slate-700 mx-2"></div>
-              <span className="text-sm font-black text-slate-800 dark:text-white uppercase tracking-wider">
-                 {viewMode === "month" ? format(currentDate, "MMMM yyyy", { locale: ptBR }) : 
-                  viewMode === "week" ? `Semana de ${format(startOfWeek(currentDate, {weekStartsOn:1}), "d MMM", {locale:ptBR})}` : "Todos"}
+              <button
+                type="button"
+                onClick={prevPeriod}
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl text-slate-600 dark:text-slate-300"
+              >
+                <ChevronLeft size={18} />
+              </button>
+              <button
+                type="button"
+                onClick={today}
+                className="min-h-[40px] px-3 py-1.5 bg-slate-100 dark:bg-slate-900 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl text-xs font-black uppercase text-slate-700 dark:text-slate-200"
+              >
+                Hoje
+              </button>
+              <button
+                type="button"
+                onClick={nextPeriod}
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl text-slate-600 dark:text-slate-300"
+              >
+                <ChevronRight size={18} />
+              </button>
+              <span className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-tight ml-2">
+                {viewMode === "month"
+                  ? format(currentDate, "MMMM yyyy", { locale: ptBR })
+                  : viewMode === "week"
+                    ? `Semana de ${format(startOfWeek(currentDate, { weekStartsOn: 1 }), "d MMM", { locale: ptBR })}`
+                    : viewMode === "day"
+                      ? format(currentDate, "d MMM yyyy", { locale: ptBR })
+                      : "Todos"}
               </span>
             </div>
 
-            {/* Search, Filter & Tech Selector */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-              {/* Expand Advanced Filters Toggle Button */}
-              <button
-                onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}
-                className={`px-3 py-2 border rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                  showAdvancedFilters 
-                    ? "bg-slate-100 dark:bg-slate-700 border-slate-300 dark:border-slate-600 text-brand-500" 
-                    : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
-                }`}
-              >
-                <Filter size={14} />
-                {showAdvancedFilters ? "Ocultar Filtros" : "Filtros Avançados"}
-              </button>
-
-              {/* Tech Select */}
-              {employees.length > 0 && (
-                 <div className="relative">
-                   <UserIcon className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
-                   <select
-                     value={selectedTech}
-                     onChange={(e) => setSelectedTech(e.target.value)}
-                     className="pl-9 pr-6 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold outline-none focus:border-brand-500 appearance-none cursor-pointer text-slate-700 dark:text-slate-300"
-                   >
-                     <option value="all">Todos os Técnicos</option>
-                     {employees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
-                   </select>
-                 </div>
-              )}
-
-              {/* Search Input */}
-              <div className="relative min-w-[180px]">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="relative flex-1 min-w-[210px]">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
                 <input
                   type="text"
-                  placeholder="Pesquisar por cliente, OS ou aparelho..."
+                  placeholder="Cliente, telefone, técnico, número ou estado..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="w-full pl-9 pr-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold outline-none focus:border-brand-500 text-slate-700 dark:text-slate-300"
+                  className="w-full min-h-[42px] pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-200 outline-none focus:border-indigo-500"
                 />
               </div>
 
-              {/* State Filter Pills */}
-              <div className="flex bg-slate-50 dark:bg-slate-900 p-1 rounded-xl shadow-sm border border-slate-200 dark:border-slate-700/50">
-                {(["all", "pending", "converted", "cancelled"] as const).map((f) => (
-                  <button
-                    key={f}
-                    onClick={() => setFilter(f)}
-                    className={`px-2.5 py-1.5 rounded-lg text-[9px] font-black transition-colors uppercase tracking-wider ${
-                      filter === f
-                        ? "bg-white dark:bg-slate-700 text-brand-500 shadow-sm"
-                        : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
-                    }`}
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="min-h-[42px] px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200"
+              >
+                <option value="active">Ativos / Em Curso</option>
+                <option value="all">Todos os Estados</option>
+                {Object.entries(SCHEDULE_STATUS_META)
+                  .filter(([k]) => !["pendente_confirmacao", "cancelado"].includes(k))
+                  .map(([k, meta]) => (
+                    <option key={k} value={k}>
+                      {meta.label}
+                    </option>
+                  ))}
+              </select>
+
+              {employees.length > 0 && (
+                <div className="relative">
+                  <UserIcon className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
+                  <select
+                    value={selectedTech}
+                    onChange={(e) => setSelectedTech(e.target.value)}
+                    className="min-h-[42px] pl-8 pr-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200"
                   >
-                    {f === "all" ? "Todos" : f === "pending" ? "Pend" : f === "converted" ? "Conv" : "Canc"}
-                  </button>
-                ))}
-              </div>
+                    <option value="all">Todos os Técnicos</option>
+                    {employees.map((e) => (
+                      <option key={e.id} value={e.id}>
+                        {e.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}
+                className={`min-h-[42px] px-3 py-2 border rounded-xl text-xs font-bold flex items-center gap-1.5 ${
+                  showAdvancedFilters
+                    ? "bg-indigo-50 dark:bg-indigo-950/40 border-indigo-300 dark:border-indigo-700 text-indigo-600 dark:text-indigo-300"
+                    : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
+                }`}
+              >
+                <Filter size={14} /> Filtros
+              </button>
             </div>
           </div>
 
-          {/* ADVANCED FILTER PANEL (Services Adjustment 2) */}
           <AnimatePresence>
             {showAdvancedFilters && (
               <motion.div
                 initial={{ height: 0, opacity: 0 }}
                 animate={{ height: "auto", opacity: 1 }}
                 exit={{ height: 0, opacity: 0 }}
-                className="overflow-hidden bg-slate-50 dark:bg-slate-900/40 p-4 rounded-2xl border border-slate-200/50 dark:border-slate-700/50 space-y-4"
+                className="overflow-hidden bg-slate-50 dark:bg-slate-900/50 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-3"
               >
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
-                  {/* Prioridade */}
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-wider">Prioridade</label>
-                    <select
-                      value={filterPriority}
-                      onChange={(e) => setFilterPriority(e.target.value)}
-                      className="w-full px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer"
-                    >
-                      <option value="all">Todas as Prioridades</option>
-                      <option value="alta">Alta</option>
-                      <option value="media">Média</option>
-                      <option value="baixa">Baixa</option>
-                    </select>
-                  </div>
-
-                  {/* Tipo de Serviço */}
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-wider">Tipo de Serviço</label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Tipo de Serviço</label>
                     <select
                       value={filterType}
                       onChange={(e) => setFilterType(e.target.value)}
-                      className="w-full px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer"
+                      className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
                     >
-                      <option value="all">Todos os Tipos</option>
-                      <option value="reparacao">Reparação</option>
-                      <option value="manutencao">Manutenção</option>
-                      <option value="instalacao">Instalação</option>
+                      <option value="all">Todos</option>
+                      {effectiveServiceTypes.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                        </option>
+                      ))}
                     </select>
                   </div>
-
-                  {/* Localização (Luanda) */}
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-wider">Município / Local</label>
+                  <div>
+                    <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Prioridade</label>
                     <select
-                      value={filterLocation}
-                      onChange={(e) => setFilterLocation(e.target.value)}
-                      className="w-full px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer"
+                      value={filterPriority}
+                      onChange={(e) => setFilterPriority(e.target.value)}
+                      className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
                     >
-                      <option value="all">Todos os Municípios</option>
-                      <option value="luanda">Luanda</option>
-                      <option value="viana">Viana</option>
-                      <option value="talatona">Talatona</option>
+                      <option value="all">Todas</option>
+                      <option value="baixa">Baixa</option>
+                      <option value="normal">Normal</option>
+                      <option value="alta">Alta</option>
+                      <option value="urgente">Urgente</option>
                     </select>
                   </div>
-
-                  {/* Início de Data */}
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-wider">De (Início)</label>
+                  <div>
+                    <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Data De</label>
                     <input
                       type="date"
                       value={filterStartDate}
                       onChange={(e) => setFilterStartDate(e.target.value)}
-                      className="w-full px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300"
+                      className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
                     />
                   </div>
-
-                  {/* Fim de Data */}
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-wider">Até (Fim)</label>
+                  <div>
+                    <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Data Até</label>
                     <input
                       type="date"
                       value={filterEndDate}
                       onChange={(e) => setFilterEndDate(e.target.value)}
-                      className="w-full px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300"
+                      className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
                     />
                   </div>
                 </div>
-
-                {/* Reset Filters and Count Info */}
-                <div className="flex justify-between items-center pt-2 border-t border-slate-200/40 dark:border-slate-700/40">
-                  <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider">
-                    Resultados Ativos: <strong className="text-brand-500">{filtered.length} agendamentos</strong>
+                <div className="flex justify-between items-center pt-2 border-t border-slate-200 dark:border-slate-700">
+                  <span className="text-xs font-bold text-slate-500">
+                    {filtered.length} resultados
                   </span>
                   <button
+                    type="button"
                     onClick={() => {
+                      setSearch("");
+                      setStatusFilter("active");
+                      setSelectedTech("all");
                       setFilterPriority("all");
                       setFilterType("all");
-                      setFilterLocation("all");
                       setFilterStartDate("");
                       setFilterEndDate("");
-                      setSearch("");
-                      setFilter("pending");
-                      setSelectedTech("all");
-                      if (showToast) showToast("Filtros redefinidos!", "info");
                     }}
-                    className="px-3 py-1 bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-lg text-[9px] font-black uppercase tracking-wider transition-colors cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300"
                   >
                     Limpar Filtros
                   </button>
@@ -1339,172 +1201,65 @@ export function SchedulesView({
             )}
           </AnimatePresence>
 
-          {/* Main View Render */}
-          <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
-             {viewMode === "month" && renderMonthView()}
-             {viewMode === "week" && renderWeekView()}
-             {viewMode === "list" && renderListView()}
-          </div>
+          {viewMode === "day" && renderDayView()}
+          {viewMode === "week" && renderWeekView()}
+          {viewMode === "month" && renderMonthView()}
+          {viewMode === "list" && renderListView()}
         </>
       )}
 
-      {/* Modal de Detalhes do Agendamento */}
-      <AnimatePresence>
-        {selectedSchedule && (
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="bg-white dark:bg-slate-800 rounded-3xl p-6 shadow-xl border border-slate-200/60 dark:border-slate-700/60 max-w-lg w-full relative overflow-hidden"
-            >
-              {/* Header */}
-              <div className="flex justify-between items-start mb-6">
-                <div>
-                  <div className="flex items-center gap-2 mb-1.5">
-                    <Badge variant={getStatusBadgeVariant(selectedSchedule.status)}>
-                      {getStatusLabel(selectedSchedule.status)}
-                    </Badge>
-                    <span className="text-[10px] font-bold text-slate-400">
-                      #{selectedSchedule.osNumber || "Sem Número"}
-                    </span>
-                  </div>
-                  <h3 className="text-xl font-black text-slate-900 dark:text-white tracking-tight">
-                    Detalhes do Agendamento
-                  </h3>
-                </div>
-                <button
-                  onClick={() => setSelectedSchedule(null)}
-                  className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-slate-400 hover:text-slate-600 transition-colors"
-                >
-                  <X size={20} />
-                </button>
-              </div>
+      {/* Modals & Drawers */}
+      <ScheduleFormModal
+        isOpen={formOpen}
+        onClose={() => {
+          setFormOpen(false);
+          setEditingSchedule(null);
+        }}
+        origin="agendamentos"
+        operator={operator}
+        clients={clients}
+        employees={employees}
+        schedules={schedules}
+        leaveRequests={leaveRequests}
+        workBlocks={workBlocks}
+        serviceOrders={serviceOrders}
+        serviceTypeConfigs={serviceTypeConfigs}
+        editingSchedule={editingSchedule}
+        onSaved={(saved) => setSelectedSchedule(saved)}
+        showToast={showToast}
+      />
 
-              {/* Content */}
-              <div className="space-y-4 max-h-[400px] overflow-y-auto pr-1 custom-scrollbar">
-                {/* Cliente */}
-                <div className="bg-slate-50 dark:bg-slate-900/50 rounded-2xl p-4 border border-slate-100 dark:border-slate-700/50">
-                  <p className="text-[10px] font-black uppercase text-slate-400 tracking-wider mb-2">Cliente</p>
-                  <h4 className="text-base font-black text-slate-900 dark:text-white capitalize mb-1">
-                    {selectedSchedule.clientName}
-                  </h4>
-                  {selectedSchedule.clientPhone && (
-                    <div className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
-                      <Phone size={14} className="text-brand-500" />
-                      <span>{selectedSchedule.clientPhone}</span>
-                    </div>
-                  )}
-                </div>
+      <ScheduleDetailDrawer
+        schedule={selectedSchedule}
+        onClose={() => setSelectedSchedule(null)}
+        operator={operator}
+        employees={employees}
+        clients={clients}
+        schedules={schedules}
+        leaveRequests={leaveRequests}
+        workBlocks={workBlocks}
+        serviceOrders={serviceOrders}
+        onEdit={(sched) => {
+          setSelectedSchedule(null);
+          setEditingSchedule(sched);
+          setFormOpen(true);
+        }}
+        onSyncGoogleCalendar={syncWithGoogle}
+        syncingGoogle={syncingId === selectedSchedule?.id}
+        onOpenOS={onOpenOS}
+        onScheduleUpdated={(updated) => setSelectedSchedule(updated)}
+        showToast={showToast}
+      />
 
-                {/* Equipamento e Data */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="bg-slate-50 dark:bg-slate-900/50 rounded-2xl p-4 border border-slate-100 dark:border-slate-700/50">
-                    <p className="text-[10px] font-black uppercase text-slate-400 tracking-wider mb-1.5 flex items-center gap-1">
-                      <Wrench size={12} /> Aparelho
-                    </p>
-                    <p className="text-sm font-bold text-slate-900 dark:text-white">
-                      {selectedSchedule.device}
-                    </p>
-                  </div>
-                  <div className="bg-slate-50 dark:bg-slate-900/50 rounded-2xl p-4 border border-slate-100 dark:border-slate-700/50">
-                    <p className="text-[10px] font-black uppercase text-slate-400 tracking-wider mb-1.5 flex items-center gap-1">
-                      <Clock size={12} /> Data/Hora
-                    </p>
-                    <p className="text-sm font-bold text-slate-900 dark:text-white">
-                      {format(new Date(selectedSchedule.scheduledDate || selectedSchedule.createdAt), 'dd/MM/yyyy HH:mm')}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Técnico Atribuído */}
-                {((selectedSchedule.technicianId && employees.find(e => e.id === selectedSchedule.technicianId)) || (selectedSchedule.team && selectedSchedule.team.length > 0)) && (
-                  <div className="bg-slate-50 dark:bg-slate-900/50 rounded-2xl p-4 border border-slate-100 dark:border-slate-700/50">
-                    <p className="text-[10px] font-black uppercase text-slate-400 tracking-wider mb-2 flex items-center gap-1">
-                      <UserIcon size={12} /> Equipa Técnica
-                    </p>
-                    {selectedSchedule.team && selectedSchedule.team.length > 0 ? (
-                      <div className="space-y-1">
-                        {selectedSchedule.team.map((member: any, idx: number) => (
-                          <div key={idx} className="text-xs font-bold text-slate-700 dark:text-slate-300 flex justify-between">
-                            <span>{member.name}</span>
-                            <span className="text-slate-400 text-[10px] font-medium">{member.role} ({member.percentage}%)</span>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                        {employees.find(e => e.id === selectedSchedule.technicianId)?.name}
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                {/* Defeito Reportado */}
-                <div className="bg-slate-50 dark:bg-slate-900/50 rounded-2xl p-4 border border-slate-100 dark:border-slate-700/50">
-                  <p className="text-[10px] font-black uppercase text-slate-400 tracking-wider mb-1.5 flex items-center gap-1">
-                    <FileText size={12} /> Defeito Reportado
-                  </p>
-                  <p className="text-sm text-slate-700 dark:text-slate-300">
-                    {selectedSchedule.defect || "Sem informações"}
-                  </p>
-                </div>
-
-                {/* Observações */}
-                {selectedSchedule.observations && (
-                  <div className="bg-slate-50 dark:bg-slate-900/50 rounded-2xl p-4 border border-slate-100 dark:border-slate-700/50">
-                    <p className="text-[10px] font-black uppercase text-slate-400 tracking-wider mb-1">
-                      Observações
-                    </p>
-                    <p className="text-xs text-slate-600 dark:text-slate-400">
-                      {selectedSchedule.observations}
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              {/* Action Buttons */}
-              <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-700/50 space-y-2">
-                <button
-                  onClick={() => syncWithGoogle(selectedSchedule)}
-                  disabled={syncing === selectedSchedule.id}
-                  className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 transition-colors shadow-sm disabled:opacity-50 text-sm"
-                >
-                  <CalendarDays size={18} className={syncing === selectedSchedule.id ? "animate-spin" : ""} />
-                  Sincronizar com Google Calendar
-                </button>
-
-                {selectedSchedule.status === "pending" && (
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => {
-                        onConvertToOS(selectedSchedule);
-                        setSelectedSchedule(null);
-                      }}
-                      className="flex-1 bg-brand-500 hover:bg-brand-600 text-white font-bold py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 transition-colors text-sm shadow-sm"
-                    >
-                      <ArrowRight size={16} />
-                      Converter em OS
-                    </button>
-                    <button
-                      onClick={() => {
-                        if (window.confirm("Deseja mesmo cancelar este agendamento?")) {
-                          onCancel(selectedSchedule.id);
-                          setSelectedSchedule(null);
-                        }
-                      }}
-                      className="bg-white dark:bg-slate-800 border-2 border-slate-200 dark:border-slate-700 hover:border-red-500 hover:text-red-600 text-slate-600 dark:text-slate-400 font-bold py-2.5 px-4 rounded-xl flex items-center justify-center gap-1.5 transition-colors shadow-sm"
-                    >
-                      <Trash2 size={16} />
-                      Cancelar
-                    </button>
-                  </div>
-                )}
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+      <ScheduleConfigModal
+        isOpen={configOpen}
+        onClose={() => setConfigOpen(false)}
+        employees={employees}
+        serviceTypeConfigs={serviceTypeConfigs}
+        workBlocks={workBlocks}
+        companyId={operator.companyId}
+        showToast={showToast}
+      />
     </div>
   );
 }

@@ -239,7 +239,9 @@ export interface ServiceOrder {
   isWarrantyReturn?: boolean; // Se é uma devolução de garantia de reparação anterior
   qcPassed?: boolean; // Se o dispositivo passou no controle de qualidade final
   technicalDiagnosis?: string; // "diagnosis"
-  solution?: string; 
+  solution?: string;
+  observations?: string;
+  priority?: string;
   partsUsed: { partId: string; name?: string; quantity: number; price: number }[];
   technician: string;
   secondaryTechnician?: string;
@@ -617,6 +619,8 @@ export interface Employee {
   gender?: string;
   maritalStatus?: string;
   department?: string;
+  specialty?: string;
+  specialties?: string[];
   contractType?: string;
   allowances?: number;
   supervisorId?: string;
@@ -743,7 +747,7 @@ export interface Payroll {
 export type DashboardWidget = 'motivational' | 'stats' | 'chart' | 'annual_chart' | 'alerts' | 'health';
 
 // Remove "superadmin" from UserRole
-export type UserRole = 'admin' | 'gerente' | 'caixa' | 'tecnico' | 'vendedor' | 'financeiro' | 'rh';
+export type UserRole = 'admin' | 'gerente' | 'caixa' | 'tecnico' | 'vendedor' | 'financeiro' | 'rh' | 'atendente' | 'gestor';
 export type UserStatus = 'active' | 'inactive';
 
 export interface Invite {
@@ -809,6 +813,19 @@ export interface PurchaseOrder {
   createdAt: string;
 }
 
+export interface FinancialGoal {
+  id: string;
+  title: string;
+  costCenter: string;
+  category?: string;
+  currentAmount: number;
+  targetAmount: number;
+  deadline?: string;
+  description?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface CompanyInfo {
   companyId?: string;
   name: string;
@@ -833,6 +850,7 @@ export interface CompanyInfo {
   taxProvisionPercentage?: number;
   expenseApprovalThreshold?: number;
   targetExpensePercentage?: number;
+  financialGoals?: FinancialGoal[];
   negotiationSettings?: {
     enabled?: boolean;
     maxDiscountPercentage?: number; // e.g. 15
@@ -900,36 +918,196 @@ export interface POSShift {
 }
 
 
+export type ScheduleLifecycleStatus =
+  | 'rascunho'
+  | 'pending'
+  | 'pendente_confirmacao'
+  | 'confirmado'
+  | 'tecnico_atribuido'
+  | 'em_deslocacao'
+  | 'em_atendimento'
+  | 'concluido'
+  | 'converted'
+  | 'reagendado'
+  | 'cancelled'
+  | 'cancelado'
+  | 'cliente_ausente';
+
+export type ScheduleOrigin =
+  | 'agendamentos'
+  | 'clientes'
+  | 'ordem_servico'
+  | 'atendente'
+  | 'portal_cliente'
+  | 'bookings';
+
+export type ScheduleLocationType =
+  | 'domicilio'
+  | 'instalacoes_amatec'
+  | 'instalacoes_cliente'
+  | 'recolha_entrega';
+
+export interface ScheduleTeamMember extends AssignedTechnician {
+  isResponsible?: boolean;
+  specialty?: string;
+  assignmentRole?: 'responsavel' | 'membro';
+}
+
+export interface ScheduleAddressDetails {
+  address?: string;
+  fullAddress?: string;
+  neighborhood?: string;
+  municipality?: string;
+  province?: string;
+  landmark?: string;
+  coordinates?: { lat: number; lng: number } | string | null;
+  arrivalInstructions?: string;
+}
+
+export interface ScheduleStatusHistoryEntry {
+  fromStatus?: string | null;
+  toStatus: string;
+  changedAt: string;
+  timestamp?: string;
+  changedByUid: string;
+  changedByName: string;
+  changedByRole?: string;
+  reason?: string;
+  notes?: string;
+}
+
+export interface SchedulePortalChangeRequest {
+  requestedDate?: string;
+  requestedTime?: string;
+  reason: string;
+  requestedAt: string;
+  requestedByUid?: string;
+  requestedBy?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  reviewedByUid?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  reviewNote?: string;
+  reviewNotes?: string;
+}
+
+export interface ScheduleServiceTypeConfig {
+  id: string;
+  name: string;
+  category: string;
+  defaultDurationMinutes: number;
+  allowDurationOverride?: boolean;
+  active?: boolean;
+  companyId?: string;
+}
+
+export interface AppNotification {
+  id: string;
+  companyId?: string;
+  title: string;
+  message: string;
+  type?: string;
+  category?: string;
+  source?: string;
+  read?: boolean;
+  targetRoles?: string[];
+  targetUserIds?: string[];
+  clientId?: string | null;
+  scheduleId?: string | null;
+  createdAt: string;
+}
+
+export interface TechnicianWorkBlock {
+  id: string;
+  companyId?: string;
+  technicianId: string;
+  technicianName?: string;
+  employeeId?: string;
+  employeeName?: string;
+  type: 'folga' | 'bloqueio' | 'feriado' | 'ausencia' | 'horario_indisponivel' | 'formacao';
+  startDate: string; // ISO string
+  endDate: string;   // ISO string
+  reason: string;
+  active?: boolean;
+  createdByUid?: string;
+  createdByName?: string;
+  createdAt: string;
+}
+
 export interface ServiceSchedule {
   id: string;
+  scheduleNumber?: string; // e.g., AG-2026/0001
   osNumber?: string;
   secureToken?: string;
   accessCode?: string;
   clientId: string;
   clientName: string;
   clientPhone?: string;
-  scheduledDate: string; // ISO String (implies start time)
-  endDate?: string;      // ISO String (implies end time)
+  clientAltPhone?: string;
+  clientEmail?: string;
+  scheduledDate: string; // ISO String (start time)
+  endDate?: string;      // ISO String (end time)
+  durationMinutes?: number;
+  timezone?: string;     // Default: Africa/Luanda
   device: string;
+  equipmentType?: string;
+  equipmentBrand?: string;
+  equipmentModel?: string;
+  equipmentSerial?: string;
+  equipmentId?: string;
   defect: string;
+  desiredService?: string;
+  serviceCategory?: string;
   observations: string;
-  status: 'pending' | 'confirmado' | 'converted' | 'cancelled';
+  specialInstructions?: string;
+  photos?: string[];
+  status: ScheduleLifecycleStatus;
   createdAt: string;
+  createdByUid?: string;
+  createdByName?: string;
+  origin?: ScheduleOrigin;
   technicianId?: string;
-  team?: AssignedTechnician[];
+  technicianName?: string;
+  technicianIds?: string[];
+  technicianNames?: string[];
+  team?: ScheduleTeamMember[];
   vehicleId?: string;
   color?: string;        // Hex color for calendar
-  priority?: string;
+  priority?: 'baixa' | 'normal' | 'alta' | 'urgente' | string;
   serviceType?: string;
+  locationType?: ScheduleLocationType;
   location?: string;
+  address?: string;
+  addressDetails?: ScheduleAddressDetails;
   originBookingId?: string;
+  serviceOrderId?: string;
+  serviceOrderNumber?: string;
   technicianAssignmentStatus?: 'provisional' | 'confirmed';
+  statusHistory?: ScheduleStatusHistoryEntry[];
+  slotLockKeys?: string[];
+  rescheduleCount?: number;
+  rescheduledCount?: number;
+  rescheduleReason?: string;
+  lastRescheduledReason?: string;
+  cancelReason?: string;
+  cancellationReason?: string;
+  cancelledAt?: string;
+  cancelledBy?: string;
+  cancelledByUid?: string;
+  lastRescheduledAt?: string;
+  rescheduleRequest?: SchedulePortalChangeRequest | null;
+  cancelRequest?: SchedulePortalChangeRequest | null;
+  notificationEvents?: string[];
+  availabilityOverrideReason?: string;
+  availabilityConfirmedByUid?: string;
   companyId?: string;
   branchId?: string | null;
   updatedAt?: string;
+  updatedByUid?: string;
+  updatedByName?: string;
 }
 export type ViewState = 
-  | { type: 'list' } 
+  | { type: 'list', tab?: Tab, initialData?: any } 
   | { type: 'detail', id: string, tab?: Tab } 
   | { type: 'add', initialData?: any, tab?: Tab } 
   | { type: 'edit', id: string, tab?: Tab, initialData?: any };
@@ -952,7 +1130,7 @@ export interface AuditLog {
   userId: string;
   userName: string;
   action: string; // e.g., 'CREATE_INVOICE', 'UPDATE_OS_STATUS'
-  module: 'finance' | 'inventory' | 'sales' | 'technical' | 'rh' | 'auth' | 'procurement' | 'suppliers' | 'users' | 'employees' | 'payroll' | 'attendance' | 'online_purchases' | 'notifications' | 'os' | 'clients' | 'equipment' | 'stock' | 'invoices' | 'bookings';
+  module: 'finance' | 'inventory' | 'sales' | 'technical' | 'rh' | 'auth' | 'procurement' | 'suppliers' | 'users' | 'employees' | 'payroll' | 'attendance' | 'online_purchases' | 'notifications' | 'os' | 'clients' | 'equipment' | 'stock' | 'invoices' | 'bookings' | 'schedules';
   details: string;
   oldValue?: any;
   newValue?: any;

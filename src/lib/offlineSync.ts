@@ -1,7 +1,19 @@
 import { db, SyncQueueItem, SyncLogItem } from "./db";
 import { doc, setDoc, deleteDoc, serverTimestamp } from "firebase/firestore";
 import { db as firestore } from "../firebase";
-import { syncService } from "./SyncService";
+
+async function addSyncLog(message: string, type: "INFO" | "ERROR" | "SUCCESS", details?: any) {
+  try {
+    await db.syncLogs.add({
+      timestamp: Date.now(),
+      message,
+      type,
+      details,
+    });
+  } catch {
+    // Ignore logging errors in environments without IndexedDB
+  }
+}
 
 /**
  * Calculates exponential backoff delay based on retry attempt.
@@ -35,7 +47,8 @@ export class OfflineSyncManager {
    * Main function to synchronize pending offline data to the server
    */
   async synchronizeQueue(): Promise<{ processed: number; succeeded: number; failed: number }> {
-    if (this.isProcessing || !navigator.onLine) {
+    const isOnline = typeof navigator !== "undefined" ? navigator.onLine : true;
+    if (this.isProcessing || !isOnline) {
       return { processed: 0, succeeded: 0, failed: 0 };
     }
 
@@ -49,11 +62,10 @@ export class OfflineSyncManager {
       const eligibleItems = pendingItems.filter(isEligibleForSync);
 
       if (eligibleItems.length === 0) {
-        this.isProcessing = false;
         return { processed: 0, succeeded: 0, failed: 0 };
       }
 
-      await syncService.log(`A processar sincronização de ${eligibleItems.length} itens offline elegíveis.`, "INFO");
+      await addSyncLog(`A processar sincronização de ${eligibleItems.length} itens offline elegíveis.`, "INFO");
 
       for (const item of eligibleItems) {
         processed++;
@@ -66,10 +78,10 @@ export class OfflineSyncManager {
       }
 
       if (succeeded > 0) {
-        await syncService.log(`Sincronização de ${succeeded} itens offline concluída.`, "SUCCESS");
+        await addSyncLog(`Sincronização de ${succeeded} itens offline concluída.`, "SUCCESS");
       }
     } catch (error: any) {
-      await syncService.log(`Erro no gestor de sincronização: ${error.message}`, "ERROR");
+      await addSyncLog(`Erro no gestor de sincronização: ${error?.message || "Erro desconhecido"}`, "ERROR");
     } finally {
       this.isProcessing = false;
     }
@@ -87,7 +99,8 @@ export class OfflineSyncManager {
     await db.syncQueue.update(item.id, { status: "SYNCING" });
 
     try {
-      const docRef = doc(firestore, item.collectionName, item.docId);
+      const fullPath = item.docId ? `${item.collectionName}/${item.docId}` : item.collectionName;
+      const docRef = doc(firestore, fullPath);
 
       if (item.operation === "DELETE") {
         await deleteDoc(docRef);
@@ -97,11 +110,9 @@ export class OfflineSyncManager {
 
         // Specific offline invoices handling
         if (item.collectionName === "invoices") {
-          // If invoice doesn't have system entry date, inject online synctime
           if (!firestoreData.systemEntryDate) {
             firestoreData.systemEntryDate = new Date().toISOString();
           }
-          // Validate required compliance attributes
           if (Number(firestoreData.taxAmount) === 0 && !firestoreData.exemptionCode) {
             firestoreData.exemptionCode = "M12";
             firestoreData.exemptionReason = "Regime de Exclusão ao abrigo do Artigo 12.º do CIVA";
@@ -110,7 +121,7 @@ export class OfflineSyncManager {
 
         await setDoc(docRef, firestoreData, { merge: true });
 
-        // If it's an invoice, try to also trigger webhook transmission mock automatically
+        // If it's an invoice, try to also trigger webhook transmission automatically
         if (item.collectionName === "invoices") {
           try {
             await fetch("/api/agt/webhook/transmit", {
@@ -129,27 +140,26 @@ export class OfflineSyncManager {
 
       // Sync successful: remove from Dexie queue
       await db.syncQueue.delete(item.id);
-      await syncService.log(`Item synced successfully: ${item.collectionName}/${item.docId}`, "SUCCESS");
+      await addSyncLog(`Item synced successfully: ${item.collectionName}/${item.docId}`, "SUCCESS");
       return true;
 
     } catch (error: any) {
       console.error(`Failed to sync item ${item.id}:`, error);
 
-      // Save failure, increment retry count and trigger backoff delay
       const nextRetryCount = item.retryCount + 1;
       const backoffDelay = calculateExponentialBackoff(nextRetryCount);
 
       await db.syncQueue.update(item.id, {
         status: "ERROR",
         retryCount: nextRetryCount,
-        error: error.message || "Unknown network error",
-        timestamp: Date.now() // updates last attempt timestamp for backoff calculation
+        error: error?.message || "Unknown network error",
+        timestamp: Date.now()
       });
 
-      await syncService.log(
+      await addSyncLog(
         `Erro ao sincronizar item offline: ${item.collectionName}/${item.docId}. Tentativa ${nextRetryCount} falhou. Próximo retry em ${backoffDelay / 1000}s.`,
         "ERROR",
-        error.message
+        error?.message
       );
 
       return false;
@@ -165,17 +175,16 @@ export class OfflineSyncManager {
   async retryQueueItem(id: number): Promise<boolean> {
     const item = await db.syncQueue.get(id);
     if (!item) return false;
-    
-    // Force set retry count and timestamp to make it immediately eligible
+
     const updatedItem: SyncQueueItem = {
       ...item,
       status: "PENDING",
       retryCount: 0,
-      timestamp: Date.now() - 100000 // force eligible
+      timestamp: Date.now() - 100000
     };
     await db.syncQueue.put(updatedItem);
-    
-    this.synchronizeQueue();
+
+    void this.synchronizeQueue();
     return true;
   }
 
@@ -183,13 +192,13 @@ export class OfflineSyncManager {
     const item = await db.syncQueue.get(id);
     if (!item) return false;
     await db.syncQueue.delete(id);
-    await syncService.log(`Item removido manualmente da fila de sincronização: ${item.collectionName}/${item.docId}`, "INFO");
+    await addSyncLog(`Item removido manualmente da fila de sincronização: ${item.collectionName}/${item.docId}`, "INFO");
     return true;
   }
 
   async clearQueue(): Promise<void> {
     await db.syncQueue.clear();
-    await syncService.log("Fila de sincronização limpa manualmente.", "INFO");
+    await addSyncLog("Fila de sincronização limpa manualmente.", "INFO");
   }
 
   async getLogs(): Promise<SyncLogItem[]> {

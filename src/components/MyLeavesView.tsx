@@ -17,7 +17,8 @@ import {
   Check,
   X
 } from 'lucide-react';
-import { collection, addDoc, doc, updateDoc } from 'firebase/firestore';
+import { collection, doc } from 'firebase/firestore';
+import { syncAddDoc as addDoc, syncUpdateDoc as updateDoc } from '../lib/syncOperations';
 import { db } from '../firebase';
 import { usePermission } from '../hooks/usePermission';
 import { LeaveRequest, ServiceSchedule, ServiceOrder, LeaveNegotiationHistoryEntry, LeaveNegotiationState } from '../types';
@@ -153,10 +154,11 @@ export function MyLeavesView({
 
   // Filter requests for current user
   const myRequests = useMemo(() => {
+    const userIds = Array.from(new Set([user?.uid, user?.id].filter(Boolean) as string[]));
     return leaveRequests
-      .filter((r) => r.employeeId === currentUserId)
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [leaveRequests, currentUserId]);
+      .filter((r) => userIds.includes(r.employeeId))
+      .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+  }, [leaveRequests, user?.uid, user?.id]);
 
   const filteredRequests = useMemo(() => {
     if (filterTab === 'pending') return myRequests.filter((r) => r.status === 'pending');
@@ -221,9 +223,11 @@ export function MyLeavesView({
         negotiationState: 'pedido_enviado'
       };
 
+      const companyId = user?.companyId || 'amatec';
       const newLeavePayload = {
         employeeId: currentUserId,
         employeeName: currentUserName,
+        companyId,
         type: leaveType,
         startDate,
         endDate,
@@ -232,32 +236,41 @@ export function MyLeavesView({
         createdBy: 'employee',
         negotiationState: 'pedido_enviado' as LeaveNegotiationState,
         createdAt: nowIso,
+        updatedAt: nowIso,
         negotiationHistory: [initialHistory]
       };
 
       const docRef = await addDoc(collection(db, 'leaveRequests'), newLeavePayload);
 
       // Disparo de Notificação 1: Funcionário cria pedido -> notificação a roles ["admin", "gerente", "rh"]
-      await addDoc(collection(db, 'notifications'), {
-        title: 'Novo pedido de ausência',
-        description: `${currentUserName} solicitou ausência (${getLeaveTypeLabel(leaveType)}) de ${new Date(startDate).toLocaleDateString('pt-PT')} a ${new Date(endDate).toLocaleDateString('pt-PT')}.`,
-        type: 'leave_request',
-        targetRoles: ['admin', 'gerente', 'rh'],
-        employeeId: currentUserId,
-        employeeName: currentUserName,
-        leaveRequestId: docRef.id,
-        startDate,
-        endDate,
-        createdAt: nowIso,
-        read: false
-      });
+      try {
+        await addDoc(collection(db, 'notifications'), {
+          title: 'Novo pedido de ausência',
+          description: `${currentUserName} solicitou ausência (${getLeaveTypeLabel(leaveType)}) de ${new Date(startDate).toLocaleDateString('pt-PT')} a ${new Date(endDate).toLocaleDateString('pt-PT')}.`,
+          type: 'leave_request',
+          companyId,
+          targetRoles: ['admin', 'gerente', 'rh'],
+          employeeId: currentUserId,
+          employeeName: currentUserName,
+          leaveRequestId: docRef.id,
+          startDate,
+          endDate,
+          createdAt: nowIso,
+          read: false
+        });
+      } catch (notifErr) {
+        console.warn('Pedido criado, mas falha ao enviar notificação:', notifErr);
+      }
 
       showToast('Pedido de ausência submetido com sucesso!', 'success');
       setShowAddModal(false);
       resetForm();
     } catch (err: any) {
       console.error('Erro ao submeter ausência:', err);
-      showToast('Erro ao submeter pedido: ' + (err.message || 'Erro desconhecido'), 'error');
+      const msg = err?.code === 'permission-denied'
+        ? 'Sem permissão no servidor para submeter ausência. Contacte o administrador para verificar o seu perfil.'
+        : (err.message || 'Erro desconhecido');
+      showToast('Erro ao submeter pedido: ' + msg, 'error');
     } finally {
       setSubmitting(false);
     }
@@ -277,6 +290,7 @@ export function MyLeavesView({
 
     try {
       const nowIso = new Date().toISOString();
+      const companyId = (req as any).companyId || user?.companyId || 'amatec';
       const newHistoryEntry: LeaveNegotiationHistoryEntry = {
         date: nowIso,
         type: 'aceite_funcionario',
@@ -298,16 +312,21 @@ export function MyLeavesView({
       });
 
       // Disparo de Notificação 3: Funcionário aceita contraproposta -> targetRoles ["admin", "gerente", "rh"]
-      await addDoc(collection(db, 'notifications'), {
-        title: 'Contraproposta de ausência aceite',
-        description: `${currentUserName} aceitou a contraproposta de ausência para as datas ${new Date(lastCounter.proposedStartDate).toLocaleDateString('pt-PT')} a ${new Date(lastCounter.proposedEndDate).toLocaleDateString('pt-PT')}.`,
-        type: 'leave_response',
-        targetRoles: ['admin', 'gerente', 'rh'],
-        employeeId: currentUserId,
-        leaveRequestId: req.id,
-        createdAt: nowIso,
-        read: false
-      });
+      try {
+        await addDoc(collection(db, 'notifications'), {
+          title: 'Contraproposta de ausência aceite',
+          description: `${currentUserName} aceitou a contraproposta de ausência para as datas ${new Date(lastCounter.proposedStartDate).toLocaleDateString('pt-PT')} a ${new Date(lastCounter.proposedEndDate).toLocaleDateString('pt-PT')}.`,
+          type: 'leave_response',
+          companyId,
+          targetRoles: ['admin', 'gerente', 'rh'],
+          employeeId: currentUserId,
+          leaveRequestId: req.id,
+          createdAt: nowIso,
+          read: false
+        });
+      } catch (notifErr) {
+        console.warn('Contraproposta aceite, mas falha ao notificar RH:', notifErr);
+      }
 
       showToast('Contraproposta aceite com sucesso! O seu pedido de férias foi aprovado.', 'success');
     } catch (err: any) {
@@ -320,6 +339,7 @@ export function MyLeavesView({
   const handleRejectCounterProposal = async (req: LeaveRequest) => {
     try {
       const nowIso = new Date().toISOString();
+      const companyId = (req as any).companyId || user?.companyId || 'amatec';
       const newHistoryEntry: LeaveNegotiationHistoryEntry = {
         date: nowIso,
         type: 'recusa',
@@ -337,16 +357,21 @@ export function MyLeavesView({
       });
 
       // Disparo de Notificação 3: Funcionário recusa contraproposta -> targetRoles ["admin", "gerente", "rh"]
-      await addDoc(collection(db, 'notifications'), {
-        title: 'Contraproposta de ausência recusada',
-        description: `${currentUserName} recusou a contraproposta de ausência enviada pelo RH.`,
-        type: 'leave_response',
-        targetRoles: ['admin', 'gerente', 'rh'],
-        employeeId: currentUserId,
-        leaveRequestId: req.id,
-        createdAt: nowIso,
-        read: false
-      });
+      try {
+        await addDoc(collection(db, 'notifications'), {
+          title: 'Contraproposta de ausência recusada',
+          description: `${currentUserName} recusou a contraproposta de ausência enviada pelo RH.`,
+          type: 'leave_response',
+          companyId,
+          targetRoles: ['admin', 'gerente', 'rh'],
+          employeeId: currentUserId,
+          leaveRequestId: req.id,
+          createdAt: nowIso,
+          read: false
+        });
+      } catch (notifErr) {
+        console.warn('Contraproposta recusada, mas falha ao notificar RH:', notifErr);
+      }
 
       showToast('Contraproposta recusada.', 'info');
     } catch (err: any) {
@@ -528,7 +553,7 @@ export function MyLeavesView({
 
                       <div className="flex items-center gap-2 text-xs font-bold text-slate-600 dark:text-slate-300">
                         <span>{new Date(req.startDate).toLocaleDateString('pt-PT')}</span>
-                        <span>atég</span>
+                        <span>até</span>
                         <span>{new Date(req.endDate).toLocaleDateString('pt-PT')}</span>
                         <span className="text-[10px] px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-700 font-extrabold text-slate-500">
                           {daysCount} {daysCount === 1 ? 'dia' : 'dias'}

@@ -132,6 +132,7 @@ interface AuthContextType {
   currentUserData: AppUser | null;
   companyInfo: CompanyInfo | null;
   authLoading: boolean;
+  isClientPortalSession: boolean;
   authError: string | null;
   clearAuthError: () => void;
 }
@@ -141,6 +142,7 @@ const AuthContext = createContext<AuthContextType>({
   currentUserData: null,
   companyInfo: null,
   authLoading: true,
+  isClientPortalSession: false,
   authError: null,
   clearAuthError: () => {},
 });
@@ -152,6 +154,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [currentUserData, setCurrentUserData] = useState<AppUser | null>(null);
   const [companyInfo, setCompanyInfo] = useState<CompanyInfo | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [isClientPortalSession, setIsClientPortalSession] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [error, setError] = useState<any>(null);
 
@@ -247,9 +250,22 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         }
         setCurrentUserData(null);
         setCompanyInfo(null);
+        setIsClientPortalSession(false);
         setAuthLoading(false);
       } else {
         setAuthError(null);
+        firebaseUser.getIdTokenResult().then((tokenRes) => {
+          const claims = tokenRes?.claims || {};
+          const isPortalOrPartner =
+            claims.isClientPortal === true ||
+            claims.role === "client" ||
+            claims.role === "partner";
+          setIsClientPortalSession(claims.isClientPortal === true || claims.role === "client");
+          if (isPortalOrPartner) {
+            setCurrentUserData(null);
+            setAuthLoading(false);
+          }
+        }).catch(() => {});
         // Immediate cache hydration for zero-latency boot while Firestore snapshots sync live
         if (typeof window !== "undefined") {
           try {
@@ -282,6 +298,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     if (!user) return;
 
+    let unsubUser: (() => void) | null = null;
     let unsubEmpresa: (() => void) | null = null;
     let cancelled = false;
 
@@ -305,9 +322,26 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       return null;
     };
 
-    const unsubUser = onSnapshot(
-      doc(db, "users", user.uid),
-      (docSnapshot) => {
+    const startUserListeners = async () => {
+      try {
+        const tokenRes = await user.getIdTokenResult();
+        if (cancelled) return;
+        const claims = tokenRes?.claims || {};
+        const isPortalClientClaim = claims.isClientPortal === true || claims.role === "client";
+        const isPartnerClaim = claims.role === "partner";
+        setIsClientPortalSession(isPortalClientClaim);
+        if (isPortalClientClaim || isPartnerClaim) {
+          setCurrentUserData(null);
+          setAuthLoading(false);
+          return;
+        }
+      } catch (_) {}
+
+      if (cancelled) return;
+
+      unsubUser = onSnapshot(
+        doc(db, "users", user.uid),
+        (docSnapshot) => {
         try {
           if (docSnapshot.exists()) {
             const rawData = docSnapshot.data() || {};
@@ -567,6 +601,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                       uid: user.uid,
                       name: userName,
                       email: user.email || "",
+                      companyId: resolvedCompanyId || "amatec",
                       status: "active",
                       createdAt: serverTimestamp(),
                       updatedAt: serverTimestamp(),
@@ -663,19 +698,21 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
         setCurrentUserData(restoredUser);
         setAuthLoading(false);
-      },
-    );
+      });
+    };
+
+    startUserListeners();
 
     return () => {
       cancelled = true;
-      unsubUser();
+      if (unsubUser) unsubUser();
       if (unsubEmpresa) unsubEmpresa();
     };
   }, [user?.uid]);
 
   return (
     <AuthContext.Provider
-      value={{ user, currentUserData, companyInfo, authLoading, authError, clearAuthError }}
+      value={{ user, currentUserData, companyInfo, authLoading, isClientPortalSession, authError, clearAuthError }}
     >
       {children}
     </AuthContext.Provider>

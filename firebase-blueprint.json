@@ -280,6 +280,55 @@
         "partnerId": { "type": "string" },
         "status": { "type": "string" }
       }
+    },
+    "ServiceSchedule": {
+      "title": "Service Schedule",
+      "description": "Technical service appointment with availability lock, team assignment, lifecycle history, and optional OS link",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "scheduleNumber": { "type": "string" },
+        "clientId": { "type": "string" },
+        "clientName": { "type": "string" },
+        "origin": { "type": "string" },
+        "locationType": { "type": "string" },
+        "serviceType": { "type": "string" },
+        "scheduledDate": { "type": "string" },
+        "endDate": { "type": "string" },
+        "durationMinutes": { "type": "number" },
+        "status": { "type": "string" },
+        "technicianId": { "type": "string" },
+        "technicianIds": { "type": "array" },
+        "technicianAssignmentStatus": { "type": "string", "enum": ["provisional", "confirmed"] },
+        "serviceOrderId": { "type": "string" }
+      },
+      "required": ["companyId", "clientId", "scheduledDate", "status"]
+    },
+    "TechnicianWorkBlock": {
+      "title": "Technician Work Block",
+      "description": "Technician rest days, holidays, or operational blocks used during availability checking",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "technicianId": { "type": "string" },
+        "startDate": { "type": "string" },
+        "endDate": { "type": "string" },
+        "reason": { "type": "string" },
+        "blockType": { "type": "string" }
+      },
+      "required": ["companyId", "technicianId", "startDate", "endDate"]
+    },
+    "ScheduleServiceTypeConfig": {
+      "title": "Schedule Service Type Config",
+      "description": "Default duration and category configuration per technical service type",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "defaultDurationMinutes": { "type": "number" }
+      },
+      "required": ["companyId", "name", "defaultDurationMinutes"]
     }
   },
   "firestore": {
@@ -474,6 +523,22 @@
     "connect_advice_requests/{id}": {
       "schema": { "$ref": "#/entities/ConnectRecord" },
       "description": "Pedidos de opinião técnica de compra"
+    },
+    "serviceSchedules/{id}": {
+      "schema": { "$ref": "#/entities/ServiceSchedule" },
+      "description": "Agendamentos de assistência técnica com histórico, equipa e bloqueio de conflito"
+    },
+    "schedule_slot_locks/{id}": {
+      "schema": { "$ref": "#/entities/ServiceSchedule" },
+      "description": "Chaves atómicas de exclusividade de agenda por técnico/janela de tempo"
+    },
+    "schedule_blocks/{id}": {
+      "schema": { "$ref": "#/entities/TechnicianWorkBlock" },
+      "description": "Folgas, férias e bloqueios operacionais de técnicos"
+    },
+    "schedule_service_types/{id}": {
+      "schema": { "$ref": "#/entities/ScheduleServiceTypeConfig" },
+      "description": "Configuração de duração padrão por categoria/tipo de serviço técnico"
     }
   }
 }

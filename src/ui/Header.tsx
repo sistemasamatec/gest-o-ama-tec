@@ -397,6 +397,11 @@ export const Header: React.FC<HeaderProps> = ({
                                 <button
                                   onClick={() => {
                                     setActiveTab("hr");
+                                    setViewState({
+                                      type: "list",
+                                      tab: "hr",
+                                      initialData: { hrSubTab: "leave", hrSubTabKey: Date.now() },
+                                    });
                                     setShowNotificationsDropdown(false);
                                   }}
                                   className="flex-1 py-1.5 bg-indigo-50 text-indigo-600 hover:bg-indigo-100 dark:bg-indigo-900/20 dark:text-indigo-400 dark:hover:bg-indigo-900/40 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors flex items-center justify-center gap-1.5"
@@ -405,19 +410,38 @@ export const Header: React.FC<HeaderProps> = ({
                                 </button>
                               </div>
                             )}
-                            {notif.type === "leave_response" && (
-                              <div className="flex items-center gap-2 mt-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                                <button
-                                  onClick={() => {
-                                    setActiveTab("my_leaves");
-                                    setShowNotificationsDropdown(false);
-                                  }}
-                                  className="flex-1 py-1.5 bg-indigo-50 text-indigo-600 hover:bg-indigo-100 dark:bg-indigo-900/20 dark:text-indigo-400 dark:hover:bg-indigo-900/40 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors flex items-center justify-center gap-1.5"
-                                >
-                                  <Calendar size={12} /> Ver As Minhas Ausências
-                                </button>
-                              </div>
-                            )}
+                            {notif.type === "leave_response" && (() => {
+                              const isManagementTarget =
+                                !notif.targetUserId &&
+                                Array.isArray(notif.targetRoles) &&
+                                notif.targetRoles.some((r: string) => ["admin", "gerente", "rh"].includes(r));
+                              return (
+                                <div className="flex items-center gap-2 mt-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                                  <button
+                                    onClick={() => {
+                                      if (isManagementTarget) {
+                                        setActiveTab("hr");
+                                        setViewState({
+                                          type: "list",
+                                          tab: "hr",
+                                          initialData: { hrSubTab: "leave", hrSubTabKey: Date.now() },
+                                        });
+                                      } else {
+                                        setActiveTab("my_leaves");
+                                        setViewState({ type: "list" });
+                                      }
+                                      setShowNotificationsDropdown(false);
+                                    }}
+                                    className="flex-1 py-1.5 bg-indigo-50 text-indigo-600 hover:bg-indigo-100 dark:bg-indigo-900/20 dark:text-indigo-400 dark:hover:bg-indigo-900/40 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors flex items-center justify-center gap-1.5"
+                                  >
+                                    <Calendar size={12} />{" "}
+                                    {isManagementTarget
+                                      ? "Rever Negociação (RH)"
+                                      : "Ver As Minhas Ausências"}
+                                  </button>
+                                </div>
+                              );
+                            })()}
                             {(notif.type === "negotiation_proposal" || notif.type === "payment_proof") && notif.osId && (
                               <div className="flex items-center gap-2 mt-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                                 <button

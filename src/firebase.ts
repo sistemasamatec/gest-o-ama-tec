@@ -3,8 +3,12 @@ import { getAuth } from 'firebase/auth';
 import {
   getFirestore,
   initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   memoryLocalCache,
-  setLogLevel
+  doc,
+  getDocFromServer,
+  setLogLevel,
 } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../firebase-applet-config.json';
@@ -21,23 +25,60 @@ export const auth = getAuth(app);
 
 const getFirestoreInstance = () => {
   const dbId = (firebaseConfig as any).firestoreDatabaseId;
-  
+
+  // Enable persistent IndexedDB cache (multi-tab safe) so Firestore reads/writes work seamlessly offline
   try {
-    const memoryConfig = {
-      localCache: memoryLocalCache(),
+    const persistentConfig = {
+      localCache: persistentLocalCache({
+        tabManager: persistentMultipleTabManager(),
+      }),
     };
-    if (dbId) {
-      return initializeFirestore(app, memoryConfig, dbId);
-    } else {
-      return initializeFirestore(app, memoryConfig);
+    return dbId
+      ? initializeFirestore(app, persistentConfig, dbId)
+      : initializeFirestore(app, persistentConfig);
+  } catch {
+    try {
+      const singleTabConfig = {
+        localCache: persistentLocalCache(),
+      };
+      return dbId
+        ? initializeFirestore(app, singleTabConfig, dbId)
+        : initializeFirestore(app, singleTabConfig);
+    } catch {
+      try {
+        const memoryConfig = {
+          localCache: memoryLocalCache(),
+        };
+        return dbId
+          ? initializeFirestore(app, memoryConfig, dbId)
+          : initializeFirestore(app, memoryConfig);
+      } catch {
+        return dbId ? getFirestore(app, dbId) : getFirestore(app);
+      }
     }
-  } catch (fallbackErr) {
-    return dbId ? getFirestore(app, dbId) : getFirestore(app);
   }
 };
 
 export const db = getFirestoreInstance();
 export const storage = getStorage(app);
+
+// Connection check when online; safely skips when offline so offline boot never fails
+export async function testFirestoreConnection(): Promise<void> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return;
+  }
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.warn('Firestore operando em modo offline com cache persistente.');
+    }
+  }
+}
+
+if (typeof window !== 'undefined') {
+  void testFirestoreConnection();
+}
 
 export { firebaseConfig };
 export default app;

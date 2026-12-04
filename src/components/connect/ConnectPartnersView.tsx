@@ -483,7 +483,7 @@ export function ConnectPartnersView({ currentUserData }: ConnectPartnersViewProp
             initial={{ opacity: 0, y: -20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -20 }}
-            className={`fixed top-4 right-4 z-50 px-4 py-3 rounded-xl shadow-lg border flex items-center gap-3 text-xs font-semibold ${
+            className={`fixed top-4 right-4 z-[99999] px-4 py-3 rounded-xl shadow-lg border flex items-center gap-3 text-xs font-semibold ${
               feedback.type === "success"
                 ? "bg-emerald-500 text-white border-emerald-600 shadow-emerald-500/20"
                 : "bg-red-500 text-white border-red-600 shadow-red-500/20"
