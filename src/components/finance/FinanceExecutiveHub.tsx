@@ -16,6 +16,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Target,
+  Trash2,
   TrendingDown,
   TrendingUp,
   Wallet,
@@ -339,6 +340,11 @@ export const FinanceExecutiveHub: React.FC<FinanceExecutiveHubProps> = ({
       },
     ];
     await persistGoals(starter, "Modelos de metas orçamentárias criados! Pode ajustar valores ou fazer aportes.");
+  };
+
+  const handleDeleteGoal = async (goal: FinancialGoal) => {
+    const nextGoals = goals.filter((g) => g.id !== goal.id);
+    await persistGoals(nextGoals, `Meta "${goal.title}" removida.`);
   };
 
   const navTabs: Array<{ id: ExecutiveHubSubView; label: string; icon: React.ReactNode }> = [
@@ -707,15 +713,27 @@ export const FinanceExecutiveHub: React.FC<FinanceExecutiveHubProps> = ({
                           </p>
                         )}
                       </div>
-                      <span
-                        className={`text-xs font-black tabular-nums px-2 py-1 rounded-lg shrink-0 ${
-                          done
-                            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                            : "bg-slate-900/5 dark:bg-white/10 text-slate-700 dark:text-slate-200"
-                        }`}
-                      >
-                        {pct}%
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span
+                          className={`text-xs font-black tabular-nums px-2 py-1 rounded-lg ${
+                            done
+                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                              : "bg-slate-900/5 dark:bg-white/10 text-slate-700 dark:text-slate-200"
+                          }`}
+                        >
+                          {pct}%
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteGoal(goal)}
+                          disabled={savingGoal}
+                          title={`Remover meta ${goal.title}`}
+                          aria-label={`Remover meta ${goal.title}`}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-500/15 transition-colors cursor-pointer disabled:opacity-40"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
                     </div>
 
                     <div className="space-y-2">
@@ -903,6 +921,100 @@ export const FinanceExecutiveHub: React.FC<FinanceExecutiveHubProps> = ({
                 </div>
               ))}
             </div>
+          </div>
+
+          {/* Account Filtered Recent Movements */}
+          <div className="glass-card rounded-2xl p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <div>
+                <h4 className="text-sm font-black uppercase tracking-wider text-slate-900 dark:text-white">
+                  Movimentação Recente por Conta
+                </h4>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {selectedAccountFilter === "all"
+                    ? "Clique num cartão de conta acima para filtrar os movimentos dessa conta."
+                    : `A filtrar por: ${
+                        DEFAULT_ACCOUNTS.find((a) => a.id === selectedAccountFilter)?.name ||
+                        selectedAccountFilter
+                      }`}
+                </p>
+              </div>
+              {selectedAccountFilter !== "all" && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedAccountFilter("all")}
+                  className="px-3 py-1.5 rounded-lg bg-slate-900/5 dark:bg-white/10 hover:bg-slate-900/10 dark:hover:bg-white/15 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                >
+                  Mostrar Todas as Contas
+                </button>
+              )}
+            </div>
+
+            {recentMovements.length === 0 ? (
+              <div className="py-8 text-center text-xs font-medium text-slate-500 dark:text-slate-400">
+                Sem movimentos registados para esta conta.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200/70 dark:border-white/10 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      <th className="py-2.5 pr-4">Data</th>
+                      <th className="py-2.5 pr-4">Descrição</th>
+                      <th className="py-2.5 pr-4">Conta</th>
+                      <th className="py-2.5 pr-4">Meio</th>
+                      <th className="py-2.5 text-right">Valor</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/50 dark:divide-white/8 text-xs">
+                    {recentMovements.map((tx) => {
+                      const txType = String(tx.type || "").toLowerCase();
+                      const isIncome = txType === "income" || txType === "receita";
+                      const isTransfer =
+                        txType === "transfer" ||
+                        txType === "transfer_in" ||
+                        txType === "transfer_out" ||
+                        (tx as any).isInternalTransfer;
+                      const accLabel =
+                        tx.accountId === "conta_empresarial"
+                          ? "Conta Empresarial"
+                          : "Caixa Operacional";
+                      return (
+                        <tr
+                          key={tx.id}
+                          className="hover:bg-slate-900/[0.02] dark:hover:bg-white/[0.03] transition-colors"
+                        >
+                          <td className="py-3 pr-4 font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap">
+                            {tx.date || "—"}
+                          </td>
+                          <td className="py-3 pr-4 font-semibold text-slate-800 dark:text-slate-100 max-w-[260px] truncate">
+                            {tx.description || "Movimento"}
+                          </td>
+                          <td className="py-3 pr-4 text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                            {accLabel}
+                          </td>
+                          <td className="py-3 pr-4 text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                            {tx.paymentMethod || "—"}
+                          </td>
+                          <td
+                            className={`py-3 text-right font-bold tabular-nums whitespace-nowrap ${
+                              isTransfer
+                                ? "text-brand-600 dark:text-sky-300"
+                                : isIncome
+                                  ? "text-emerald-600 dark:text-emerald-400"
+                                  : "text-red-600 dark:text-red-400"
+                            }`}
+                          >
+                            {isTransfer ? "" : isIncome ? "+" : "-"}
+                            {fmtKz(tx.amount)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}

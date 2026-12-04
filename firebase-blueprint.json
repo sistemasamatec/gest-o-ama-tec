@@ -22,7 +22,22 @@
         "nif": { "type": "string" },
         "planId": { "type": "string" },
         "validUntil": { "type": "string" },
-        "ownerId": { "type": "string" }
+        "ownerId": { "type": "string" },
+        "financialGoals": {
+          "type": "array",
+          "description": "Budget goals and reserves per cost center",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "title": { "type": "string" },
+              "costCenter": { "type": "string" },
+              "currentAmount": { "type": "number" },
+              "targetAmount": { "type": "number" },
+              "deadline": { "type": "string" }
+            }
+          }
+        }
       },
       "required": ["name"]
     },

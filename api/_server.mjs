@@ -412,9 +412,163 @@ function getAdminAuth() {
   return adminAuthInstance;
 }
 
+// server/lib/files/fileRoutes.ts
+import rateLimit from "express-rate-limit";
+var MAX_FILE_BYTES = 3 * 1024 * 1024;
+var SIGNED_URL_SECONDS = 60 * 60 * 24 * 365;
+var ALLOWED_CONTENT_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "application/pdf",
+  "application/json"
+];
+var STAFF_ROLES = ["admin", "gerente", "gestor", "financeiro", "atendente", "tecnico", "caixa", "rh"];
+var PREFIX_RULES = [
+  { prefix: "backups/", roles: ["admin", "gerente"] },
+  { prefix: "employees/", roles: ["admin", "gerente", "rh"] },
+  { prefix: "health_aso/", roles: ["admin", "gerente", "rh"] },
+  { prefix: "health_epi/", roles: ["admin", "gerente", "rh"] },
+  { prefix: "receipts/", roles: ["admin", "gerente", "financeiro", "caixa"] },
+  { prefix: "payouts/", roles: ["admin", "gerente", "financeiro"] },
+  { prefix: "internal-documents/", roles: STAFF_ROLES },
+  { prefix: "stock/", roles: STAFF_ROLES },
+  { prefix: "patrimony/", roles: STAFF_ROLES },
+  { prefix: "partner_payments/", roles: "authenticated" },
+  { prefix: "connect_listings/", roles: "authenticated" }
+];
+var PUBLIC_PREFIX = "client_requests/";
+function validatePath(path4) {
+  if (typeof path4 !== "string") return null;
+  if (path4.length < 3 || path4.length > 300) return null;
+  if (path4.startsWith("/") || path4.includes("..") || path4.includes("//") || path4.includes("\\")) return null;
+  if (!/^[A-Za-z0-9/_\-. ()]+$/.test(path4)) return null;
+  return path4;
+}
+var encodePath = (p) => p.split("/").map(encodeURIComponent).join("/");
+function registerFileRoutes(app, deps) {
+  const env2 = deps.env ?? process.env;
+  const doFetch = deps.fetchImpl ?? fetch;
+  const cfg = () => {
+    const url = (env2.SUPABASE_URL || "").replace(/\/+$/, "");
+    const key = env2.SUPABASE_SERVICE_ROLE_KEY || "";
+    const bucket = env2.SUPABASE_BUCKET || "amatec-files";
+    return url && key ? { url, key, bucket } : null;
+  };
+  const sbHeaders = (key, extra = {}) => ({
+    apikey: key,
+    // Chaves antigas (JWT) também vão em Authorization; as novas "sb_secret_" só em apikey
+    ...key.startsWith("eyJ") ? { Authorization: `Bearer ${key}` } : {},
+    ...extra
+  });
+  const limiter = rateLimit({
+    windowMs: 60 * 60 * 1e3,
+    limit: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Demasiados envios. Tente mais tarde." }
+  });
+  const identify = async (req) => {
+    const h = req.headers.authorization;
+    if (!h || !h.startsWith("Bearer ")) return { authenticated: false };
+    const token = h.slice(7).trim();
+    const decoded = await deps.verifyIdToken(token);
+    const profile = await deps.getUserProfile(decoded.uid);
+    const email = (decoded.email || "").toLowerCase();
+    const isMaster = !!email && (deps.masterAdminEmails || []).includes(email);
+    const role = isMaster || profile?.isSuperAdmin ? "admin" : String(profile?.role || "").toLowerCase();
+    return {
+      authenticated: true,
+      uid: decoded.uid,
+      role,
+      hasProfile: !!profile || isMaster,
+      active: profile?.active !== false
+    };
+  };
+  const authorize = (path4, who) => {
+    if (path4.startsWith(PUBLIC_PREFIX)) return null;
+    if (!who.authenticated) return { status: 401, error: "Sess\xE3o em falta. Inicie sess\xE3o." };
+    if (!who.hasProfile || !who.active) return { status: 403, error: "Utilizador sem permiss\xE3o." };
+    const rule = PREFIX_RULES.find((r) => path4.startsWith(r.prefix));
+    if (!rule) return { status: 403, error: "Pasta de destino n\xE3o permitida." };
+    if (rule.roles !== "authenticated" && !rule.roles.includes(who.role)) {
+      return { status: 403, error: "O seu papel n\xE3o pode enviar para esta pasta." };
+    }
+    return null;
+  };
+  const handle = (fn) => async (req, res, next) => {
+    try {
+      await fn(req, res);
+    } catch (e) {
+      if (e && (e.code?.startsWith?.("auth/") || /token|expired|decode/i.test(String(e.message)))) {
+        return res.status(401).json({ error: "Sess\xE3o inv\xE1lida ou expirada." });
+      }
+      console.error("[files] erro:", e?.message || e);
+      next(e);
+    }
+  };
+  app.post("/api/files/upload", limiter, handle(async (req, res) => {
+    const c = cfg();
+    if (!c) return res.status(503).json({ error: "Armazenamento de ficheiros n\xE3o configurado.", code: "storage_not_configured" });
+    const { path: path4, contentType, dataBase64 } = req.body || {};
+    const safePath = validatePath(path4);
+    if (!safePath) return res.status(400).json({ error: "Caminho de destino inv\xE1lido." });
+    if (typeof contentType !== "string" || !ALLOWED_CONTENT_TYPES.includes(contentType)) {
+      return res.status(415).json({ error: "Tipo de ficheiro n\xE3o permitido (JPG, PNG, WebP, PDF ou JSON)." });
+    }
+    if (typeof dataBase64 !== "string" || !dataBase64) return res.status(400).json({ error: "Ficheiro em falta." });
+    const who = await identify(req);
+    const auth = authorize(safePath, who);
+    if (auth) return res.status(auth.status).json({ error: auth.error });
+    const buf = Buffer.from(dataBase64, "base64");
+    if (buf.length === 0) return res.status(400).json({ error: "Ficheiro vazio." });
+    if (buf.length > MAX_FILE_BYTES) {
+      return res.status(413).json({ error: `Ficheiro demasiado grande (m\xE1ximo ${MAX_FILE_BYTES / 1024 / 1024} MB).`, code: "file_too_large" });
+    }
+    const up = await doFetch(`${c.url}/storage/v1/object/${encodeURIComponent(c.bucket)}/${encodePath(safePath)}`, {
+      method: "POST",
+      headers: sbHeaders(c.key, { "Content-Type": contentType, "x-upsert": "true" }),
+      body: buf
+    });
+    if (!up.ok) {
+      console.error("[files] Supabase upload falhou:", up.status, (await up.text()).slice(0, 200));
+      return res.status(502).json({ error: "Falha ao guardar o ficheiro. Tente novamente." });
+    }
+    const sg = await doFetch(`${c.url}/storage/v1/object/sign/${encodeURIComponent(c.bucket)}/${encodePath(safePath)}`, {
+      method: "POST",
+      headers: sbHeaders(c.key, { "Content-Type": "application/json" }),
+      body: JSON.stringify({ expiresIn: SIGNED_URL_SECONDS })
+    });
+    if (!sg.ok) {
+      console.error("[files] Supabase sign falhou:", sg.status);
+      return res.status(502).json({ error: "Ficheiro guardado, mas n\xE3o foi poss\xEDvel gerar o link." });
+    }
+    const { signedURL } = await sg.json();
+    if (!signedURL) return res.status(502).json({ error: "Resposta inv\xE1lida do armazenamento." });
+    const url = signedURL.startsWith("http") ? signedURL : `${c.url}/storage/v1${signedURL}`;
+    return res.json({ url, path: safePath });
+  }));
+  app.delete("/api/files", limiter, handle(async (req, res) => {
+    const c = cfg();
+    if (!c) return res.status(503).json({ error: "Armazenamento de ficheiros n\xE3o configurado.", code: "storage_not_configured" });
+    const safePath = validatePath((req.body || {}).path);
+    if (!safePath) return res.status(400).json({ error: "Caminho inv\xE1lido." });
+    if (safePath.startsWith(PUBLIC_PREFIX)) return res.status(403).json({ error: "Pasta n\xE3o permitida." });
+    const who = await identify(req);
+    const auth = authorize(safePath, who);
+    if (auth) return res.status(auth.status).json({ error: auth.error });
+    const r = await doFetch(`${c.url}/storage/v1/object/${encodeURIComponent(c.bucket)}/${encodePath(safePath)}`, {
+      method: "DELETE",
+      headers: sbHeaders(c.key)
+    });
+    if (!r.ok && r.status !== 404) return res.status(502).json({ error: "Falha ao eliminar o ficheiro." });
+    return res.json({ ok: true });
+  }));
+}
+
 // server.ts
 import admin3 from "firebase-admin";
-import rateLimit2 from "express-rate-limit";
+import rateLimit3 from "express-rate-limit";
 
 // server/lib/agt/agtBackend.ts
 import crypto from "crypto";
@@ -1161,7 +1315,7 @@ function resolveAgtRole(decodedToken, userData, masterEmails = [], allowedRoles 
 }
 
 // server/lib/reviews/routes.ts
-import rateLimit from "express-rate-limit";
+import rateLimit2 from "express-rate-limit";
 
 // server/lib/reviews/technicianReviews.ts
 var CATEGORY_KEYS = ["competence", "punctuality", "professionalism", "quality"];
@@ -1621,8 +1775,8 @@ function bearer(req) {
 }
 function registerTechnicianReviewRoutes(app, deps) {
   const { store, verifyIdToken, requireStaffRole } = deps;
-  const writeLimiter = rateLimit({ windowMs: 6e4, limit: 20, standardHeaders: true, legacyHeaders: false });
-  const readLimiter = rateLimit({ windowMs: 6e4, limit: 120, standardHeaders: true, legacyHeaders: false });
+  const writeLimiter = rateLimit2({ windowMs: 6e4, limit: 20, standardHeaders: true, legacyHeaders: false });
+  const readLimiter = rateLimit2({ windowMs: 6e4, limit: 120, standardHeaders: true, legacyHeaders: false });
   const requirePortalClient = async (req, res, next) => {
     const token = bearer(req);
     if (!token) return res.status(401).json({ error: "Autentica\xE7\xE3o necess\xE1ria para avaliar." });
@@ -4166,6 +4320,20 @@ async function createApiApp() {
       environment: process.env.VERCEL ? "vercel" : process.env.NODE_ENV || "development"
     });
   });
+  registerFileRoutes(app, {
+    verifyIdToken: (token) => adminAuth.verifyIdToken(token),
+    getUserProfile: async (uid) => {
+      const snap = await adminDb.collection("users").doc(uid).get();
+      if (!snap.exists) return null;
+      const d = snap.data() || {};
+      return {
+        role: d.role,
+        isSuperAdmin: d.isSuperAdmin === true,
+        active: !(d.active === false || d.disabled === true || d.status === "inactive")
+      };
+    },
+    masterAdminEmails: (process.env.AGT_MASTER_ADMIN_EMAILS || "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean)
+  });
   app.post("/api/portal/generate-token", async (req, res) => {
     const { osCode, pinDigits } = req.body;
     if (!osCode || typeof osCode !== "string" || !osCode.trim()) {
@@ -4692,7 +4860,7 @@ async function createApiApp() {
       return res.status(500).json({ error: "Erro ao verificar telefone, tente novamente." });
     }
   });
-  const signatureRateLimiter = rateLimit2({
+  const signatureRateLimiter = rateLimit3({
     windowMs: 60 * 1e3,
     // 1 minuto
     max: 30,
@@ -4701,7 +4869,7 @@ async function createApiApp() {
     legacyHeaders: false,
     message: { error: "Demasiados pedidos de assinatura fiscal. Tente novamente em 1 minuto." }
   });
-  const emissionRateLimiter = rateLimit2({
+  const emissionRateLimiter = rateLimit3({
     windowMs: 60 * 1e3,
     // 1 minuto
     max: 30,
@@ -4710,7 +4878,7 @@ async function createApiApp() {
     legacyHeaders: false,
     message: { error: "Demasiados pedidos de emiss\xE3o de faturas. Limite excedido." }
   });
-  const submissionRateLimiter = rateLimit2({
+  const submissionRateLimiter = rateLimit3({
     windowMs: 5 * 60 * 1e3,
     // 5 minutos
     max: 15,
