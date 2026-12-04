@@ -148,28 +148,8 @@ export function ScheduleDetailDrawer({
     return { ...check, ...sug };
   }, [schedule, showRescheduleBox, rescheduleStartIso, rescheduleDuration, schedules, leaveRequests, workBlocks, employees, serviceOrders]);
 
-  if (!schedule) return null;
-
-  const statusMeta = getScheduleStatusMeta(schedule.status);
-  const luandaDT = extractLuandaDateAndTime(schedule.scheduledDate || schedule.createdAt);
-  const endLuandaDT = schedule.endDate ? extractLuandaDateAndTime(schedule.endDate) : null;
-
-  const isAssignedTech = Boolean(
-    schedule.technicianId === operator.uid ||
-      schedule.technicianIds?.includes(operator.uid) ||
-      schedule.team?.some((m) => m.id === operator.uid)
-  );
-  const canEdit = canPerformAction(operator.role, "edit_schedule");
-  const canCancel = canPerformAction(operator.role, "cancel_schedule");
-  const canConvertOS = canPerformAction(operator.role, "convert_schedule_to_os");
-  const canTransition =
-    canEdit || (operator.role === "tecnico" && canPerformAction(operator.role, "update_own_schedule_status") && isAssignedTech);
-
-  const allowedNextStatuses = canTransition
-    ? getAllowedNextStatuses(schedule.status, operator.role, isAssignedTech).filter((st) => st !== "cancelled")
-    : [];
-
   const hydratedTeam = useMemo(() => {
+    if (!schedule) return [];
     if (schedule.team && schedule.team.length > 0) {
       return schedule.team.map((m) => {
         const realEmp = employees.find((e) => e.id === m.id);
@@ -198,7 +178,28 @@ export function ScheduleDetailDrawer({
       }
     }
     return [];
-  }, [schedule.team, schedule.technicianId, employees]);
+  }, [schedule, employees]);
+
+  if (!schedule) return null;
+
+  const statusMeta = getScheduleStatusMeta(schedule.status);
+  const luandaDT = extractLuandaDateAndTime(schedule.scheduledDate || schedule.createdAt);
+  const endLuandaDT = schedule.endDate ? extractLuandaDateAndTime(schedule.endDate) : null;
+
+  const isAssignedTech = Boolean(
+    schedule.technicianId === operator.uid ||
+      schedule.technicianIds?.includes(operator.uid) ||
+      schedule.team?.some((m) => m.id === operator.uid)
+  );
+  const canEdit = canPerformAction(operator.role, "edit_schedule");
+  const canCancel = canPerformAction(operator.role, "cancel_schedule");
+  const canConvertOS = canPerformAction(operator.role, "convert_schedule_to_os");
+  const canTransition =
+    canEdit || (operator.role === "tecnico" && canPerformAction(operator.role, "update_own_schedule_status") && isAssignedTech);
+
+  const allowedNextStatuses = canTransition
+    ? getAllowedNextStatuses(schedule.status, operator.role, isAssignedTech).filter((st) => st !== "cancelled")
+    : [];
 
   const handleStatusTransition = async (next: ScheduleLifecycleStatus) => {
     setBusyAction(`status_${next}`);
