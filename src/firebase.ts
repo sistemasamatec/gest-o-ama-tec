@@ -32,6 +32,7 @@ const getFirestoreInstance = () => {
       localCache: persistentLocalCache({
         tabManager: persistentMultipleTabManager(),
       }),
+      ignoreUndefinedProperties: true,
     };
     return dbId
       ? initializeFirestore(app, persistentConfig, dbId)
@@ -40,6 +41,7 @@ const getFirestoreInstance = () => {
     try {
       const singleTabConfig = {
         localCache: persistentLocalCache(),
+        ignoreUndefinedProperties: true,
       };
       return dbId
         ? initializeFirestore(app, singleTabConfig, dbId)
@@ -48,6 +50,7 @@ const getFirestoreInstance = () => {
       try {
         const memoryConfig = {
           localCache: memoryLocalCache(),
+          ignoreUndefinedProperties: true,
         };
         return dbId
           ? initializeFirestore(app, memoryConfig, dbId)

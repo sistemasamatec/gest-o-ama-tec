@@ -30,6 +30,31 @@ export const sanitizeStoragePath = (path: string): string =>
     .replace(/\/{2,}/g, "/")
     .replace(/^\/+/, "");
 
+const COMPRESSIBLE = ["image/jpeg", "image/png", "image/webp"];
+
+/** Reduz fotos grandes (ex.: câmara do telemóvel) para JPEG até 1600 px. Se falhar, devolve o original. */
+async function compressImage(blob: Blob, maxSide = 1600, quality = 0.8): Promise<Blob> {
+  try {
+    if (!COMPRESSIBLE.includes(blob.type) || blob.size <= 700 * 1024 || typeof document === "undefined") return blob;
+    const bmp = await createImageBitmap(blob);
+    const scale = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+    const w = Math.max(1, Math.round(bmp.width * scale));
+    const h = Math.max(1, Math.round(bmp.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return blob;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(bmp, 0, 0, w, h);
+    const out: Blob | null = await new Promise((res) => canvas.toBlob(res, "image/jpeg", quality));
+    return out && out.size < blob.size ? out : blob;
+  } catch {
+    return blob;
+  }
+}
+
 const toBase64 = (blob: Blob): Promise<string> =>
   new Promise((resolve, reject) => {
     const r = new FileReader();
@@ -56,9 +81,10 @@ export async function uploadFile(
   data: Blob | File | string,
   contentType?: string,
 ): Promise<string> {
-  const blob =
+  const original =
     typeof data === "string" ? new Blob([data], { type: contentType || "application/json" }) : data;
-  const type = contentType || blob.type || "application/octet-stream";
+  const blob = await compressImage(original);
+  const type = blob !== original ? blob.type : contentType || original.type || "application/octet-stream";
   if (blob.size > MAX_UPLOAD_BYTES) {
     throw new FileUploadError(
       `Ficheiro demasiado grande (${(blob.size / 1024 / 1024).toFixed(1)} MB). Máximo: ${MAX_UPLOAD_BYTES / 1024 / 1024} MB.`,
