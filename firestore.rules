@@ -168,7 +168,8 @@ service cloud.firestore {
                       'reversalTransactionId', 'reversalReason', 'reversedAt', 'reversedBy', 'reversed',
                       'invoiceId', 'refInvoiceId', 'convertedFromProformaId', 'convertedAt', 'convertedBy',
                       'attachment', 'attachmentName',
-                      'accountId', 'accountPreviousValue', 'accountCorrectedBy', 'accountCorrectedAt', 'accountCorrectionReason'
+                      'accountId', 'accountPreviousValue', 'accountCorrectedBy', 'accountCorrectedAt', 'accountCorrectionReason',
+                      'approvalStatus', 'approvedBy', 'approvedAt'
                     ]);
       allow delete: if false;
     }
@@ -602,6 +603,67 @@ service cloud.firestore {
                        request.resource.data.companyId == resource.data.companyId &&
                        (hasRole(['admin']) || isSuperAdmin()) &&
                        request.resource.data.keys().hasOnly(['cutOffDate', 'balances', 'companyId', 'branchId', 'updatedAt', 'updatedBy', 'reason']);
+      allow delete: if false;
+    }
+
+    // ========================================================================
+    // PILARES ESTRATÉGICOS (MANUTENÇÃO PREVENTIVA, STOCK, TESOURARIA, COMISSÕES)
+    // ========================================================================
+
+    match /maintenance_contracts/{contractId} {
+      allow read: if canReadTenant(resource.data) && (isStaff() || hasRole(['gestor']));
+      allow create: if canWriteTenant(request.resource.data) && isTestDataWriteValid() &&
+                       (hasRole(['admin', 'gerente', 'gestor']) || isSuperAdmin());
+      allow update: if canReadTenant(resource.data) && isTestDataWriteValid() &&
+                       (hasRole(['admin', 'gerente', 'gestor']) || isSuperAdmin());
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
+
+    match /preventive_maintenance_tasks/{taskId} {
+      allow read: if canReadTenant(resource.data) && (isStaff() || hasRole(['gestor']));
+      allow create: if canWriteTenant(request.resource.data) && isTestDataWriteValid() &&
+                       (hasRole(['admin', 'gerente', 'gestor', 'tecnico']) || isSuperAdmin());
+      allow update: if canReadTenant(resource.data) && isTestDataWriteValid() &&
+                       (hasRole(['admin', 'gerente', 'gestor', 'tecnico']) || isSuperAdmin());
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
+
+    match /stock_requisitions/{reqId} {
+      allow read: if canReadTenant(resource.data) && (isStaff() || hasRole(['gestor']));
+      allow create: if canWriteTenant(request.resource.data) && isTestDataWriteValid() &&
+                       (hasRole(['admin', 'gerente', 'gestor', 'vendedor', 'tecnico']) || isSuperAdmin());
+      allow update: if canReadTenant(resource.data) && isTestDataWriteValid() &&
+                       (hasRole(['admin', 'gerente', 'gestor', 'vendedor']) || isSuperAdmin());
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
+
+    match /expense_budgets/{budgetId} {
+      allow read: if canReadTenant(resource.data) && (hasRole(['admin', 'gerente', 'financeiro']) || isSuperAdmin());
+      allow create: if canWriteTenant(request.resource.data) && isTestDataWriteValid() &&
+                       (hasRole(['admin', 'gerente', 'financeiro']) || isSuperAdmin());
+      allow update: if canReadTenant(resource.data) && isTestDataWriteValid() &&
+                       (hasRole(['admin', 'gerente', 'financeiro']) || isSuperAdmin());
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
+
+    match /commission_rules/{ruleId} {
+      allow read: if canReadTenant(resource.data) &&
+                     (hasRole(['admin', 'gerente', 'gestor', 'rh', 'financeiro', 'tecnico']) || isSuperAdmin());
+      allow create: if canWriteTenant(request.resource.data) && isTestDataWriteValid() &&
+                       (hasRole(['admin', 'gerente', 'rh', 'financeiro']) || isSuperAdmin());
+      allow update: if canReadTenant(resource.data) && isTestDataWriteValid() &&
+                       (hasRole(['admin', 'gerente', 'rh', 'financeiro']) || isSuperAdmin());
+      allow delete: if canReadTenant(resource.data) &&
+                       (hasRole(['admin', 'gerente', 'rh', 'financeiro']) || isSuperAdmin());
+    }
+
+    match /commission_entries/{entryId} {
+      allow read: if canReadTenant(resource.data) &&
+                     (hasRole(['admin', 'gerente', 'gestor', 'rh', 'financeiro', 'tecnico']) || isSuperAdmin());
+      allow create: if canWriteTenant(request.resource.data) && isTestDataWriteValid() &&
+                       (hasRole(['admin', 'gerente', 'rh', 'financeiro']) || isSuperAdmin());
+      allow update: if canReadTenant(resource.data) && isTestDataWriteValid() &&
+                       (hasRole(['admin', 'gerente', 'rh', 'financeiro']) || isSuperAdmin());
       allow delete: if false;
     }
   }

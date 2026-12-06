@@ -38,6 +38,7 @@ import {
   MapPin,
   ArrowRightLeft,
   RefreshCw,
+  Wrench,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -63,6 +64,13 @@ import {
   Tab,
   ViewState,
   CompanyInfo,
+  StockItem,
+  Employee,
+  PurchaseOrder,
+  MaintenanceContract,
+  FinancialAccount,
+  CashReconciliationSession,
+  ExpenseBudget,
 } from "../types";
 import * as XLSX from "xlsx";
 import { exportToCSV, exportSAFT, matchesPaymentMethod, safeStringDate } from "../lib/utils";
@@ -75,6 +83,8 @@ import { BankReconciliation } from "./BankReconciliation";
 import { DREExecutivoView } from "./DREExecutivoView";
 import { OperationalAccountsView } from "./OperationalAccountsView";
 import { FinanceExecutiveHub, type ExecutiveHubSubView } from "./finance/FinanceExecutiveHub";
+import { OSProfitabilityView } from "./finance/OSProfitabilityView";
+import { TreasuryForecastView } from "./finance/TreasuryForecastView";
 import { reconcileConvertedProformaTransactions } from "../lib/proformaConversion";
 import { db, auth } from "../firebase";
 import { useAudit } from "../hooks/useAudit";
@@ -137,8 +147,17 @@ interface FinanceViewProps {
   exportPayrollToExcel: (data: Payroll[]) => void;
   onBulkCreatePayroll?: () => void;
   onPayPayroll?: (payroll: Payroll) => void;
-  initialSubTab?: "executivo" | "transactions" | "invoices" | "reports" | "payroll";
+  initialSubTab?: "executivo" | "rentabilidade" | "tesouraria" | "transactions" | "invoices" | "reports" | "payroll";
   initialHubView?: ExecutiveHubSubView;
+  orders?: ServiceOrder[];
+  stock?: StockItem[];
+  employees?: Employee[];
+  purchaseOrders?: PurchaseOrder[];
+  maintenanceContracts?: MaintenanceContract[];
+  financialAccounts?: FinancialAccount[];
+  cashReconciliations?: CashReconciliationSession[];
+  expenseBudgets?: ExpenseBudget[];
+  onSelectOrder?: (orderId: string) => void;
   onOpenSettings?: () => void;
   onAddIncome?: () => void;
   onAddExpense?: () => void;
@@ -302,6 +321,15 @@ export function FinanceView({
   onPayPayroll,
   initialSubTab = "transactions",
   initialHubView = "resumo",
+  orders = [],
+  stock = [],
+  employees = [],
+  purchaseOrders = [],
+  maintenanceContracts = [],
+  financialAccounts = [],
+  cashReconciliations = [],
+  expenseBudgets = [],
+  onSelectOrder,
   onOpenSettings,
   onAddIncome,
   onAddExpense,
@@ -312,6 +340,8 @@ export function FinanceView({
   const { logAction } = useAudit();
   const [activeSubTab, setActiveSubTab] = useState<
     | "executivo"
+    | "rentabilidade"
+    | "tesouraria"
     | "transactions"
     | "invoices"
     | "reports"
@@ -2185,6 +2215,18 @@ export function FinanceView({
                 },
                 ...(canViewManagementFinance ? [
                   {
+                    id: "rentabilidade",
+                    label: "Rentabilidade OS",
+                    icon: Wrench,
+                    color: "text-violet-500",
+                  },
+                  {
+                    id: "tesouraria",
+                    label: "Tesouraria & Previsão",
+                    icon: Landmark,
+                    color: "text-indigo-500",
+                  },
+                  {
                     id: "reports",
                     label: "Relatórios",
                     icon: BarChart3,
@@ -2549,6 +2591,33 @@ export function FinanceView({
           onOpenOperationalAccounts={() => setActiveSubTab("gestao-operacional")}
           onOpenSettings={onOpenSettings}
           showToast={showToast}
+        />
+      ) : activeSubTab === "rentabilidade" ? (
+        <OSProfitabilityView
+          orders={orders}
+          stock={stock}
+          invoices={rawInvoices}
+          transactions={rawTransactions}
+          employees={employees}
+          clients={clients}
+          onSelectOrder={onSelectOrder}
+        />
+      ) : activeSubTab === "tesouraria" ? (
+        <TreasuryForecastView
+          transactions={rawTransactions}
+          invoices={rawInvoices}
+          purchaseOrders={purchaseOrders}
+          payrolls={payrolls}
+          maintenanceContracts={maintenanceContracts}
+          orders={orders}
+          accounts={financialAccounts}
+          cashReconciliations={cashReconciliations}
+          expenseBudgets={expenseBudgets}
+          bankBalance={bankBalance}
+          branchId={branchId}
+          currentUserRole={currentUserRole}
+          currentUserName={currentUser?.name || currentUser?.displayName || "Gestor"}
+          onUpdateTransaction={onUpdateTransaction}
         />
       ) : activeSubTab === "dre-executivo" ? (
         <DREExecutivoView transactions={transactions} invoices={invoices} payrolls={payrolls} />

@@ -344,6 +344,92 @@
         "defaultDurationMinutes": { "type": "number" }
       },
       "required": ["companyId", "name", "defaultDurationMinutes"]
+    },
+    "MaintenanceContract": {
+      "title": "Maintenance Contract",
+      "description": "Preventive maintenance contract with SLA, frequency, equipment scope, and pricing",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "contractNumber": { "type": "string" },
+        "title": { "type": "string" },
+        "clientId": { "type": "string" },
+        "frequency": { "type": "string", "enum": ["monthly", "quarterly", "semiannual", "annual", "custom"] },
+        "status": { "type": "string", "enum": ["active", "paused", "expired", "cancelled"] },
+        "monthlyValue": { "type": "number" }
+      },
+      "required": ["companyId", "contractNumber", "clientId", "frequency", "status"]
+    },
+    "PreventiveMaintenanceTask": {
+      "title": "Preventive Maintenance Task",
+      "description": "Idempotent scheduled preventive task linked to a contract, equipment, OS, and schedule",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "idempotencyKey": { "type": "string" },
+        "contractId": { "type": "string" },
+        "equipmentId": { "type": "string" },
+        "scheduledDate": { "type": "string" },
+        "status": { "type": "string", "enum": ["scheduled", "in_progress", "completed", "overdue", "cancelled"] }
+      },
+      "required": ["companyId", "idempotencyKey", "contractId", "equipmentId", "scheduledDate", "status"]
+    },
+    "StockRequisition": {
+      "title": "Stock Requisition",
+      "description": "Technician part requisition linked to a service order with approval, dispatch, and return tracking",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "requisitionNumber": { "type": "string" },
+        "serviceOrderId": { "type": "string" },
+        "partId": { "type": "string" },
+        "quantityRequested": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "approved", "dispatched", "rejected", "partially_returned", "returned"] }
+      },
+      "required": ["companyId", "requisitionNumber", "serviceOrderId", "partId", "quantityRequested", "status"]
+    },
+    "ExpenseBudget": {
+      "title": "Expense Budget",
+      "description": "Monthly budget cap and approval threshold per cost center",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "period": { "type": "string" },
+        "costCenter": { "type": "string" },
+        "budgetAmount": { "type": "number" },
+        "approvalThreshold": { "type": "number" }
+      },
+      "required": ["companyId", "period", "costCenter", "budgetAmount"]
+    },
+    "CommissionRule": {
+      "title": "Commission Rule",
+      "description": "Technician commission rule based on service, participation, productivity, quality, or target",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "name": { "type": "string" },
+        "type": { "type": "string", "enum": ["per_service", "participation", "productivity_bonus", "quality_bonus", "target_bonus"] },
+        "calculationBase": { "type": "string", "enum": ["net_revenue", "operating_profit", "labor_cost"] },
+        "percentage": { "type": "number" },
+        "fixedAmount": { "type": "number" },
+        "active": { "type": "boolean" }
+      },
+      "required": ["companyId", "name", "type", "calculationBase", "active"]
+    },
+    "CommissionEntry": {
+      "title": "Commission Entry",
+      "description": "Idempotent technician commission ledger entry per order/rule/period",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "orderId": { "type": "string" },
+        "ruleId": { "type": "string" },
+        "technicianId": { "type": "string" },
+        "period": { "type": "string" },
+        "commissionAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["calculated", "approved", "paid", "cancelled"] }
+      },
+      "required": ["companyId", "orderId", "ruleId", "technicianId", "period", "commissionAmount", "status"]
     }
   },
   "firestore": {
@@ -554,6 +640,30 @@
     "schedule_service_types/{id}": {
       "schema": { "$ref": "#/entities/ScheduleServiceTypeConfig" },
       "description": "Configuração de duração padrão por categoria/tipo de serviço técnico"
+    },
+    "maintenance_contracts/{id}": {
+      "schema": { "$ref": "#/entities/MaintenanceContract" },
+      "description": "Contratos de manutenção preventiva com SLA e recorrência"
+    },
+    "preventive_maintenance_tasks/{id}": {
+      "schema": { "$ref": "#/entities/PreventiveMaintenanceTask" },
+      "description": "Tarefas preventivas idempotentes vinculadas a contratos, OS e agendamentos"
+    },
+    "stock_requisitions/{id}": {
+      "schema": { "$ref": "#/entities/StockRequisition" },
+      "description": "Requisições de peças por OS com aprovação, saída e devolução"
+    },
+    "expense_budgets/{id}": {
+      "schema": { "$ref": "#/entities/ExpenseBudget" },
+      "description": "Orçamentos mensais e limites de aprovação por centro de custo"
+    },
+    "commission_rules/{id}": {
+      "schema": { "$ref": "#/entities/CommissionRule" },
+      "description": "Regras configuráveis de comissão e bónus por desempenho técnico"
+    },
+    "commission_entries/{id}": {
+      "schema": { "$ref": "#/entities/CommissionEntry" },
+      "description": "Lançamentos auditáveis e idempotentes de comissões técnicas"
     }
   }
 }

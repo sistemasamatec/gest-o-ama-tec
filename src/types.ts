@@ -196,6 +196,54 @@ export interface NegotiationHistoryEntry {
   negotiationState?: NegotiationState;
 }
 
+export type StockConditionClass =
+  | 'novo'
+  | 'usado'
+  | 'recuperado'
+  | 'recondicionado'
+  | 'danificado'
+  | 'inutilizado';
+
+export interface OSCostBreakdown {
+  laborCost?: number;
+  partsCostNew?: number;
+  partsCostUsed?: number;
+  partsCostRecovered?: number;
+  transportCost?: number;
+  travelCost?: number;
+  consumablesCost?: number;
+  externalServicesCost?: number;
+  otherDirectCost?: number;
+}
+
+export interface OSIndirectCostBreakdown {
+  energy?: number;
+  rent?: number;
+  equipmentDepreciation?: number;
+  administrative?: number;
+  other?: number;
+}
+
+export interface OSRevenueBreakdown {
+  diagnosisRevenue?: number;
+  repairRevenue?: number;
+  maintenanceRevenue?: number;
+  installationRevenue?: number;
+  partsSaleRevenue?: number;
+  additionalServicesRevenue?: number;
+}
+
+export interface OSCostHistoryEntry {
+  id?: string;
+  date: string;
+  by: string;
+  byUserId?: string;
+  category?: string;
+  previousTotalCost: number;
+  newTotalCost: number;
+  reason: string;
+}
+
 export interface ServiceOrder {
   id: string;
   companyId?: string;
@@ -242,7 +290,16 @@ export interface ServiceOrder {
   solution?: string;
   observations?: string;
   priority?: string;
-  partsUsed: { partId: string; name?: string; quantity: number; price: number }[];
+  serviceCategory?: 'diagnostico' | 'reparacao' | 'manutencao' | 'instalacao' | 'garantia' | 'outro';
+  partsUsed: {
+    partId: string;
+    name?: string;
+    quantity: number;
+    price: number;
+    acquisitionCost?: number;
+    conditionClass?: StockConditionClass;
+    requisitionId?: string;
+  }[];
   technician: string;
   secondaryTechnician?: string;
   team?: AssignedTechnician[];
@@ -250,6 +307,16 @@ export interface ServiceOrder {
   priceCharged: number; // "total"
   estimatedCost?: number;
   finalCost?: number;
+  estimatedInternalCost?: number;
+  costBreakdown?: OSCostBreakdown;
+  indirectCostAllocated?: number;
+  indirectBreakdown?: OSIndirectCostBreakdown;
+  revenueBreakdown?: OSRevenueBreakdown;
+  costHistory?: OSCostHistoryEntry[];
+  invoiced?: boolean;
+  invoiceId?: string;
+  invoiceNumber?: string;
+  invoicedAt?: string;
   status: OSStatus;
   warrantyStatus?: 'in_warranty' | 'out_of_warranty' | 'voided';
   warrantyDays?: number;
@@ -259,6 +326,14 @@ export interface ServiceOrder {
   updatedAt: string;
   technicalReportId?: string;
   additionalEquipments?: AdditionalEquipmentItem[];
+  checkInAt?: string;
+  checkOutAt?: string;
+  diagnosisCompletedAt?: string;
+  delayJustification?: string;
+  procedureComplianceScore?: number;
+  reportOrganizationScore?: number;
+  clientRating?: number;
+  expectedCompletionDate?: string;
   isTestData?: boolean;
   isSimulated?: boolean;
 }
@@ -290,36 +365,113 @@ export interface TechnicalReport {
   createdAt: string;
 }
 
+export type StockMovementType =
+  | 'in'
+  | 'out'
+  | 'adjustment'
+  | 'requisition'
+  | 'return'
+  | 'transfer'
+  | 'damage_writeoff'
+  | 'inventory_audit';
+
 export interface StockMovement {
   id: string;
+  branchId?: string;
   itemId: string;
   itemName: string;
-  type: 'in' | 'out' | 'adjustment';
+  type: StockMovementType;
   quantity: number;
   previousQuantity: number;
   newQuantity: number;
   reason: string;
+  serviceOrderId?: string;
+  requisitionId?: string;
+  conditionClass?: StockConditionClass;
+  isOverride?: boolean;
+  overrideReason?: string;
   createdAt: string;
   createdBy: string;
+}
+
+export interface StockCompatibilityRule {
+  equipmentType?: string;
+  brand: string;
+  model?: string;
+  serialPattern?: string;
 }
 
 export interface StockItem {
   id: string;
   branchId?: string;
+  internalCode?: string;
   name: string;
   brand: string;
+  manufacturer?: string;
+  model?: string;
+  referenceCode?: string;
   type: string;
+  category?: string;
   quantity: number;
   minQuantity: number;
+  maxQuantity?: number;
   purchasePrice: number;
   sellingPrice: number;
   resalePrice?: number;
   itemType: 'part' | 'scrap' | 'material_empresa' | 'componente';
+  conditionClass?: StockConditionClass;
+  compatibleEquipments?: StockCompatibilityRule[];
+  supplierId?: string;
   supplierName?: string;
   supplierNif?: string;
   location?: string;
+  warrantyMonths?: number;
+  itemState?: 'ativo' | 'inativo' | 'obsoleto';
+  lastMovementAt?: string;
   imageUrl?: string;
   imagePath?: string;
+  isTestData?: boolean;
+  isSimulated?: boolean;
+}
+
+export type StockRequisitionStatus =
+  | 'pending'
+  | 'approved'
+  | 'rejected'
+  | 'dispatched'
+  | 'returned'
+  | 'partially_returned';
+
+export interface StockRequisition {
+  id: string;
+  companyId?: string;
+  branchId?: string;
+  requisitionNumber: string;
+  serviceOrderId: string;
+  osNumber?: string;
+  partId: string;
+  partName: string;
+  conditionClass?: StockConditionClass;
+  quantityRequested: number;
+  quantityApproved?: number;
+  quantityReturned?: number;
+  requestedByUid: string;
+  requestedByName: string;
+  approvedByUid?: string;
+  approvedByName?: string;
+  approvedAt?: string;
+  dispatchedAt?: string;
+  returnedAt?: string;
+  returnCondition?: StockConditionClass;
+  status: StockRequisitionStatus;
+  notes?: string;
+  rejectionReason?: string;
+  unitAcquisitionCost?: number;
+  unitSellingPrice?: number;
+  createdAt: string;
+  updatedAt: string;
+  isTestData?: boolean;
+  isSimulated?: boolean;
 }
 
 export type CostCenter =
@@ -387,6 +539,11 @@ export interface Transaction {
   reconciledAt?: string;
   isTestData?: boolean;
   isSimulated?: boolean;
+  approvalStatus?: 'pending_approval' | 'approved' | 'rejected';
+  approvedBy?: string;
+  approvedAt?: string;
+  isReversal?: boolean;
+  reversesTransactionId?: string;
   // Account correction audit fields
   accountPreviousValue?: string;
   accountCorrectedBy?: string;
@@ -597,6 +754,9 @@ export interface Invoice {
   relatedInvoiceId?: string;
   refInvoiceId?: string;
   refInvoiceNumber?: string;
+  serviceOrderId?: string;
+  osId?: string;
+  osNumber?: string;
   reason?: string;
   category?: InvoiceCategory;
   isTestData?: boolean;
@@ -868,7 +1028,78 @@ export interface CompanyInfo {
 }
 
 // Remove superadmin
-export type Tab = 'dashboard' | 'clients' | 'equipment' | 'os' | 'stock' | 'internal_inventory' | 'finance' | 'invoices' | 'technicalReports' | 'users' | 'employees' | 'payroll' | 'attendance' | 'geo_attendance' | 'zone_intelligence' | 'online_purchases' | 'procurement' | 'suppliers' | 'audit' | 'analytics' | 'notifications' | 'settings' | 'hr' | 'schedules' | 'crm' | 'sync' | 'pos' | 'official_documents' | 'bookings' | 'occupational_health' | 'my_leaves' | 'portal_management' | 'connect' | 'internal_documents';
+export type Tab = 'dashboard' | 'clients' | 'equipment' | 'maintenance' | 'os' | 'stock' | 'internal_inventory' | 'finance' | 'invoices' | 'technicalReports' | 'users' | 'employees' | 'payroll' | 'attendance' | 'geo_attendance' | 'zone_intelligence' | 'online_purchases' | 'procurement' | 'suppliers' | 'audit' | 'analytics' | 'notifications' | 'settings' | 'hr' | 'schedules' | 'crm' | 'sync' | 'pos' | 'official_documents' | 'bookings' | 'occupational_health' | 'my_leaves' | 'portal_management' | 'connect' | 'internal_documents';
+
+export type MaintenanceFrequency = 'monthly' | 'quarterly' | 'semiannual' | 'annual' | 'custom';
+export type MaintenanceContractStatus = 'active' | 'pending' | 'suspended' | 'expired' | 'cancelled';
+
+export interface MaintenanceContract {
+  id: string;
+  companyId?: string;
+  branchId?: string;
+  contractNumber: string;
+  title: string;
+  clientId: string;
+  clientName: string;
+  equipmentIds: string[];
+  equipmentSummary?: string;
+  frequency: MaintenanceFrequency;
+  customIntervalDays?: number;
+  startDate: string;
+  endDate: string;
+  monthlyValue: number;
+  annualValue?: number;
+  slaHours?: number;
+  checklistTemplate: string[];
+  defaultTechnicianId?: string;
+  defaultTechnicianName?: string;
+  status: MaintenanceContractStatus;
+  autoGenerateOS?: boolean;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+  createdBy?: string;
+  isTestData?: boolean;
+  isSimulated?: boolean;
+}
+
+export interface PreventiveChecklistItem {
+  item: string;
+  checked: boolean;
+  notes?: string;
+}
+
+export interface PreventiveMaintenanceTask {
+  id: string;
+  companyId?: string;
+  branchId?: string;
+  idempotencyKey: string;
+  contractId: string;
+  contractNumber?: string;
+  clientId: string;
+  clientName: string;
+  equipmentId: string;
+  equipmentName: string;
+  equipmentType?: string;
+  serialNumber?: string;
+  scheduledDate: string;
+  periodKey: string;
+  status: 'scheduled' | 'in_progress' | 'completed' | 'overdue' | 'cancelled';
+  checklist: PreventiveChecklistItem[];
+  partsReplaced?: { partId?: string; name: string; quantity: number; cost?: number }[];
+  postMaintenanceTests?: string;
+  technicalNotes?: string;
+  technicianId?: string;
+  technicianName?: string;
+  serviceOrderId?: string;
+  serviceScheduleId?: string;
+  cost?: number;
+  completedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+  isTestData?: boolean;
+  isSimulated?: boolean;
+}
 
 export interface InternalDocument {
   id: string;
@@ -2075,3 +2306,76 @@ export interface ConnectAdviceRequest {
   createdAt: Timestamp | any;
   respondedAt?: Timestamp | any | null;
 }
+
+export interface ExpenseBudget {
+  id: string;
+  companyId?: string;
+  branchId?: string;
+  period: string; // YYYY-MM
+  costCenter: CostCenter | string;
+  category?: string;
+  budgetAmount: number;
+  approvalThreshold?: number;
+  notes?: string;
+  isTestData?: boolean;
+  isSimulated?: boolean;
+  createdBy?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export type CommissionRuleType =
+  | 'per_service'
+  | 'participation'
+  | 'productivity_bonus'
+  | 'quality_bonus'
+  | 'target_bonus';
+
+export type CommissionCalculationBase =
+  | 'net_revenue'
+  | 'operating_profit'
+  | 'labor_cost';
+
+export interface CommissionRule {
+  id: string;
+  companyId?: string;
+  branchId?: string;
+  name: string;
+  type: CommissionRuleType;
+  calculationBase: CommissionCalculationBase;
+  percentage?: number;
+  fixedAmount?: number;
+  serviceCategory?: string;
+  minFirstTimeFixRate?: number;
+  minRating?: number;
+  monthlyOrderTarget?: number;
+  active: boolean;
+  isTestData?: boolean;
+  isSimulated?: boolean;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface CommissionEntry {
+  id: string;
+  companyId?: string;
+  branchId?: string;
+  technicianId: string;
+  technicianName: string;
+  serviceOrderId: string;
+  osNumber?: string;
+  ruleId: string;
+  ruleName: string;
+  period: string; // YYYY-MM
+  participationPercentage: number;
+  baseAmount: number;
+  commissionAmount: number;
+  status: 'pending' | 'approved' | 'paid' | 'cancelled';
+  isTestData?: boolean;
+  isSimulated?: boolean;
+  createdAt: string;
+  approvedBy?: string;
+  approvedAt?: string;
+}
+
+

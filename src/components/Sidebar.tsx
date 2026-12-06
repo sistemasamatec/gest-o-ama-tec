@@ -192,6 +192,13 @@ export const ALL_TABS = [
     roles: ["admin", "gerente", "tecnico", "vendedor", "caixa", "gestor"],
   },
   {
+    id: "maintenance",
+    icon: <ShieldCheck size={20} />,
+    label: "Manutenção & Contratos",
+    section: "AMA TEC",
+    roles: ["admin", "gerente", "tecnico", "gestor"],
+  },
+  {
     id: "clients",
     icon: <Users size={20} />,
     label: "Clientes",

@@ -41,7 +41,17 @@ import {
   ServiceImage,
   StockItem,
   CompanyInfo,
+  Invoice,
+  Transaction,
+  StockRequisition,
 } from "../types";
+import { canPerformAction } from "../utils/rbac";
+import {
+  calculateOSPartsAcquisitionCosts,
+  sumOSCostBreakdown,
+} from "../lib/osProfitability";
+import { createStockRequisition } from "../services/stockRequisitionService";
+import { OSProfitabilityPanel } from "./finance/OSProfitabilityPanel";
 import {
   extractLuandaDateAndTime,
   getScheduleStatusMeta,
@@ -89,6 +99,9 @@ interface OSDetailProps {
   onAiDiagnosis?: (order: ServiceOrder) => void;
   linkedSchedules?: ServiceSchedule[];
   onScheduleVisit?: (order: ServiceOrder) => void;
+  invoices?: Invoice[];
+  transactions?: Transaction[];
+  stockRequisitions?: StockRequisition[];
 }
 
 const STATUS_PIPELINE = [
@@ -168,19 +181,38 @@ export function OSDetail({
   onAiDiagnosis,
   linkedSchedules = [],
   onScheduleVisit,
+  invoices = [],
+  transactions = [],
+  stockRequisitions = [],
 }: OSDetailProps) {
   const { currentUserData, companyInfo } = useAuth();
   const isTecnico = currentUserData?.role === "tecnico";
+  const canViewProfitability =
+    !isTecnico && canPerformAction(currentUserData?.role, "view_os_profitability");
+  const canEditOSCosts =
+    !isTecnico && canPerformAction(currentUserData?.role, "manage_os_costs");
+  const canRequestMaterial = canPerformAction(currentUserData?.role, "request_material");
+  const osRequisitions = stockRequisitions.filter((r) => r.serviceOrderId === order.id);
   const [logs, setLogs] = useState<ServiceLog[]>([]);
   const [images, setImages] = useState<ServiceImage[]>([]);
   const [updating, setUpdating] = useState(false);
   const [selectedPartId, setSelectedPartId] = useState("");
   const [partQty, setPartQty] = useState(1);
+  const [requisitionNote, setRequisitionNote] = useState("");
   const [showWhatsAppModal, setShowWhatsAppModal] = useState(false);
   const [whatsAppMessage, setWhatsAppMessage] = useState("");
   const [attachDoc, setAttachDoc] = useState(true);
   const [docChoice, setDocChoice] = useState<"os" | "report">("os");
   const [sendingWhatsApp, setSendingWhatsApp] = useState(false);
+  const [delayJustificationDraft, setDelayJustificationDraft] = useState(
+    order.delayJustification || "",
+  );
+  const [procedureScoreDraft, setProcedureScoreDraft] = useState<number>(
+    Number(order.procedureComplianceScore) || 0,
+  );
+  const [reportScoreDraft, setReportScoreDraft] = useState<number>(
+    Number(order.reportOrganizationScore) || 0,
+  );
 
   // Fallback map for backward compatibility
   const currentPipelineStatus =
@@ -259,21 +291,43 @@ export function OSDetail({
       await updateDoc(doc(db, "stock", part.id), {
         quantity: part.quantity - partQty,
       });
-      // 2. Atualizar OS
+      // 2. Atualizar OS com snapshot do custo real de aquisição e classe de condição
       const partsUsed = order.partsUsed || [];
+      const conditionClass =
+        part.conditionClass || (part.itemType === "scrap" ? "recuperado" : "novo");
       const newPartUsed = {
         partId: part.id,
         name: part.name,
         quantity: partQty,
         price: part.sellingPrice || 0,
+        acquisitionCost: Number(part.purchasePrice || 0),
+        conditionClass,
       };
+      const updatedPartsUsed = [...partsUsed, newPartUsed];
+      const partsCalc = calculateOSPartsAcquisitionCosts(
+        { ...order, partsUsed: updatedPartsUsed },
+        stock,
+      );
+      const updatedCostBreakdown = {
+        ...(order.costBreakdown || {}),
+        partsCostNew: partsCalc.partsCostNew,
+        partsCostUsed: partsCalc.partsCostUsed,
+        partsCostRecovered: partsCalc.partsCostRecovered,
+      };
+      const updatedDirectCost = sumOSCostBreakdown(
+        updatedCostBreakdown,
+        partsCalc,
+        true,
+      );
 
       const newTotal =
         Number(order.priceCharged || order.total || 0) +
         Number(part.sellingPrice || 0) * partQty;
 
       await onUpdate({
-        partsUsed: [...partsUsed, newPartUsed],
+        partsUsed: updatedPartsUsed,
+        costBreakdown: updatedCostBreakdown,
+        cost: updatedDirectCost,
         priceCharged: newTotal,
         total: newTotal,
       });
@@ -289,6 +343,38 @@ export function OSDetail({
     } catch (e) {
       console.error(e);
       toast.error("Erro ao abater stock");
+    } finally {
+      setUpdating(false);
+    }
+  };
+
+  const handleRequestPartFromStock = async () => {
+    if (!selectedPartId || partQty <= 0) return;
+    const part = stock.find((s) => s.id === selectedPartId);
+    if (!part) return;
+    setUpdating(true);
+    try {
+      const reqId = await createStockRequisition({
+        serviceOrderId: order.id,
+        osNumber: order.osNumber || order.id,
+        part,
+        quantityRequested: partQty,
+        requestedByUid: auth.currentUser?.uid || currentUserData?.uid || "system",
+        requestedByName:
+          currentUserData?.name || auth.currentUser?.displayName || "Técnico",
+        branchId: order.branchId || null,
+        notes: requisitionNote.trim() || undefined,
+      });
+      await addLog(
+        `Requisição de peça criada (${reqId}): ${part.name} x${partQty}`,
+      );
+      toast.success(`Requisição de ${part.name} x${partQty} enviada ao armazém!`);
+      setSelectedPartId("");
+      setPartQty(1);
+      setRequisitionNote("");
+    } catch (e: any) {
+      console.error(e);
+      toast.error(e?.message || "Erro ao requisitar peça.");
     } finally {
       setUpdating(false);
     }
@@ -940,6 +1026,163 @@ export function OSDetail({
               </div>
             </label>
 
+            {/* Execução Técnica, Check-in/Check-out & Avaliação de Qualidade */}
+            <div className="p-4 rounded-2xl bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-700/70 space-y-3 mt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                  <Clock size={14} className="text-brand-primary" />
+                  Execução de Campo & Conformidade
+                </h4>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={updating || Boolean(order.checkInAt)}
+                    onClick={async () => {
+                      const nowIso = new Date().toISOString();
+                      try {
+                        setUpdating(true);
+                        await onUpdate({ checkInAt: nowIso });
+                        await addLog("Check-in técnico registado na OS.");
+                        toast.success("Check-in registado.");
+                      } finally {
+                        setUpdating(false);
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-brand-primary text-white text-[11px] font-black uppercase tracking-wider disabled:opacity-40"
+                  >
+                    {order.checkInAt ? "Check-in Feito" : "Registar Check-in"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={updating || Boolean(order.diagnosisCompletedAt)}
+                    onClick={async () => {
+                      const nowIso = new Date().toISOString();
+                      try {
+                        setUpdating(true);
+                        await onUpdate({ diagnosisCompletedAt: nowIso });
+                        await addLog("Diagnóstico técnico concluído.");
+                        toast.success("Tempo de diagnóstico registado.");
+                      } finally {
+                        setUpdating(false);
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-amber-500 text-white text-[11px] font-black uppercase tracking-wider disabled:opacity-40"
+                  >
+                    {order.diagnosisCompletedAt ? "Diag. Concluído" : "Concluir Diagnóstico"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={updating || Boolean(order.checkOutAt)}
+                    onClick={async () => {
+                      const nowIso = new Date().toISOString();
+                      try {
+                        setUpdating(true);
+                        await onUpdate({ checkOutAt: nowIso });
+                        await addLog("Check-out técnico registado na OS.");
+                        toast.success("Check-out registado.");
+                      } finally {
+                        setUpdating(false);
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-[11px] font-black uppercase tracking-wider disabled:opacity-40"
+                  >
+                    {order.checkOutAt ? "Check-out Feito" : "Registar Check-out"}
+                  </button>
+                </div>
+              </div>
+
+              {(order.checkInAt || order.diagnosisCompletedAt || order.checkOutAt) && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-slate-600 dark:text-slate-300 tabular-nums">
+                  <div className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700">
+                    <span className="block text-[10px] uppercase text-slate-400 font-bold">Check-in</span>
+                    {order.checkInAt ? new Date(order.checkInAt).toLocaleString("pt-PT") : "—"}
+                  </div>
+                  <div className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700">
+                    <span className="block text-[10px] uppercase text-slate-400 font-bold">Fim Diagnóstico</span>
+                    {order.diagnosisCompletedAt ? new Date(order.diagnosisCompletedAt).toLocaleString("pt-PT") : "—"}
+                  </div>
+                  <div className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700">
+                    <span className="block text-[10px] uppercase text-slate-400 font-bold">Check-out</span>
+                    {order.checkOutAt ? new Date(order.checkOutAt).toLocaleString("pt-PT") : "—"}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2 pt-1">
+                <div className="md:col-span-1">
+                  <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                    Cumprimento Normas (1-5)
+                  </label>
+                  <select
+                    value={procedureScoreDraft}
+                    onChange={(e) => setProcedureScoreDraft(Number(e.target.value))}
+                    disabled={isTecnico}
+                    className="w-full p-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 tabular-nums"
+                  >
+                    <option value={0}>Não avaliado</option>
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <option key={n} value={n}>{n} / 5</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="md:col-span-1">
+                  <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                    Organização Relatório (1-5)
+                  </label>
+                  <select
+                    value={reportScoreDraft}
+                    onChange={(e) => setReportScoreDraft(Number(e.target.value))}
+                    disabled={isTecnico}
+                    className="w-full p-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 tabular-nums"
+                  >
+                    <option value={0}>Não avaliado</option>
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <option key={n} value={n}>{n} / 5</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="md:col-span-1 flex items-end">
+                  <button
+                    type="button"
+                    disabled={updating}
+                    onClick={async () => {
+                      try {
+                        setUpdating(true);
+                        const patch: Record<string, any> = {
+                          delayJustification: delayJustificationDraft.trim() || null,
+                        };
+                        if (!isTecnico) {
+                          if (procedureScoreDraft > 0) patch.procedureComplianceScore = procedureScoreDraft;
+                          if (reportScoreDraft > 0) patch.reportOrganizationScore = reportScoreDraft;
+                        }
+                        await onUpdate(patch);
+                        await addLog("Registo de execução / qualidade técnica atualizado.");
+                        toast.success("Registo de execução guardado.");
+                      } finally {
+                        setUpdating(false);
+                      }
+                    }}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs font-bold hover:opacity-90 disabled:opacity-50"
+                  >
+                    Guardar Avaliação & Justificação
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                  Justificação de Atraso / Ocorrência Técnica
+                </label>
+                <input
+                  type="text"
+                  value={delayJustificationDraft}
+                  onChange={(e) => setDelayJustificationDraft(e.target.value)}
+                  placeholder="Ex: Aguardando importação de componente ou aprovação do cliente..."
+                  className="w-full p-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+                />
+              </div>
+            </div>
+
             <div className="space-y-4 pt-4 border-t border-slate-100 dark:border-slate-700 mt-4">
               <h4 className="text-xs font-bold text-slate-900 dark:text-white uppercase flex items-center gap-2">
                 <PackagePlus size={16} /> Peças Aplicadas
@@ -952,11 +1195,18 @@ export function OSDetail({
                       key={idx}
                       className="flex justify-between items-center bg-slate-50 dark:bg-slate-700 p-2 rounded-lg text-sm"
                     >
-                      <span className="text-slate-700 dark:text-slate-300">
-                        {p.quantity}x {p.name}
+                      <span className="text-slate-700 dark:text-slate-300 flex items-center gap-2">
+                        <span>
+                          {p.quantity}x {p.name}
+                        </span>
+                        {p.conditionClass && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-600 text-slate-600 dark:text-slate-200 uppercase font-bold">
+                            {p.conditionClass}
+                          </span>
+                        )}
                       </span>
                       {!isTecnico && (
-                        <span className="font-medium text-slate-900 dark:text-white">
+                        <span className="font-medium text-slate-900 dark:text-white tabular-nums">
                           Kz {safeFmt(p.price * p.quantity)}
                         </span>
                       )}
@@ -965,37 +1215,92 @@ export function OSDetail({
                 </div>
               )}
 
-              {/* Add part form */}
-              <div className="flex gap-2 items-center">
-                <select
-                  className="flex-1 p-2 text-sm border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                  value={selectedPartId}
-                  onChange={(e) => setSelectedPartId(e.target.value)}
-                >
-                  <option value="">-- Selecionar Peça do Stock --</option>
-                  {stock
-                    .filter((s) => s.quantity > 0)
-                    .map((s) => (
+              {/* Add part / request part form */}
+              <div className="space-y-2">
+                <div className="flex flex-wrap gap-2 items-center">
+                  <select
+                    className="flex-1 min-w-[200px] p-2 text-sm border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                    value={selectedPartId}
+                    onChange={(e) => setSelectedPartId(e.target.value)}
+                  >
+                    <option value="">-- Selecionar Peça do Stock --</option>
+                    {stock.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name} {isTecnico ? "" : `(Kz ${s.sellingPrice})`} - Disp: {s.quantity}
                       </option>
                     ))}
-                </select>
-                <input
-                  type="number"
-                  min="1"
-                  value={partQty}
-                  onChange={(e) => setPartQty(Number(e.target.value))}
-                  className="w-20 p-2 text-sm border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                />
-                <button
-                  onClick={handleAddPart}
-                  disabled={!selectedPartId || updating}
-                  className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 disabled:opacity-50"
-                >
-                  Adicionar
-                </button>
+                  </select>
+                  <input
+                    type="number"
+                    min="1"
+                    value={partQty}
+                    onChange={(e) => setPartQty(Number(e.target.value))}
+                    className="w-20 p-2 text-sm border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white tabular-nums"
+                  />
+                  {!isTecnico && (
+                    <button
+                      onClick={handleAddPart}
+                      disabled={!selectedPartId || updating}
+                      className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 disabled:opacity-50"
+                    >
+                      Adicionar
+                    </button>
+                  )}
+                  {canRequestMaterial && (
+                    <button
+                      type="button"
+                      onClick={handleRequestPartFromStock}
+                      disabled={!selectedPartId || updating}
+                      className="px-3.5 py-2 bg-emerald-600 text-white rounded-lg text-sm font-medium hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                      Requisitar ao Armazém
+                    </button>
+                  )}
+                </div>
+                {canRequestMaterial && selectedPartId && (
+                  <input
+                    type="text"
+                    value={requisitionNote}
+                    onChange={(e) => setRequisitionNote(e.target.value)}
+                    placeholder="Observação da requisição (opcional, ex: substituição placa fonte)"
+                    className="w-full p-2 text-xs border border-slate-200 dark:border-slate-700 rounded-lg bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
+                  />
+                )}
               </div>
+
+              {osRequisitions.length > 0 && (
+                <div className="pt-2 space-y-1.5">
+                  <p className="text-[10px] font-bold uppercase text-slate-400">
+                    Requisições ao Armazém ({osRequisitions.length})
+                  </p>
+                  {osRequisitions.map((req) => (
+                    <div
+                      key={req.id}
+                      className="flex items-center justify-between text-xs px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-700/60 tabular-nums"
+                    >
+                      <span>
+                        <strong className="text-indigo-600 dark:text-indigo-400">
+                          {req.requisitionNumber}
+                        </strong>{" "}
+                        • {req.quantityRequested}x {req.partName}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          req.status === "dispatched"
+                            ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
+                            : req.status === "pending"
+                              ? "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300"
+                              : req.status === "rejected"
+                                ? "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300"
+                                : "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200"
+                        }`}
+                      >
+                        {req.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {!isTecnico && (
@@ -1009,6 +1314,25 @@ export function OSDetail({
               </div>
             )}
           </div>
+
+          {canViewProfitability && (
+            <OSProfitabilityPanel
+              order={order}
+              client={client}
+              stock={stock}
+              invoices={invoices}
+              transactions={transactions}
+              canEditCosts={canEditOSCosts}
+              currentUserName={
+                currentUserData?.name || auth.currentUser?.displayName || "Gestor"
+              }
+              currentUserId={auth.currentUser?.uid}
+              onSaveFinancials={async (updates, logMessage) => {
+                await onUpdate(updates);
+                await addLog(logMessage);
+              }}
+            />
+          )}
 
           {/* Imagens Section */}
           <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm space-y-4">

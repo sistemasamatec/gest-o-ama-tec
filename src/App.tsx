@@ -174,6 +174,7 @@ const POSView = lazyWithRetry(() => import("./components/POSView"), "POSView");
 const HRView = lazyWithRetry(() => import("./components/HRView"), "HRView");
 const OccupationalHealthView = lazyWithRetry(() => import("./components/OccupationalHealthView"), "OccupationalHealthView");
 import { EmployeeForm } from "./components/EmployeeForm";
+import { MaintenanceContractsView } from "./components/MaintenanceContractsView";
 import {
   Client,
   Equipment,
@@ -198,6 +199,8 @@ import {
   AuditLog,
   NotificationConfig,
   Tab,
+  MaintenanceContract,
+  PreventiveMaintenanceTask,
   ViewState,
   CompanyInfo,
   LeaveRequest,
@@ -210,6 +213,12 @@ import {
   ScheduleOrigin,
   ScheduleServiceTypeConfig,
   TechnicianWorkBlock,
+  StockRequisition,
+  ExpenseBudget,
+  FinancialAccount,
+  CashReconciliationSession,
+  CommissionRule,
+  CommissionEntry,
 } from "./types";
 import { ScheduleFormModal } from "./components/schedules/ScheduleFormModal";
 import { convertScheduleToOSUnified } from "./services/schedulingService";
@@ -745,6 +754,77 @@ function App() {
       ? activeBranchId
       : mainBranchId || null;
 
+  const [allMaintenanceContracts, setAllMaintenanceContracts] = useState<MaintenanceContract[]>([]);
+  const [allPreventiveTasks, setAllPreventiveTasks] = useState<PreventiveMaintenanceTask[]>([]);
+  const maintenanceContracts = useMemo(
+    () =>
+      allMaintenanceContracts.filter((d) =>
+        isDocInActiveBranch(d, activeBranchId, mainBranchId),
+      ),
+    [allMaintenanceContracts, activeBranchId, mainBranchId],
+  );
+  const preventiveTasks = useMemo(
+    () =>
+      allPreventiveTasks.filter((d) =>
+        isDocInActiveBranch(d, activeBranchId, mainBranchId),
+      ),
+    [allPreventiveTasks, activeBranchId, mainBranchId],
+  );
+
+  const [allStockRequisitions, setAllStockRequisitions] = useState<StockRequisition[]>([]);
+  const stockRequisitions = useMemo(
+    () =>
+      allStockRequisitions.filter((d) =>
+        isDocInActiveBranch(d, activeBranchId, mainBranchId),
+      ),
+    [allStockRequisitions, activeBranchId, mainBranchId],
+  );
+
+  const [allExpenseBudgets, setAllExpenseBudgets] = useState<ExpenseBudget[]>([]);
+  const expenseBudgets = useMemo(
+    () =>
+      allExpenseBudgets.filter((d) =>
+        isDocInActiveBranch(d, activeBranchId, mainBranchId),
+      ),
+    [allExpenseBudgets, activeBranchId, mainBranchId],
+  );
+
+  const [allFinancialAccounts, setAllFinancialAccounts] = useState<FinancialAccount[]>([]);
+  const financialAccounts = useMemo(
+    () =>
+      allFinancialAccounts.filter((d) =>
+        isDocInActiveBranch(d, activeBranchId, mainBranchId),
+      ),
+    [allFinancialAccounts, activeBranchId, mainBranchId],
+  );
+
+  const [allCashReconciliations, setAllCashReconciliations] = useState<CashReconciliationSession[]>([]);
+  const cashReconciliations = useMemo(
+    () =>
+      allCashReconciliations.filter((d) =>
+        isDocInActiveBranch(d, activeBranchId, mainBranchId),
+      ),
+    [allCashReconciliations, activeBranchId, mainBranchId],
+  );
+
+  const [allCommissionRules, setAllCommissionRules] = useState<CommissionRule[]>([]);
+  const commissionRules = useMemo(
+    () =>
+      allCommissionRules.filter((d) =>
+        isDocInActiveBranch(d, activeBranchId, mainBranchId),
+      ),
+    [allCommissionRules, activeBranchId, mainBranchId],
+  );
+
+  const [allCommissionEntries, setAllCommissionEntries] = useState<CommissionEntry[]>([]);
+  const commissionEntries = useMemo(
+    () =>
+      allCommissionEntries.filter((d) =>
+        isDocInActiveBranch(d, activeBranchId, mainBranchId),
+      ),
+    [allCommissionEntries, activeBranchId, mainBranchId],
+  );
+
   const [workBlocks, setWorkBlocks] = useState<TechnicianWorkBlock[]>([]);
   const [serviceTypeConfigs, setServiceTypeConfigs] = useState<ScheduleServiceTypeConfig[]>([]);
   const [globalScheduleModal, setGlobalScheduleModal] = useState<{
@@ -754,7 +834,7 @@ function App() {
     order?: ServiceOrder | null;
   }>({ open: false, origin: "agendamentos" });
   const [financeSubTabOverride, setFinanceSubTabOverride] = useState<{
-    subTab: "executivo" | "transactions" | "invoices" | "reports" | "payroll";
+    subTab: "executivo" | "rentabilidade" | "tesouraria" | "transactions" | "invoices" | "reports" | "payroll";
     hubView?: "resumo" | "metas" | "contas" | "relatorios" | "configuracoes";
   } | null>(null);
   const [settingsSubTabOverride, setSettingsSubTabOverride] = useState<string | null>(null);
@@ -994,8 +1074,8 @@ function App() {
     }
 
     // 5. Orders, Schedules, Bookings, Equipment, Reports (Gated by activeTab)
-    if (["dashboard", "os", "kanban", "schedules", "bookings", "equipment", "reports", "invoices", "finance", "clients", "pos", "analytics", "zone_intelligence", "my_leaves", "official_documents"].includes(activeTab)) {
-      if (canReadOrdersAndSchedules) {
+    if (["dashboard", "os", "kanban", "schedules", "bookings", "equipment", "maintenance", "stock", "reports", "invoices", "finance", "clients", "pos", "analytics", "zone_intelligence", "my_leaves", "official_documents", "hr"].includes(activeTab)) {
+      if (canReadOrdersAndSchedules || canReadFinance || canReadHR) {
         unsubs.push(
           onSnapshot(
             query(
@@ -1081,7 +1161,7 @@ function App() {
         setServiceTypeConfigs([]);
       }
 
-      if (canReadStockAndEquipment) {
+      if (canReadStockAndEquipment || (activeTab === "dashboard" && canReadFinance)) {
         unsubs.push(
           onSnapshot(
             query(collection(db, "equipment"), limit(100)),
@@ -1122,9 +1202,40 @@ function App() {
               handleAsyncError(error, OperationType.LIST, "technicalReports"),
           )
         );
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, "maintenance_contracts"), limit(100)),
+            (snapshot) => {
+              setAllMaintenanceContracts(
+                snapshot.docs.map(
+                  (d) => ({ id: d.id, ...d.data() }) as MaintenanceContract,
+                ),
+              );
+            },
+            (error) =>
+              handleAsyncError(error, OperationType.LIST, "maintenance_contracts"),
+          ),
+        );
+
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, "preventive_maintenance_tasks"), limit(200)),
+            (snapshot) => {
+              setAllPreventiveTasks(
+                snapshot.docs.map(
+                  (d) => ({ id: d.id, ...d.data() }) as PreventiveMaintenanceTask,
+                ),
+              );
+            },
+            (error) =>
+              handleAsyncError(error, OperationType.LIST, "preventive_maintenance_tasks"),
+          ),
+        );
       } else {
         setEquipment([]);
         setReports([]);
+        setAllMaintenanceContracts([]);
+        setAllPreventiveTasks([]);
       }
 
       if (canReadOrdersAndSchedules || canReadAdminGerente) {
@@ -1159,8 +1270,8 @@ function App() {
     }
 
     // 6. Stock, Movements, Internal Inventory (Gated by activeTab)
-    if (["stock", "inventory", "ferramentas", "internal_inventory", "pos", "os"].includes(activeTab)) {
-      if (canReadStockAndEquipment) {
+    if (["dashboard", "stock", "inventory", "ferramentas", "internal_inventory", "pos", "os", "hr", "analytics", "finance"].includes(activeTab)) {
+      if (canReadStockAndEquipment || canReadFinance || canReadHR) {
         unsubs.push(
           onSnapshot(
             query(collection(db, "stock"), limit(100)),
@@ -1260,16 +1371,29 @@ function App() {
             (error) => handleAsyncError(error, OperationType.LIST, "physical_inventory_sessions")
           )
         );
+
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, "stock_requisitions"), orderBy("createdAt", "desc"), limit(150)),
+            (snapshot) => {
+              setAllStockRequisitions(
+                snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as StockRequisition)
+              );
+            },
+            (error) => handleAsyncError(error, OperationType.LIST, "stock_requisitions")
+          )
+        );
       } else {
         setStock([]);
         setStockMovements([]);
         setStockTransfers([]);
+        setAllStockRequisitions([]);
       }
     }
 
     // 7. Finance, Invoices, POS Shifts, Purchases, Suppliers (Gated by activeTab)
-    if (["dashboard", "finance", "invoices", "payroll", "analytics", "pos", "online_purchases", "suppliers", "procurement"].includes(activeTab)) {
-      if (canReadFinance) {
+    if (["dashboard", "finance", "invoices", "payroll", "analytics", "pos", "online_purchases", "suppliers", "procurement", "hr"].includes(activeTab)) {
+      if (canReadFinance || (activeTab === "hr" && canReadHR)) {
         unsubs.push(
           onSnapshot(
             query(
@@ -1347,9 +1471,48 @@ function App() {
             (error) => handleAsyncError(error, OperationType.LIST, "onlinePurchases"),
           )
         );
+
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, "expense_budgets"), limit(100)),
+            (snapshot) => {
+              setAllExpenseBudgets(
+                snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as ExpenseBudget),
+              );
+            },
+            (error) => handleAsyncError(error, OperationType.LIST, "expense_budgets"),
+          )
+        );
+
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, "financial_accounts"), limit(50)),
+            (snapshot) => {
+              setAllFinancialAccounts(
+                snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as FinancialAccount),
+              );
+            },
+            (error) => handleAsyncError(error, OperationType.LIST, "financial_accounts"),
+          )
+        );
+
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, "cash_reconciliations"), orderBy("createdAt", "desc"), limit(50)),
+            (snapshot) => {
+              setAllCashReconciliations(
+                snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as CashReconciliationSession),
+              );
+            },
+            (error) => handleAsyncError(error, OperationType.LIST, "cash_reconciliations"),
+          )
+        );
       } else {
         setTransactions([]);
         setOnlinePurchases([]);
+        setAllExpenseBudgets([]);
+        setAllFinancialAccounts([]);
+        setAllCashReconciliations([]);
         if (activeTab === "pos" && ["caixa", "vendedor"].includes(role)) {
           unsubs.push(
             onSnapshot(
@@ -1440,23 +1603,24 @@ function App() {
     }
 
     // 8. Human Resources & Scheduling Availability (Gated by activeTab)
-    if (["hr", "rh", "team", "employees", "payroll", "attendance", "leave", "my_leaves", "recruitment", "analytics", "finance", "occupational_health", "schedules"].includes(activeTab)) {
+    if (["hr", "rh", "team", "employees", "payroll", "attendance", "leave", "my_leaves", "recruitment", "analytics", "finance", "occupational_health", "schedules", "dashboard"].includes(activeTab)) {
+      if (canReadHR || (["dashboard", "analytics", "finance"].includes(activeTab) && canReadFinance)) {
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, "payrolls"), orderBy("month", "desc"), limit(100)),
+            (snapshot) => {
+              setPayrolls(
+                snapshot.docs.map(
+                  (doc) => ({ id: doc.id, ...doc.data() }) as Payroll,
+                ),
+              );
+            },
+            (error) => handleAsyncError(error, OperationType.LIST, "payrolls"),
+          )
+        );
+      }
       if (canReadHR || (activeTab === "schedules" && canReadOrdersAndSchedules)) {
         if (canReadHR) {
-          unsubs.push(
-            onSnapshot(
-              query(collection(db, "payrolls"), orderBy("month", "desc"), limit(100)),
-              (snapshot) => {
-                setPayrolls(
-                  snapshot.docs.map(
-                    (doc) => ({ id: doc.id, ...doc.data() }) as Payroll,
-                  ),
-                );
-              },
-              (error) => handleAsyncError(error, OperationType.LIST, "payrolls"),
-            )
-          );
-
           unsubs.push(
             onSnapshot(
               query(collection(db, "attendance"), orderBy("date", "desc"), limit(100)),
@@ -1581,6 +1745,37 @@ function App() {
         setLeaveRequests([]);
         setPerformanceReviews([]);
         setCandidates([]);
+      }
+    }
+
+    // 8b. Technician Commissions & Rules (HR, Finance, Analytics, Dashboard)
+    if (["hr", "rh", "payroll", "analytics", "finance", "dashboard"].includes(activeTab)) {
+      if (canReadHR || canReadFinance || role === "tecnico") {
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, "commission_rules"), limit(100)),
+            (snapshot) => {
+              setAllCommissionRules(
+                snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as CommissionRule),
+              );
+            },
+            (error) => handleAsyncError(error, OperationType.LIST, "commission_rules"),
+          )
+        );
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, "commission_entries"), limit(300)),
+            (snapshot) => {
+              setAllCommissionEntries(
+                snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as CommissionEntry),
+              );
+            },
+            (error) => handleAsyncError(error, OperationType.LIST, "commission_entries"),
+          )
+        );
+      } else {
+        setAllCommissionRules([]);
+        setAllCommissionEntries([]);
       }
     }
 
@@ -4673,6 +4868,25 @@ function App() {
     );
   }
 
+  const handleDashboardNavigate = (tab: Tab, subTab?: string) => {
+    if (tab === "finance" && subTab) {
+      setFinanceSubTabOverride({ subTab: subTab as any });
+      setActiveTab("finance");
+      setViewState({ type: "list" });
+      return;
+    }
+    if (tab === "hr" && subTab) {
+      setActiveTab("hr");
+      setViewState({
+        type: "list",
+        initialData: { hrSubTab: subTab, hrSubTabKey: Date.now() },
+      });
+      return;
+    }
+    setActiveTab(tab);
+    setViewState({ type: "list" });
+  };
+
   const renderTabContent = (tabName: Tab) => {
     switch (tabName) {
       case "dashboard":
@@ -4698,10 +4912,22 @@ function App() {
             widgets={dashboardWidgets}
             onUpdateWidgets={setDashboardWidgets}
             bankBalance={bankBalance}
+            cutoffSettings={cutoffSettings}
             invoices={invoices}
             orders={orders}
             employees={employees}
             transactions={transactions}
+            stockMovements={stockMovements}
+            stockRequisitions={stockRequisitions}
+            maintenanceContracts={maintenanceContracts}
+            preventiveTasks={preventiveTasks}
+            purchaseOrders={purchaseOrders}
+            payrolls={payrolls}
+            financialAccounts={financialAccounts}
+            cashReconciliations={cashReconciliations}
+            expenseBudgets={expenseBudgets}
+            commissionEntries={commissionEntries}
+            onNavigateTab={handleDashboardNavigate}
             onAddIncome={() => {
               setActiveTab("finance");
               setViewState({
@@ -4778,6 +5004,22 @@ function App() {
             onEdit={(id) => setViewState({ type: "edit", id })}
             onDelete={handleDelete}
             onAdd={() => setViewState({ type: "add" })}
+          />
+        );
+      case "maintenance":
+        return (
+          <MaintenanceContractsView
+            contracts={maintenanceContracts}
+            tasks={preventiveTasks}
+            clients={clients}
+            equipment={equipment}
+            employees={employees}
+            orders={orders}
+            canManageContracts={["admin", "gerente", "gestor"].includes(role || "")}
+            currentUserUid={currentUserData?.uid || user?.uid}
+            currentUserName={currentUserData?.name || user?.displayName || "Gestor"}
+            branchId={currentBranchId}
+            onNavigate={navigateTo}
           />
         );
       case "os":
@@ -4918,6 +5160,11 @@ function App() {
         return (
           <StockList
             stock={stock}
+            stockMovements={stockMovements}
+            orders={orders}
+            equipment={equipment}
+            physicalInventorySessions={physicalInventorySessions}
+            stockRequisitions={stockRequisitions}
             onEdit={(id) => setViewState({ type: "edit", id })}
             onDelete={handleDelete}
             onPurchase={() => setPurchaseModalOpen(true)}
@@ -4968,6 +5215,18 @@ function App() {
             invoices={invoices}
             stats={stats}
             clients={clients}
+            orders={orders}
+            stock={stock}
+            employees={employees}
+            purchaseOrders={purchaseOrders}
+            maintenanceContracts={maintenanceContracts}
+            financialAccounts={financialAccounts}
+            cashReconciliations={cashReconciliations}
+            expenseBudgets={expenseBudgets}
+            onSelectOrder={(orderId) => {
+              setActiveTab("os");
+              setViewState({ type: "detail", id: orderId });
+            }}
             bankBalance={bankBalance}
             initialSubTab={
               tabName === "invoices"
@@ -5115,11 +5374,22 @@ function App() {
               widgets={dashboardWidgets}
               onUpdateWidgets={setDashboardWidgets}
               bankBalance={bankBalance}
-            cutoffSettings={cutoffSettings}
+              cutoffSettings={cutoffSettings}
               transactions={transactions}
               invoices={invoices}
               orders={orders}
               employees={employees}
+              stockMovements={stockMovements}
+              stockRequisitions={stockRequisitions}
+              maintenanceContracts={maintenanceContracts}
+              preventiveTasks={preventiveTasks}
+              purchaseOrders={purchaseOrders}
+              payrolls={payrolls}
+              financialAccounts={financialAccounts}
+              cashReconciliations={cashReconciliations}
+              expenseBudgets={expenseBudgets}
+              commissionEntries={commissionEntries}
+              onNavigateTab={handleDashboardNavigate}
             />
           );
         return (
@@ -5212,6 +5482,15 @@ function App() {
             candidates={candidates}
             payrolls={payrolls}
             companyInfo={companyInfo}
+            orders={orders}
+            stock={stock}
+            invoices={invoices}
+            transactions={transactions}
+            serviceSchedules={serviceSchedules}
+            toolAssignments={toolAssignments}
+            commissionRules={commissionRules}
+            commissionEntries={commissionEntries}
+            branchId={currentBranchId}
             initialSubTab={
               viewState.type === "list"
                 ? (viewState.initialData?.hrSubTab as any)
@@ -5411,6 +5690,17 @@ function App() {
             invoices={invoices}
             orders={orders}
             employees={employees}
+            stockMovements={stockMovements}
+            stockRequisitions={stockRequisitions}
+            maintenanceContracts={maintenanceContracts}
+            preventiveTasks={preventiveTasks}
+            purchaseOrders={purchaseOrders}
+            payrolls={payrolls}
+            financialAccounts={financialAccounts}
+            cashReconciliations={cashReconciliations}
+            expenseBudgets={expenseBudgets}
+            commissionEntries={commissionEntries}
+            onNavigateTab={handleDashboardNavigate}
           />
         );
     }
@@ -5539,6 +5829,9 @@ function App() {
               order={order}
               client={client}
               stock={stock}
+              invoices={invoices}
+              transactions={transactions}
+              stockRequisitions={stockRequisitions}
               onBack={handleBack}
               onNavigate={navigateTo}
               onUpdate={(data) => handleUpdate(order.id, data)}
@@ -5623,6 +5916,9 @@ function App() {
                   r.orderId &&
                   orders.find((o) => o.id === r.orderId)?.equipmentId ===
                     equip.id,
+              )}
+              maintenanceContracts={maintenanceContracts.filter((c) =>
+                (c.equipmentIds || []).includes(equip.id),
               )}
               onBack={handleBack}
               onNavigate={navigateTo}

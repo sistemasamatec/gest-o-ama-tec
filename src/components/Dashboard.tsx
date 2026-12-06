@@ -27,6 +27,13 @@ import {
   Award,
   BrainCircuit,
   BarChart3,
+  Briefcase,
+  Coins,
+  Landmark,
+  Layers,
+  PackageCheck,
+  ShieldAlert,
+  Wrench,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -48,7 +55,34 @@ import {
   ServiceOrder,
   Employee,
   Transaction,
+  StockMovement,
+  StockRequisition,
+  MaintenanceContract,
+  PreventiveMaintenanceTask,
+  PurchaseOrder,
+  Payroll,
+  FinancialAccount,
+  CashReconciliationSession,
+  ExpenseBudget,
+  CommissionEntry,
+  Tab,
 } from "../types";
+import {
+  aggregateProfitabilityByOS,
+  summarizeProfitability,
+} from "../lib/osProfitability";
+import {
+  calculateContractKPIs,
+  evaluatePreventiveAlerts,
+} from "../lib/preventiveMaintenance";
+import { analyzeStockIntelligence } from "../lib/stockIntelligence";
+import {
+  computeTreasuryForecastHorizons,
+  detectTreasurySmartAlerts,
+  evaluateCostCenterBudgets,
+} from "../lib/treasuryForecast";
+import { computeTechnicianProductivity } from "../lib/technicianProductivity";
+import { safeStringDate } from "../lib/utils";
 import {
   DenseTable,
   Badge,
@@ -196,6 +230,17 @@ interface DashboardProps {
   onAddInvoice?: () => void;
   onAiInsights?: () => void;
   loading?: boolean;
+  stockMovements?: StockMovement[];
+  stockRequisitions?: StockRequisition[];
+  maintenanceContracts?: MaintenanceContract[];
+  preventiveTasks?: PreventiveMaintenanceTask[];
+  purchaseOrders?: PurchaseOrder[];
+  payrolls?: Payroll[];
+  financialAccounts?: FinancialAccount[];
+  cashReconciliations?: CashReconciliationSession[];
+  expenseBudgets?: ExpenseBudget[];
+  commissionEntries?: CommissionEntry[];
+  onNavigateTab?: (tab: Tab, subTab?: string) => void;
 }
 
 export function DashboardSkeleton() {
@@ -328,10 +373,26 @@ export function Dashboard({
   onAddInvoice,
   onAiInsights,
   loading,
+  stockMovements = [],
+  stockRequisitions = [],
+  maintenanceContracts = [],
+  preventiveTasks = [],
+  purchaseOrders = [],
+  payrolls = [],
+  financialAccounts = [],
+  cashReconciliations = [],
+  expenseBudgets = [],
+  commissionEntries = [],
+  onNavigateTab,
 }: DashboardProps) {
   const [showSettings, setShowSettings] = useState(false);
   const [selectedYearTab, setSelectedYearTab] = useState<"current" | "previous">("current");
   const [isInitialLoading, setIsInitialLoading] = useState(true);
+  const [execPeriod, setExecPeriod] = useState<string>("all");
+  const [execTech, setExecTech] = useState<string>("all");
+  const [execClient, setExecClient] = useState<string>("all");
+  const [execCategory, setExecCategory] = useState<string>("all");
+  const [execStatus, setExecStatus] = useState<string>("all");
 
   const greeting = useMemo(() => {
     const hr = new Date().getHours();
@@ -371,6 +432,188 @@ export function Dashboard({
   const realOrders = useMemo(() => orders.filter(o => !o.isTestData && !o.isSimulated), [orders]);
   const realInvoices = useMemo(() => invoices.filter(i => !i.isTestData && !i.isSimulated), [invoices]);
   const realClients = useMemo(() => clients.filter(c => !c.isTestData && !c.isSimulated), [clients]);
+
+  const execPeriodOptions = useMemo(() => {
+    const periods = new Set<string>();
+    realOrders.forEach((o) => {
+      const d = safeStringDate(o.createdAt);
+      if (d && d.length >= 7) periods.add(d.slice(0, 7));
+    });
+    realTransactions.forEach((t) => {
+      const d = safeStringDate(t.date);
+      if (d && d.length >= 7) periods.add(d.slice(0, 7));
+    });
+    return Array.from(periods).sort((a, b) => b.localeCompare(a));
+  }, [realOrders, realTransactions]);
+
+  const execCategories = useMemo(() => {
+    const cats = new Set<string>();
+    realOrders.forEach((o) => {
+      if (o.equipmentType) cats.add(o.equipmentType);
+    });
+    return Array.from(cats).sort();
+  }, [realOrders]);
+
+  const execTechOptions = useMemo(() => {
+    const names = new Set<string>();
+    realOrders.forEach((o) => {
+      if (o.technician) names.add(o.technician);
+    });
+    return Array.from(names).sort();
+  }, [realOrders]);
+
+  const filteredExecOrders = useMemo(() => {
+    return realOrders.filter((o) => {
+      if (execPeriod !== "all") {
+        const d = safeStringDate(o.createdAt);
+        if (!d || !d.startsWith(execPeriod)) return false;
+      }
+      if (execTech !== "all") {
+        const matchesMain = o.technician === execTech || o.secondaryTechnician === execTech;
+        const matchesTeam = Array.isArray(o.team) && o.team.some((m) => m.name === execTech);
+        if (!matchesMain && !matchesTeam) return false;
+      }
+      if (execClient !== "all" && o.clientId !== execClient) return false;
+      if (execCategory !== "all" && o.equipmentType !== execCategory) return false;
+      if (execStatus !== "all" && o.status !== execStatus) return false;
+      return true;
+    });
+  }, [realOrders, execPeriod, execTech, execClient, execCategory, execStatus]);
+
+  const executivePillars = useMemo(() => {
+    const todayIso = new Date().toISOString().slice(0, 10);
+
+    // Pilar 1: Rentabilidade OS
+    const osMetrics = aggregateProfitabilityByOS(filteredExecOrders, {
+      stock,
+      invoices: realInvoices,
+      transactions: realTransactions,
+      clients: realClients,
+    });
+    const profSummary = summarizeProfitability(osMetrics);
+
+    // Pilar 2: Manutenção Preventiva & Contratos
+    const cleanContracts = maintenanceContracts.filter(
+      (c) => !c.isTestData && !c.isSimulated && (execClient === "all" || c.clientId === execClient),
+    );
+    const cleanTasks = preventiveTasks.filter(
+      (t) => !t.isTestData && !t.isSimulated && (execClient === "all" || t.clientId === execClient),
+    );
+    const contractReport = calculateContractKPIs(
+      cleanContracts,
+      cleanTasks,
+      filteredExecOrders,
+      todayIso,
+    );
+    const preventiveAlerts = evaluatePreventiveAlerts(
+      cleanContracts,
+      cleanTasks,
+      equipment,
+      filteredExecOrders,
+      todayIso,
+    );
+
+    // Pilar 3: Stock Inteligente
+    const stockSummary = analyzeStockIntelligence({
+      stock,
+      movements: stockMovements,
+      orders: filteredExecOrders,
+      referenceDateStr: todayIso,
+    });
+    const pendingRequisitions = stockRequisitions.filter(
+      (r) => r.status === "pending",
+    ).length;
+
+    // Pilar 4: Tesouraria & Previsão 30/90d
+    const forecastBuckets = computeTreasuryForecastHorizons({
+      currentCashBalance: Number(bankBalance) || 0,
+      transactions: realTransactions,
+      invoices: realInvoices,
+      purchaseOrders,
+      payrolls,
+      maintenanceContracts: cleanContracts,
+      orders: filteredExecOrders,
+      referenceDateStr: todayIso,
+    });
+    const forecast30 = forecastBuckets.find((b) => b.horizonDays === 30);
+    const forecast90 = forecastBuckets.find((b) => b.horizonDays === 90);
+    const budgetStatuses = evaluateCostCenterBudgets(
+      expenseBudgets,
+      realTransactions,
+      execPeriod === "all" ? todayIso.slice(0, 7) : execPeriod,
+    );
+    const treasuryAlerts = detectTreasurySmartAlerts({
+      forecasts: forecastBuckets,
+      budgetStatuses,
+      transactions: realTransactions,
+      invoices: realInvoices,
+      purchaseOrders,
+      payrolls,
+      accounts: financialAccounts,
+      cashReconciliations,
+      referenceDateStr: todayIso,
+    });
+
+    // Pilar 5: Produtividade Técnica & Comissões
+    const techStats = computeTechnicianProductivity({
+      orders: filteredExecOrders,
+      stock,
+      invoices: realInvoices,
+      transactions: realTransactions,
+      employees,
+      period: execPeriod,
+    });
+    const topTech = techStats[0] || null;
+    const totalCompletedByTech = techStats.reduce((s, t) => s + t.completedCount, 0);
+    const totalFtfCount = techStats.reduce((s, t) => s + t.firstTimeFixCount, 0);
+    const avgFtfPct =
+      totalCompletedByTech > 0 ? (totalFtfCount / totalCompletedByTech) * 100 : 0;
+    const activeCommissions = commissionEntries
+      .filter(
+        (c) =>
+          !c.isTestData &&
+          !c.isSimulated &&
+          c.status !== "cancelled" &&
+          (execPeriod === "all" || c.period === execPeriod),
+      )
+      .reduce((s, c) => s + (Number(c.commissionAmount) || 0), 0);
+
+    return {
+      profSummary,
+      contractSummary: contractReport.summary,
+      preventiveAlertCount: preventiveAlerts.length,
+      stockSummary,
+      pendingRequisitions,
+      forecast30,
+      forecast90,
+      treasuryCriticalCount: treasuryAlerts.filter((a) => a.severity === "critical").length,
+      treasuryAlertCount: treasuryAlerts.length,
+      topTech,
+      avgFtfPct,
+      activeCommissions,
+      activeTechCount: techStats.filter((t) => t.assignedCount > 0).length,
+    };
+  }, [
+    filteredExecOrders,
+    stock,
+    realInvoices,
+    realTransactions,
+    realClients,
+    maintenanceContracts,
+    preventiveTasks,
+    execClient,
+    stockMovements,
+    stockRequisitions,
+    bankBalance,
+    purchaseOrders,
+    payrolls,
+    financialAccounts,
+    cashReconciliations,
+    expenseBudgets,
+    employees,
+    execPeriod,
+    commissionEntries,
+  ]);
 
   const lowStockItems = stock.filter((s) => s.quantity <= s.minQuantity);
   
@@ -1012,6 +1255,273 @@ export function Dashboard({
           </div>
         </div>
       )}
+
+      {/* Centro Executivo Integrado (5 Pilares Estratégicos) */}
+      <section className="space-y-4">
+        <div className="glass-card p-4 rounded-2xl flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-black uppercase tracking-wider text-slate-900 dark:text-white flex items-center gap-2">
+              <Layers size={16} className="text-brand-primary" />
+              Centro Executivo Integrado · 5 Pilares
+            </h2>
+            <p className="text-[11px] font-bold text-slate-400">
+              Indicadores consolidados em tempo real ({filteredExecOrders.length} OS no escopo)
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={execPeriod}
+              onChange={(e) => setExecPeriod(e.target.value)}
+              className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700"
+            >
+              <option value="all">Período: Todos</option>
+              {execPeriodOptions.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+            <select
+              value={execTech}
+              onChange={(e) => setExecTech(e.target.value)}
+              className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700"
+            >
+              <option value="all">Técnico: Todos</option>
+              {execTechOptions.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+            <select
+              value={execClient}
+              onChange={(e) => setExecClient(e.target.value)}
+              className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700 max-w-[160px]"
+            >
+              <option value="all">Cliente: Todos</option>
+              {realClients.slice(0, 80).map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={execCategory}
+              onChange={(e) => setExecCategory(e.target.value)}
+              className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700"
+            >
+              <option value="all">Categoria: Todas</option>
+              {execCategories.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+            <select
+              value={execStatus}
+              onChange={(e) => setExecStatus(e.target.value)}
+              className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700"
+            >
+              <option value="all">Estado: Todos</option>
+              <option value="entrada">Entrada</option>
+              <option value="diagnostico">Diagnóstico</option>
+              <option value="reparacao">Em Reparação</option>
+              <option value="concluido">Concluído</option>
+              <option value="entregue">Entregue</option>
+            </select>
+            {(execPeriod !== "all" ||
+              execTech !== "all" ||
+              execClient !== "all" ||
+              execCategory !== "all" ||
+              execStatus !== "all") && (
+              <button
+                type="button"
+                onClick={() => {
+                  setExecPeriod("all");
+                  setExecTech("all");
+                  setExecClient("all");
+                  setExecCategory("all");
+                  setExecStatus("all");
+                }}
+                className="px-2.5 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200"
+              >
+                Limpar
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-4 tabular-nums">
+          {/* Pilar 1 */}
+          <div className="glass-card p-4 rounded-2xl flex flex-col justify-between gap-3">
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-black uppercase tracking-wider text-brand-primary">
+                  Pilar 1 · Rentabilidade OS
+                </span>
+                <TrendingUp size={15} className="text-emerald-500" />
+              </div>
+              <p className="text-xl font-black text-slate-900 dark:text-white mt-2">
+                Kz {safeFmt(executivePillars.profSummary.totalOperatingResult)}
+              </p>
+              <p className="text-[11px] font-bold text-slate-500 mt-0.5">
+                Margem média:{" "}
+                <span
+                  className={
+                    executivePillars.profSummary.averageMarginPercent >= 15
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : "text-amber-500"
+                  }
+                >
+                  {executivePillars.profSummary.averageMarginPercent.toFixed(1)}%
+                </span>
+              </p>
+              <p className="text-[10px] text-slate-400 mt-1">
+                Rec: Kz {safeFmt(executivePillars.profSummary.totalNetRevenue)} •{" "}
+                {executivePillars.profSummary.lossOrdersCount} OS em prejuízo
+              </p>
+            </div>
+            {onNavigateTab && (
+              <button
+                type="button"
+                onClick={() => onNavigateTab("finance", "rentabilidade")}
+                className="text-[10px] font-black uppercase tracking-wider text-brand-primary hover:underline flex items-center gap-1"
+              >
+                Ver Rentabilidade <ArrowRight size={12} />
+              </button>
+            )}
+          </div>
+
+          {/* Pilar 2 */}
+          <div className="glass-card p-4 rounded-2xl flex flex-col justify-between gap-3">
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-black uppercase tracking-wider text-brand-primary">
+                  Pilar 2 · Preventiva
+                </span>
+                <ShieldCheck size={15} className="text-brand-accent" />
+              </div>
+              <p className="text-xl font-black text-slate-900 dark:text-white mt-2">
+                {executivePillars.contractSummary.activeContracts} Contratos
+              </p>
+              <p className="text-[11px] font-bold text-slate-500 mt-0.5">
+                Cumprimento: {executivePillars.contractSummary.overallComplianceRate.toFixed(0)}%
+              </p>
+              <p className="text-[10px] text-slate-400 mt-1">
+                {executivePillars.contractSummary.overdueTasks} em atraso •{" "}
+                {executivePillars.preventiveAlertCount} alerta(s) SLA
+              </p>
+            </div>
+            {onNavigateTab && (
+              <button
+                type="button"
+                onClick={() => onNavigateTab("maintenance")}
+                className="text-[10px] font-black uppercase tracking-wider text-brand-primary hover:underline flex items-center gap-1"
+              >
+                Gerir Contratos <ArrowRight size={12} />
+              </button>
+            )}
+          </div>
+
+          {/* Pilar 3 */}
+          <div className="glass-card p-4 rounded-2xl flex flex-col justify-between gap-3">
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-black uppercase tracking-wider text-brand-primary">
+                  Pilar 3 · Stock Peças
+                </span>
+                <PackageCheck size={15} className="text-indigo-500" />
+              </div>
+              <p className="text-xl font-black text-slate-900 dark:text-white mt-2">
+                Kz {safeFmt(executivePillars.stockSummary.totalAcquisitionValue)}
+              </p>
+              <p className="text-[11px] font-bold text-slate-500 mt-0.5">
+                {executivePillars.stockSummary.totalUnits} unid. •{" "}
+                {executivePillars.pendingRequisitions} req. pendentes
+              </p>
+              <p className="text-[10px] text-slate-400 mt-1">
+                {executivePillars.stockSummary.lowStockItems.length} críticos •{" "}
+                {executivePillars.stockSummary.reorderSuggestions.length} p/ repor
+              </p>
+            </div>
+            {onNavigateTab && (
+              <button
+                type="button"
+                onClick={() => onNavigateTab("stock")}
+                className="text-[10px] font-black uppercase tracking-wider text-brand-primary hover:underline flex items-center gap-1"
+              >
+                Abrir Armazém <ArrowRight size={12} />
+              </button>
+            )}
+          </div>
+
+          {/* Pilar 4 */}
+          <div className="glass-card p-4 rounded-2xl flex flex-col justify-between gap-3">
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-black uppercase tracking-wider text-brand-primary">
+                  Pilar 4 · Tesouraria 30/90d
+                </span>
+                <Landmark size={15} className="text-emerald-500" />
+              </div>
+              <p className="text-xl font-black text-slate-900 dark:text-white mt-2">
+                Kz {safeFmt(bankBalance)}
+              </p>
+              <p className="text-[11px] font-bold text-slate-500 mt-0.5">
+                30d: Kz {safeFmt(executivePillars.forecast30?.projectedClosingBalance || bankBalance)}
+              </p>
+              <p className="text-[10px] text-slate-400 mt-1">
+                90d: Kz {safeFmt(executivePillars.forecast90?.projectedClosingBalance || bankBalance)} •{" "}
+                {executivePillars.treasuryAlertCount} alerta(s)
+              </p>
+            </div>
+            {onNavigateTab && (
+              <button
+                type="button"
+                onClick={() => onNavigateTab("finance", "tesouraria")}
+                className="text-[10px] font-black uppercase tracking-wider text-brand-primary hover:underline flex items-center gap-1"
+              >
+                Previsão Caixa <ArrowRight size={12} />
+              </button>
+            )}
+          </div>
+
+          {/* Pilar 5 */}
+          <div className="glass-card p-4 rounded-2xl flex flex-col justify-between gap-3">
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-black uppercase tracking-wider text-brand-primary">
+                  Pilar 5 · Produtividade
+                </span>
+                <Wrench size={15} className="text-amber-500" />
+              </div>
+              <p className="text-xl font-black text-slate-900 dark:text-white mt-2">
+                {executivePillars.avgFtfPct.toFixed(1)}% FTF
+              </p>
+              <p className="text-[11px] font-bold text-slate-500 mt-0.5 truncate">
+                Top:{" "}
+                {executivePillars.topTech
+                  ? executivePillars.topTech.technicianName
+                  : "Sem dados no período"}
+              </p>
+              <p className="text-[10px] text-slate-400 mt-1">
+                {executivePillars.activeTechCount} técnicos • Comissões: Kz{" "}
+                {safeFmt(executivePillars.activeCommissions)}
+              </p>
+            </div>
+            {onNavigateTab && (
+              <button
+                type="button"
+                onClick={() => onNavigateTab("hr", "produtividade")}
+                className="text-[10px] font-black uppercase tracking-wider text-brand-primary hover:underline flex items-center gap-1"
+              >
+                Produtividade RH <ArrowRight size={12} />
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
 
       {/* Grid containing Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

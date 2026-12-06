@@ -15,11 +15,33 @@ import {
   Pencil,
   History,
   Scale,
+  Cpu,
+  TrendingUp,
+  PackageCheck,
 } from "lucide-react";
-import { StockItem } from "../types";
+import {
+  Equipment,
+  PhysicalInventorySession,
+  ServiceOrder,
+  StockItem,
+  StockMovement,
+  StockRequisition,
+} from "../types";
+import { canPerformAction } from "../utils/rbac";
+import { resolveStockCondition } from "../lib/stockIntelligence";
+import {
+  StockCompatibilityCheckerPanel,
+  StockIntelligenceDashboardPanel,
+  StockRequisitionsPanel,
+} from "./stock/StockIntelligencePanels";
 
 interface StockListProps {
   stock?: StockItem[];
+  stockMovements?: StockMovement[];
+  orders?: ServiceOrder[];
+  equipment?: Equipment[];
+  physicalInventorySessions?: PhysicalInventorySession[];
+  stockRequisitions?: StockRequisition[];
   onEdit: (id: string) => void;
   onDelete: (id: string) => void;
   onSell: (item: StockItem) => void;
@@ -90,6 +112,11 @@ export function StockSkeleton() {
 
 export function StockList({
   stock = [],
+  stockMovements = [],
+  orders = [],
+  equipment = [],
+  physicalInventorySessions = [],
+  stockRequisitions = [],
   onEdit,
   onDelete,
   onSell,
@@ -103,6 +130,22 @@ export function StockList({
 }: StockListProps) {
   const { currentUserData } = useAuth();
   const isTecnico = currentUserData?.role === "tecnico";
+  const canApproveRequisitions = canPerformAction(
+    currentUserData?.role,
+    "approve_stock_requisition",
+  );
+  const canOverrideNegative = canPerformAction(
+    currentUserData?.role,
+    "override_negative_stock",
+  );
+
+  const [subTab, setSubTab] = useState<
+    "catalogo" | "requisicoes" | "inteligencia" | "compatibilidade"
+  >("catalogo");
+  const pendingRequisitionsCount = useMemo(
+    () => stockRequisitions.filter((r) => r.status === "pending").length,
+    [stockRequisitions],
+  );
 
   const [sortBy, setSortBy] = useState<"name" | "quantity" | "sellingPrice">(
     "name",
@@ -256,6 +299,64 @@ export function StockList({
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+        {[
+          { id: "catalogo", label: "Catálogo & Armazém", icon: Package },
+          {
+            id: "requisicoes",
+            label: `Requisições OS${pendingRequisitionsCount > 0 ? ` (${pendingRequisitionsCount})` : ""}`,
+            icon: PackageCheck,
+          },
+          { id: "inteligencia", label: "Inteligência & Alertas", icon: TrendingUp },
+          { id: "compatibilidade", label: "Compatibilidade", icon: Cpu },
+        ].map((tabItem) => {
+          const Icon = tabItem.icon;
+          const active = subTab === tabItem.id;
+          return (
+            <button
+              key={tabItem.id}
+              type="button"
+              onClick={() => setSubTab(tabItem.id as any)}
+              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
+                active
+                  ? "bg-brand-gradient text-white shadow-sm"
+                  : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-100 dark:border-slate-700 hover:border-slate-300"
+              }`}
+            >
+              <Icon size={14} />
+              {tabItem.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {subTab === "requisicoes" && (
+        <StockRequisitionsPanel
+          requisitions={stockRequisitions}
+          stock={stock}
+          canApprove={canApproveRequisitions}
+          canOverrideNegative={canOverrideNegative}
+          currentUserUid={currentUserData?.uid || currentUserData?.id || "system"}
+          currentUserName={currentUserData?.name || "Utilizador"}
+        />
+      )}
+
+      {subTab === "inteligencia" && (
+        <StockIntelligenceDashboardPanel
+          stock={stock}
+          movements={stockMovements}
+          orders={orders}
+          physicalSessions={physicalInventorySessions}
+          hideValues={isTecnico}
+        />
+      )}
+
+      {subTab === "compatibilidade" && (
+        <StockCompatibilityCheckerPanel stock={stock} equipment={equipment} />
+      )}
+
+      {subTab === "catalogo" && (
+      <>
       <div className="flex flex-col gap-3">
         <div className="flex items-center gap-2 overflow-x-auto pb-2 custom-scrollbar">
           <div className="flex items-center gap-1.5 px-2 py-1 bg-slate-100 dark:bg-slate-800 rounded-lg mr-1 transition-colors">
@@ -358,6 +459,9 @@ export function StockList({
                     >
                       {getItemTypeLabel(item.itemType)}
                     </span>
+                    <span className="text-[8px] px-1.5 py-0.5 rounded-full font-black uppercase tracking-tighter bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300">
+                      {resolveStockCondition(item)}
+                    </span>
                     {isLowStock && (
                       <span className="px-1.5 py-0.5 bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400 text-[8px] font-black rounded uppercase tracking-wider animate-pulse">
                         Stock Baixo
@@ -366,7 +470,7 @@ export function StockList({
                   </div>
                   <div className="flex items-center gap-2 text-[10px] text-slate-500 dark:text-slate-400">
                     <span>
-                      {item.brand} • {item.type}
+                      {item.brand} {item.model ? `• ${item.model}` : ""} • {item.type}
                     </span>
                     {item.location && (
                       <span className="flex items-center gap-1 text-indigo-500 font-bold">
@@ -378,7 +482,7 @@ export function StockList({
               </div>
 
               <div className="flex items-center justify-between sm:justify-end gap-4">
-                <div className="text-right hidden sm:block">
+                <div className="text-right hidden sm:block tabular-nums">
                   <p
                     className={`text-xs font-black ${isLowStock ? "text-red-500" : "text-slate-900 dark:text-white"}`}
                   >
@@ -387,12 +491,14 @@ export function StockList({
                       un
                     </span>
                   </p>
-                  <p className="text-[10px] font-bold text-indigo-600">
-                    {(item.sellingPrice || 0).toLocaleString("pt-AO", {
-                      style: "currency",
-                      currency: "AOA",
-                    })}
-                  </p>
+                  {!isTecnico && (
+                    <p className="text-[10px] font-bold text-indigo-600">
+                      {(item.sellingPrice || 0).toLocaleString("pt-AO", {
+                        style: "currency",
+                        currency: "AOA",
+                      })}
+                    </p>
+                  )}
                 </div>
                 <div className="flex items-center gap-1">
                   {!isTecnico && (
@@ -456,6 +562,8 @@ export function StockList({
           );
         })}
       </div>
+      </>
+      )}
     </div>
   );
 }

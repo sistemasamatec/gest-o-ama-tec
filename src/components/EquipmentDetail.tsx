@@ -19,6 +19,7 @@ import {
   Tab,
   ViewState,
   TechnicalReport,
+  MaintenanceContract,
 } from "../types";
 import { useAuth } from "../contexts/AuthContext";
 
@@ -27,6 +28,7 @@ interface EquipmentDetailProps {
   client?: Client;
   orders?: ServiceOrder[];
   reports?: TechnicalReport[];
+  maintenanceContracts?: MaintenanceContract[];
   onBack: () => void;
   onNavigate: (tab: Tab, view: ViewState) => void;
   onUpdate: (data: any) => void;
@@ -98,6 +100,7 @@ export function EquipmentDetail({
   client,
   orders = [],
   reports = [],
+  maintenanceContracts = [],
   onBack,
   onNavigate,
   onUpdate,
@@ -262,6 +265,37 @@ export function EquipmentDetail({
                  <Calendar size={14} /> Registar Realizada
                </button>
              </div>
+          </div>
+        </section>
+      )}
+
+      {maintenanceContracts.length > 0 && (
+        <section className="bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="font-bold text-slate-900 dark:text-white text-sm">
+              Contratos de Manutenção Vinculados ({maintenanceContracts.length})
+            </h3>
+            <button
+              onClick={() => onNavigate("maintenance", { type: "list" })}
+              className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+            >
+              Gerir Contratos →
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {maintenanceContracts.map((c) => (
+              <div
+                key={c.id}
+                onClick={() => onNavigate("maintenance", { type: "list" })}
+                className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-700 cursor-pointer hover:border-indigo-400"
+              >
+                <p className="text-xs font-black text-indigo-600 dark:text-indigo-400">
+                  {c.contractNumber} • {c.status.toUpperCase()}
+                </p>
+                <p className="text-sm font-bold text-slate-800 dark:text-slate-100">{c.title}</p>
+                <p className="text-[11px] text-slate-500">Vigência até {c.endDate?.slice(0, 10)}</p>
+              </div>
+            ))}
           </div>
         </section>
       )}

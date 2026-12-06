@@ -9,6 +9,8 @@ export interface SidebarSubItem {
 export const MODULE_SUBMENUS: Record<string, SidebarSubItem[]> = {
   finance: [
     { id: "finance-exec", label: "Resumo Financeiro", subTab: "executivo" },
+    { id: "finance-profitability", label: "Rentabilidade OS", subTab: "rentabilidade" },
+    { id: "finance-treasury", label: "Tesouraria & Previsão", subTab: "tesouraria" },
     { id: "finance-goals", label: "Metas & Reservas", subTab: "executivo:metas" },
     { id: "finance-accounts", label: "Contas & Bancos", subTab: "executivo:contas" },
     { id: "finance-reports-v2", label: "Relatórios Executivos", subTab: "executivo:relatorios" },
@@ -18,6 +20,7 @@ export const MODULE_SUBMENUS: Record<string, SidebarSubItem[]> = {
   ],
   hr: [
     { id: "hr-overview", label: "Colaboradores", subTab: "employees" },
+    { id: "hr-prod", label: "Produtividade & Comissões", subTab: "produtividade" },
     { id: "hr-leaves", label: "Ausências & Férias", subTab: "leaves" },
     { id: "hr-perf", label: "Avaliações", subTab: "performance" },
     { id: "hr-recruit", label: "Recrutamento", subTab: "recruitment" },

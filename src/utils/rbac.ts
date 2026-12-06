@@ -26,6 +26,16 @@ export type Action =
   | 'view_hr'
   | 'canRequestOwnLeave'
   | 'manage_internal_documents'
+  | 'view_os_profitability'
+  | 'manage_os_costs'
+  | 'view_maintenance'
+  | 'manage_maintenance'
+  | 'approve_stock_requisition'
+  | 'override_negative_stock'
+  | 'manage_budgets'
+  | 'approve_expenses'
+  | 'view_technician_productivity'
+  | 'manage_commissions'
   | 'admin_all';
 
 export const normalizeRole = (role?: unknown): UserRole | undefined => {
@@ -85,9 +95,28 @@ export const hasPermission = (user: AppUser | null, action: Action): boolean => 
       return r === 'gerente' || r === 'rh' || r === 'gestor';
     case 'manage_finance':
       return r === 'financeiro' || r === 'gerente';
+    case 'view_os_profitability':
+      return r === 'financeiro' || r === 'gerente' || r === 'gestor';
+    case 'manage_os_costs':
+      return r === 'financeiro' || r === 'gerente';
+    case 'manage_budgets':
+    case 'approve_expenses':
+      return r === 'financeiro' || r === 'gerente';
+    case 'view_technician_productivity':
+      return r === 'gerente' || r === 'gestor' || r === 'rh' || r === 'financeiro' || r === 'tecnico';
+    case 'manage_commissions':
+      return r === 'gerente' || r === 'rh' || r === 'financeiro';
+    case 'view_maintenance':
+      return r === 'gerente' || r === 'gestor' || r === 'tecnico';
+    case 'manage_maintenance':
+      return r === 'gerente' || r === 'gestor';
     case 'manage_stock':
       // Apenas Admin, Gerente e Vendedor gerenciam stock (adicionar, editar, apagar, dar entrada/saída direta)
       return r === 'gerente' || r === 'vendedor';
+    case 'approve_stock_requisition':
+      return r === 'gerente' || r === 'vendedor' || r === 'gestor';
+    case 'override_negative_stock':
+      return r === 'gerente';
     case 'view_stock':
       return true; // Técnico e Caixa podem consultar stock e produtos
     case 'manage_patrimonio':

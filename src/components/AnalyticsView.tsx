@@ -8,6 +8,7 @@ import {
   PurchaseOrder,
   Payroll,
 } from "../types";
+import { computeTechnicianProductivity } from "../lib/technicianProductivity";
 import {
   TrendingUp,
   TrendingDown,
@@ -247,21 +248,24 @@ export function AnalyticsView({
     };
   }, [transactions, payrolls]);
 
-  // Productivity by Technician
+  // Productivity by Technician (normalized team participation to prevent double counting)
   const technicianProductivity = useMemo(() => {
-    const stats = cleanOrders.reduce(
-      (acc, order) => {
-        const tech = order.technician || "Não Atribuído";
-        if (!acc[tech]) acc[tech] = { name: tech, count: 0, revenue: 0 };
-        acc[tech].count += 1;
-        acc[tech].revenue += order.priceCharged;
-        return acc;
-      },
-      {} as Record<string, { name: string; count: number; revenue: number }>,
-    );
-
-    return Object.values(stats).sort((a, b) => b.revenue - a.revenue);
-  }, [cleanOrders]);
+    const computed = computeTechnicianProductivity({
+      orders: cleanOrders,
+      stock,
+      invoices,
+      transactions: cleanTransactions,
+      employees,
+    });
+    return computed.map((t) => ({
+      name: t.technicianName,
+      count: t.completedCount || t.assignedCount,
+      revenue: t.revenueGenerated,
+      profit: t.operatingProfitGenerated,
+      ftf: t.firstTimeFixRatePct,
+      qualityScore: t.qualityScore,
+    }));
+  }, [cleanOrders, stock, invoices, cleanTransactions, employees]);
 
   // Cash Flow Projection (Historical + Projected)
   const cashFlow = useMemo(() => {
@@ -663,22 +667,24 @@ export function AnalyticsView({
                   <h4 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-tight">
                     {tech.name || "Desconhecido"}
                   </h4>
-                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-                    {tech.count} Serviços
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest tabular-nums">
+                    {tech.count} Serviços • FTF {tech.ftf.toFixed(0)}%
                   </p>
                 </div>
               </div>
               <div className="space-y-1">
-                <div className="flex justify-between text-[10px] font-bold text-slate-500 uppercase tracking-widest">
+                <div className="flex justify-between text-[10px] font-bold text-slate-500 uppercase tracking-widest tabular-nums">
                   <span>Receita Gerada</span>
-                  <span className="text-slate-900 dark:text-white">
-                    Kz {tech.revenue.toLocaleString()}
+                  <span className="text-slate-900 dark:text-white tabular-nums">
+                    Kz {Math.round(tech.revenue).toLocaleString()}
                   </span>
                 </div>
                 <div className="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
                   <div
                     className="h-full bg-brand-primary"
-                    style={{ width: `${(tech.revenue / dre.income) * 100}%` }}
+                    style={{
+                      width: `${Math.min(100, dre.income > 0 ? (tech.revenue / dre.income) * 100 : 0)}%`,
+                    }}
                   />
                 </div>
               </div>

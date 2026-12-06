@@ -75,7 +75,16 @@ import {
   Payroll,
   CompanyInfo,
   LeaveNegotiationHistoryEntry,
+  ServiceOrder,
+  StockItem,
+  Invoice,
+  Transaction,
+  ServiceSchedule,
+  ToolAssignment,
+  CommissionRule,
+  CommissionEntry,
 } from "../types";
+import { TechnicianProductivityView } from "./TechnicianProductivityView";
 import { generateOfficialDocumentPDF } from "../lib/pdfUtils";
 import { calculateIrt, IRT_2026_BRACKETS } from "../constants/payrollRules";
 
@@ -108,6 +117,7 @@ interface HRViewProps {
   loading?: boolean;
   initialSubTab?:
     | "employees"
+    | "produtividade"
     | "payroll"
     | "benefits"
     | "leave"
@@ -116,6 +126,15 @@ interface HRViewProps {
     | "compliance"
     | "documents";
   initialSubTabKey?: number;
+  orders?: ServiceOrder[];
+  stock?: StockItem[];
+  invoices?: Invoice[];
+  transactions?: Transaction[];
+  serviceSchedules?: ServiceSchedule[];
+  toolAssignments?: ToolAssignment[];
+  commissionRules?: CommissionRule[];
+  commissionEntries?: CommissionEntry[];
+  branchId?: string | null;
 }
 
 export function HRSkeleton() {
@@ -259,6 +278,15 @@ export function HRView({
   loading,
   initialSubTab,
   initialSubTabKey,
+  orders = [],
+  stock = [],
+  invoices = [],
+  transactions = [],
+  serviceSchedules = [],
+  toolAssignments = [],
+  commissionRules = [],
+  commissionEntries = [],
+  branchId,
 }: HRViewProps) {
   const { user } = usePermission();
   const currentUserName = user?.name || user?.email || "RH / Gestor";
@@ -446,6 +474,7 @@ export function HRView({
   };
   const [activeTab, setActiveTab] = useState<
     | "employees"
+    | "produtividade"
     | "payroll"
     | "benefits"
     | "leave"
@@ -3323,6 +3352,7 @@ export function HRView({
           <div className="flex bg-white dark:bg-slate-800 p-1.5 rounded-2xl gap-1 border border-slate-200/50 dark:border-slate-700/50 w-max shrink-0 mt-2 md:mt-0">
             {[
               { id: "employees", label: "Colaboradores", icon: Users },
+              { id: "produtividade", label: "Produtividade & Comissões", icon: Activity },
               { id: "payroll", label: "Folha Salarial", icon: FileText },
               { id: "benefits", label: "Descontos & Benefícios", icon: Settings },
               {
@@ -3362,6 +3392,25 @@ export function HRView({
 
       <div className="mt-4">
         {activeTab === "employees" && renderEmployees()}
+        {activeTab === "produtividade" && (
+          <TechnicianProductivityView
+            orders={orders}
+            stock={stock}
+            invoices={invoices}
+            transactions={transactions}
+            employees={employees}
+            serviceSchedules={serviceSchedules}
+            performanceReviews={performanceReviews}
+            toolAssignments={toolAssignments}
+            commissionRules={commissionRules}
+            commissionEntries={commissionEntries}
+            currentUserRole={user?.role}
+            currentUserId={user?.uid || user?.id}
+            currentUserName={currentUserName}
+            companyId={companyInfo?.companyId || user?.companyId || "amatec"}
+            branchId={branchId}
+          />
+        )}
         {activeTab === "payroll" && renderPayrollReadonly()}
         {activeTab === "benefits" && renderBenefits()}
         {activeTab === "leave" && renderLeave()}

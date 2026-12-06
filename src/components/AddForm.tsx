@@ -1246,22 +1246,55 @@ export function AddForm({
               onChange={(v) => handleFieldChange("name", v)}
               onBlur={() => handleBlur("name")}
             />
-            <div className="space-y-1">
-              <label className="text-[10px] font-bold text-slate-400 uppercase">
-                Tipo de Item
-              </label>
-              <select
-                className="w-full bg-slate-50 border border-slate-100 rounded-xl p-3 text-sm text-slate-700 outline-none focus:border-indigo-300 transition-colors"
-                onChange={(e) => handleFieldChange("itemType", e.target.value)}
-                value={formData.itemType || "part"}
-              >
-                <option value="part">Peça de Reposição</option>
-                <option value="scrap">Sucata (Para Peças)</option>
-                <option value="material_empresa">Material para Empresa</option>
-                <option value="componente">Componente Eletrónico</option>
-              </select>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-slate-400 uppercase">
+                  Tipo de Item
+                </label>
+                <select
+                  className="w-full bg-slate-50 border border-slate-100 rounded-xl p-3 text-sm text-slate-700 outline-none focus:border-indigo-300 transition-colors"
+                  onChange={(e) => handleFieldChange("itemType", e.target.value)}
+                  value={formData.itemType || "part"}
+                >
+                  <option value="part">Peça de Reposição</option>
+                  <option value="scrap">Sucata (Para Peças)</option>
+                  <option value="material_empresa">Material para Empresa</option>
+                  <option value="componente">Componente Eletrónico</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-slate-400 uppercase">
+                  Condição / Estado Físico
+                </label>
+                <select
+                  className="w-full bg-slate-50 border border-slate-100 rounded-xl p-3 text-sm text-slate-700 outline-none focus:border-indigo-300 transition-colors"
+                  onChange={(e) => handleFieldChange("conditionClass", e.target.value)}
+                  value={formData.conditionClass || "novo"}
+                >
+                  <option value="novo">Nova</option>
+                  <option value="usado">Usada</option>
+                  <option value="recuperado">Recuperada</option>
+                  <option value="recondicionado">Recondicionada</option>
+                  <option value="danificado">Danificada</option>
+                  <option value="inutilizado">Inutilizada</option>
+                </select>
+              </div>
             </div>
             <div className="grid grid-cols-2 gap-3">
+              <InputField
+                label="Código Interno / SKU"
+                placeholder="Ex: PEC-0014"
+                value={formData.internalCode}
+                onChange={(v) => handleFieldChange("internalCode", v)}
+              />
+              <InputField
+                label="Código Referência (OEM)"
+                placeholder="Ex: A2482-LCD"
+                value={formData.referenceCode}
+                onChange={(v) => handleFieldChange("referenceCode", v)}
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-3">
               <InputField
                 label="Marca"
                 placeholder="Ex: Apple"
@@ -1269,13 +1302,19 @@ export function AddForm({
                 onChange={(v) => handleFieldChange("brand", v)}
               />
               <InputField
-                label="Tipo/Categoria"
+                label="Modelo Compatível"
+                placeholder="Ex: iPhone 13"
+                value={formData.model}
+                onChange={(v) => handleFieldChange("model", v)}
+              />
+              <InputField
+                label="Categoria / Tipo"
                 placeholder="Ex: Ecrã, Bateria"
                 value={formData.type}
                 onChange={(v) => handleFieldChange("type", v)}
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-3 gap-3">
               <InputField
                 label="Quantidade"
                 type="number"
@@ -1292,6 +1331,15 @@ export function AddForm({
                 value={formData.minQuantity}
                 onChange={(v) =>
                   handleFieldChange("minQuantity", v === "" ? "" : parseInputNumber(v))
+                }
+              />
+              <InputField
+                label="Stock Máximo"
+                type="number"
+                placeholder="50"
+                value={formData.maxQuantity}
+                onChange={(v) =>
+                  handleFieldChange("maxQuantity", v === "" ? "" : parseInputNumber(v))
                 }
               />
             </div>
@@ -1321,12 +1369,71 @@ export function AddForm({
                 }
               />
             </div>
-            <InputField
-              label="Localização / Prateleira"
-              placeholder="Ex: Prateleira A1"
-              value={formData.location}
-              onChange={(v) => handleFieldChange("location", v)}
-            />
+            <div className="grid grid-cols-3 gap-3">
+              <InputField
+                label="Localização / Prateleira"
+                placeholder="Ex: Prateleira A1"
+                value={formData.location}
+                onChange={(v) => handleFieldChange("location", v)}
+              />
+              <InputField
+                label="Garantia (meses)"
+                type="number"
+                placeholder="3"
+                value={formData.warrantyMonths}
+                onChange={(v) =>
+                  handleFieldChange("warrantyMonths", v === "" ? "" : parseInputNumber(v))
+                }
+              />
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-slate-400 uppercase">
+                  Estado Comercial
+                </label>
+                <select
+                  className="w-full bg-slate-50 border border-slate-100 rounded-xl p-3 text-sm text-slate-700 outline-none focus:border-indigo-300 transition-colors"
+                  onChange={(e) => handleFieldChange("itemState", e.target.value)}
+                  value={formData.itemState || "ativo"}
+                >
+                  <option value="ativo">Ativo</option>
+                  <option value="inativo">Inativo</option>
+                  <option value="obsoleto">Obsoleto</option>
+                </select>
+              </div>
+            </div>
+            <div className="space-y-1">
+              <label className="text-[10px] font-bold text-slate-400 uppercase">
+                Equipamentos Compatíveis (1 por linha: Marca | Modelo | Tipo)
+              </label>
+              <textarea
+                rows={2}
+                placeholder="Ex: LG | Dual Inverter | Ar Condicionado"
+                className="w-full bg-slate-50 border border-slate-100 rounded-xl p-3 text-xs text-slate-700 outline-none focus:border-indigo-300"
+                value={
+                  Array.isArray(formData.compatibleEquipments)
+                    ? formData.compatibleEquipments
+                        .map((c: any) =>
+                          [c.brand || "", c.model || "", c.equipmentType || ""].join(" | "),
+                        )
+                        .join("\n")
+                    : formData.compatibleEquipmentsText || ""
+                }
+                onChange={(e) => {
+                  const text = e.target.value;
+                  const parsed = text
+                    .split("\n")
+                    .map((line) => line.trim())
+                    .filter(Boolean)
+                    .map((line) => {
+                      const [brand = "", model = "", equipmentType = ""] = line
+                        .split("|")
+                        .map((s) => s.trim());
+                      return { brand, model, equipmentType };
+                    })
+                    .filter((r) => r.brand);
+                  handleFieldChange("compatibleEquipments", parsed);
+                }}
+              />
+            </div>
 
             <ImageUploader
               moduleType="stock"
