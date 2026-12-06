@@ -211,8 +211,9 @@ export function EmployeeForm({ employee, employees, users, onSave, onCancel, onE
       if (cvFile) finalData.cvUrl = await uploadFile(cvFile, `employees/${empId}/cv`);
 
       await onSave(finalData, shouldGoBack);
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      toast.error(err?.message || 'Não foi possível guardar o colaborador. Tente novamente.');
     } finally {
       setIsSaving(false);
     }

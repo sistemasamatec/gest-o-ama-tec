@@ -108,7 +108,7 @@ export function ServiceRequestForm({
         contactInfo: {
           nome: nome.trim(),
           telefone: telefone.trim(),
-          email: email.trim() || undefined,
+          ...(email.trim() ? { email: email.trim() } : {}),
         },
         status: "novo",
         origin: "portal",
