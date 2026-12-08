@@ -83,6 +83,19 @@ describe("Portal OS Search Variants (generatePortalSearchVariants)", () => {
 });
 
 describe("Portal Record Matching (matchesPortalRecord)", () => {
+  it("preserves mixed-case Firestore IDs and strips # or Nº prefixes", () => {
+    const mixedVariants = generatePortalSearchVariants("aBcD1234EfGh");
+    expect(mixedVariants[0]).toBe("aBcD1234EfGh");
+
+    const hashVariants = generatePortalSearchVariants("#OS-ATPS2026/0038");
+    expect(hashVariants).toContain("OS-ATPS2026/0038");
+
+    const atVariants = generatePortalSearchVariants("38");
+    const year = new Date().getFullYear().toString();
+    expect(atVariants).toContain(`OS-AT${year}/0038`);
+    expect(atVariants).toContain(`OS-AMAT${year}/0038`);
+  });
+
   it("matches exact and variant OS-ATPS formats without cross-year false positives", () => {
     expect(normalizePortalCode(" os-atps 2026/0038 ")).toBe("OSATPS20260038");
 

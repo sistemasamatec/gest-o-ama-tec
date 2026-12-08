@@ -2,21 +2,44 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
     
-    // Auxiliar: Obter documento do utilizador no Firestore
+    // Auxiliar: Obter documento do utilizador no Firestore (base de dados nomeada)
     function getUserData() {
-      return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+      return firestore.get(/databases/ai-studio-034be117-61c0-4a3e-91fd-6ad22b09cb4e/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isMasterAdmin() {
+      return request.auth != null
+        && request.auth.token != null
+        && 'email' in request.auth.token
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'josuefranciscojaime@gmail.com';
+    }
+
+    function isMasterGerente() {
+      return request.auth != null
+        && request.auth.token != null
+        && 'email' in request.auth.token
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'amatec.electronica@gmail.com';
+    }
+
+    function userRole() {
+      return isMasterAdmin() ? 'admin' :
+             isMasterGerente() ? 'gerente' :
+             getUserData().role;
     }
     
     // Auxiliar: Obter o ID da empresa do utilizador (companyId)
     function getUserCompanyId() {
-      return getUserData().companyId;
+      return (isMasterAdmin() || isMasterGerente()) ? 'amatec' : getUserData().companyId;
     }
     
     // Auxiliar: Verificar se é Super Admin
     function isSuperAdmin() {
-      return request.auth != null 
-        && getUserData().role == 'admin' 
-        && ('isSuperAdmin' in getUserData() && getUserData().isSuperAdmin == true);
+      return request.auth != null && (
+        isMasterAdmin() ||
+        (getUserData().role == 'admin' && ('isSuperAdmin' in getUserData() && getUserData().isSuperAdmin == true))
+      );
     }
     
     // Auxiliar: Verificar se o utilizador pertence à empresa do caminho
@@ -28,12 +51,71 @@ service firebase.storage {
 
     // Auxiliar: Permissões do Módulo de Stock (Apenas Gestores / Comercial)
     function isStockAuthorized() {
-      return getUserData().role in ['admin', 'gerente', 'vendedor', 'caixa'];
+      return userRole() in ['admin', 'gerente', 'vendedor', 'caixa', 'gestor', 'tecnico'];
     }
 
     // Auxiliar: Permissões do Módulo de Património / Inventário (Apenas Gestores / Comercial)
     function isPatrimonyAuthorized() {
-      return getUserData().role in ['admin', 'gerente', 'vendedor', 'caixa'];
+      return userRole() in ['admin', 'gerente', 'vendedor', 'caixa', 'gestor', 'tecnico'];
+    }
+
+    // Auxiliar: Permissões de RH / Gestão
+    function isHRAuthorized() {
+      return userRole() in ['admin', 'gerente', 'gestor', 'rh'];
+    }
+
+    // ------------------------------------------------------------------
+    // Regras para Colaboradores (Fotos, BI, CV, Contratos)
+    // Path: employees/{empId}/{allPaths=**}
+    // ------------------------------------------------------------------
+    match /employees/{empId}/{allPaths=**} {
+      allow read: if request.auth != null;
+      allow create, update: if request.auth != null
+        && isHRAuthorized()
+        && (
+          request.resource.contentType.matches('image/(jpeg|jpg|png|webp)') ||
+          request.resource.contentType == 'application/pdf' ||
+          request.resource.contentType == 'application/msword' ||
+          request.resource.contentType == 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        )
+        && request.resource.size <= 10 * 1024 * 1024;
+      allow delete: if request.auth != null && isHRAuthorized();
+    }
+
+    // ------------------------------------------------------------------
+    // Regras para Candidatos e Recrutamento (CVs e Anexos)
+    // ------------------------------------------------------------------
+    match /candidates/{allPaths=**} {
+      allow read: if request.auth != null && isHRAuthorized();
+      allow create, update: if request.auth != null
+        && isHRAuthorized()
+        && request.resource.size <= 10 * 1024 * 1024;
+      allow delete: if request.auth != null && isHRAuthorized();
+    }
+
+    match /recruitment/{allPaths=**} {
+      allow read: if request.auth != null && isHRAuthorized();
+      allow create, update: if request.auth != null
+        && isHRAuthorized()
+        && request.resource.size <= 10 * 1024 * 1024;
+      allow delete: if request.auth != null && isHRAuthorized();
+    }
+
+    // ------------------------------------------------------------------
+    // Regras para Saúde Ocupacional (ASO e EPI)
+    // ------------------------------------------------------------------
+    match /health_aso/{allPaths=**} {
+      allow read, delete: if request.auth != null && isHRAuthorized();
+      allow create, update: if request.auth != null
+        && isHRAuthorized()
+        && request.resource.size <= 10 * 1024 * 1024;
+    }
+
+    match /health_epi/{allPaths=**} {
+      allow read, delete: if request.auth != null && isHRAuthorized();
+      allow create, update: if request.auth != null
+        && isHRAuthorized()
+        && request.resource.size <= 10 * 1024 * 1024;
     }
 
     // ------------------------------------------------------------------
@@ -44,10 +126,10 @@ service firebase.storage {
       // Leitura permitida aos utilizadores autenticados do mesmo tenant
       allow read: if isUserInTenant(companyId);
       
-      // Criação e Atualização de Imagens (Apenas admin, gerente, vendedor, caixa)
+      // Criação e Atualização de Imagens (Apenas admin, gerente, vendedor, caixa, gestor, tecnico)
       allow create, update: if isUserInTenant(companyId) 
         && isStockAuthorized()
-        && request.resource.contentType.matches('image/(jpeg|png|webp)')
+        && request.resource.contentType.matches('image/(jpeg|jpg|png|webp)')
         && request.resource.size <= 5 * 1024 * 1024;
         
       // Eliminação de Imagens
@@ -63,10 +145,10 @@ service firebase.storage {
       // Leitura permitida aos utilizadores autenticados do mesmo tenant
       allow read: if isUserInTenant(companyId);
       
-      // Criação e Atualização de Imagens (Apenas admin, gerente, vendedor, caixa)
+      // Criação e Atualização de Imagens
       allow create, update: if isUserInTenant(companyId) 
         && isPatrimonyAuthorized()
-        && request.resource.contentType.matches('image/(jpeg|png|webp)')
+        && request.resource.contentType.matches('image/(jpeg|jpg|png|webp)')
         && request.resource.size <= 5 * 1024 * 1024;
         
       // Eliminação de Imagens
@@ -84,7 +166,7 @@ service firebase.storage {
       
       // Criação e Atualização de Imagens por utilizadores autenticados
       allow create, update: if request.auth != null
-        && request.resource.contentType.matches('image/(jpeg|png|webp)')
+        && request.resource.contentType.matches('image/(jpeg|jpg|png|webp)')
         && request.resource.size <= 8 * 1024 * 1024;
         
       // Eliminação de Imagens
@@ -99,13 +181,13 @@ service firebase.storage {
     match /receipts/{filename} {
       allow read: if request.auth != null;
       allow create, update: if request.auth != null
-        && getUserData().role in ['admin', 'gerente', 'financeiro', 'caixa']
+        && userRole() in ['admin', 'gerente', 'financeiro', 'caixa']
         && (
           request.resource.contentType.matches('image/(jpeg|png|webp|jpg)') ||
           request.resource.contentType == 'application/pdf'
         )
         && request.resource.size <= 10 * 1024 * 1024;
-      allow delete: if request.auth != null && (isSuperAdmin() || getUserData().role in ['admin', 'gerente']);
+      allow delete: if request.auth != null && (isSuperAdmin() || userRole() in ['admin', 'gerente']);
     }
 
     // ------------------------------------------------------------------

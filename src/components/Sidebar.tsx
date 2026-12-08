@@ -31,6 +31,7 @@ import {
   Building2,
   ShieldCheck,
   Sparkles,
+  UserCheck,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { signOut } from "firebase/auth";
@@ -125,6 +126,13 @@ export const ALL_TABS = [
     label: "Saúde Ocupacional",
     section: "BUKULU",
     roles: ["admin", "gerente", "tecnico", "rh"],
+  },
+  {
+    id: "employee_portal",
+    icon: <UserCheck size={20} />,
+    label: "Portal Colaborador",
+    section: "BUKULU",
+    roles: ["admin", "gerente", "tecnico", "vendedor", "financeiro", "rh", "caixa", "atendente"],
   },
   {
     id: "my_leaves",
@@ -305,6 +313,7 @@ export function Sidebar({
         "stock",
         "internal_inventory",
         "clients",
+        "employee_portal",
         "my_leaves",
         "internal_documents",
         "official_documents",

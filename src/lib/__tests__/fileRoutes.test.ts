@@ -131,6 +131,62 @@ describe("envio de ficheiros (Supabase Storage via servidor)", () => {
     expect(validatePath("../x")).toBeNull();
     expect(validatePath(5)).toBeNull();
   });
+
+  it("gestor pode enviar foto de colaborador e normaliza MIME image/jpg", async () => {
+    const app = express();
+    app.use(express.json({ limit: "10mb" }));
+    let bucketMissing = true;
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/storage/v1/bucket") && init?.method === "POST") {
+        bucketMissing = false;
+        return new Response(JSON.stringify({ name: "amatec-files" }), { status: 200 });
+      }
+      if (url.includes("/storage/v1/object/sign/")) {
+        return new Response(JSON.stringify({ signedUrl: "/storage/v1/object/sign/amatec-files/employees/e1/photo.jpg?token=ok" }), { status: 200 });
+      }
+      if (url.includes("/storage/v1/object/")) {
+        if (bucketMissing) {
+          return new Response(JSON.stringify({ statusCode: "404", error: "Bucket not found" }), { status: 404 });
+        }
+        return new Response(JSON.stringify({ Key: "ok" }), { status: 200 });
+      }
+      if (url.includes("/storage/v1/bucket/amatec-files")) {
+        return new Response(JSON.stringify({ id: "amatec-files" }), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    };
+
+    registerFileRoutes(app, {
+      env: { SUPABASE_URL: "https://demo.supabase.co/", SUPABASE_SERVICE_ROLE_KEY: "sb_secret_abc", SUPABASE_BUCKET: "amatec-files" },
+      verifyIdToken: async () => ({ uid: "u-gestor" }),
+      getUserProfile: async () => ({ role: "gestor" }),
+      fetchImpl: mockFetch,
+    });
+    const srv = app.listen(0);
+    const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    try {
+      const up = await fetch(`${url}/api/files/upload`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer tok" },
+        body: JSON.stringify(file("employees/e1/photo.jpg", { contentType: "image/jpg; charset=utf-8" })),
+      });
+      expect(up.status).toBe(200);
+      const upJson = await up.json();
+      expect(upJson.provider).toBe("supabase");
+      expect(upJson.url).toBe("https://demo.supabase.co/storage/v1/object/sign/amatec-files/employees/e1/photo.jpg?token=ok");
+
+      const st = await fetch(`${url}/api/files/status`, {
+        headers: { authorization: "Bearer tok" },
+      });
+      expect(st.status).toBe(200);
+      const stJson = await st.json();
+      expect(stJson.configured).toBe(true);
+      expect(stJson.bucketExists).toBe(true);
+    } finally {
+      srv.close();
+    }
+  });
 });
 
 import { sanitizeStoragePath } from "../fileStorage.ts";

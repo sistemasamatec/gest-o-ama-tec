@@ -1,4 +1,4 @@
-import { safeOpen, calculatePayroll, formatNotificationMessage, safeStringDate } from './lib/utils';
+import { safeOpen, calculatePayroll, formatNotificationMessage, safeStringDate, exportPayrollToExcel } from './lib/utils';
 import { createIdempotentTransaction, getAccountIdForPaymentMethod, updateFinancialAccountBalance, DEFAULT_ACCOUNTS, calculateAccountBalances } from './lib/financialAccounts';
 /**
  * @license
@@ -173,8 +173,20 @@ import { usePermission } from "./hooks/usePermission";
 const POSView = lazyWithRetry(() => import("./components/POSView"), "POSView");
 const HRView = lazyWithRetry(() => import("./components/HRView"), "HRView");
 const OccupationalHealthView = lazyWithRetry(() => import("./components/OccupationalHealthView"), "OccupationalHealthView");
+const EmployeeDetailView = lazyWithRetry(() => import("./components/hr/EmployeeDetailView"), "EmployeeDetailView");
+const EmployeePortalView = lazyWithRetry(() => import("./components/hr/EmployeePortalView"), "EmployeePortalView");
 import { EmployeeForm } from "./components/EmployeeForm";
 import { MaintenanceContractsView } from "./components/MaintenanceContractsView";
+import {
+  calculatePayrollDetailed,
+  gatherEmployeeMonthInputs,
+} from "./lib/payrollEngine";
+import {
+  isEmployeeActiveStatus,
+  GeoAttendanceLogLike,
+  calculateObjectiveEmployeeKPIs,
+} from "./lib/hrManagement";
+import { DEFAULT_HR_SETTINGS } from "./constants/payrollRules";
 import {
   Client,
   Equipment,
@@ -219,6 +231,24 @@ import {
   CashReconciliationSession,
   CommissionRule,
   CommissionEntry,
+  Department,
+  JobRole,
+  WorkSchedule,
+  EmployeeContract,
+  HRTraining,
+  HRDisciplinaryRecord,
+  PayrollAdvance,
+  HRSettings,
+  JobPosting,
+  JobApplication,
+  InterviewRecord,
+  TechnicalTestTemplate,
+  TechnicalAssessment,
+  InternshipRecord,
+  RecruitmentCampaign,
+  SocialPublication,
+  RecruitmentNotificationTemplate,
+  RecruitmentCommunication,
 } from "./types";
 import { ScheduleFormModal } from "./components/schedules/ScheduleFormModal";
 import { convertScheduleToOSUnified } from "./services/schedulingService";
@@ -290,38 +320,7 @@ const sendWhatsAppNotification = (
   }
 };
 
-// App Component
-
-const exportPayrollToExcel = (payrolls: Payroll[]) => {
-  const worksheet = XLSX.utils.json_to_sheet(
-    payrolls.map((p) => ({
-      Nome: p.employeeName,
-      "Salário Base": p.baseSalary,
-      "Subsídio Alimentação": p.foodSubsidy,
-      "Subsídio Transporte": p.transportSubsidy,
-      "Outros Subsídios": p.otherSubsidies,
-      "Receita Gerada (Semanal)": p.revenueGenerated,
-      "Faltas (Nº)": p.absences,
-      Pontualidade: p.isPunctual ? "Sim" : "Não",
-      Participação: p.isParticipative ? "Sim" : "Não",
-      "Qualidade Relatório (%)": p.reportQuality,
-      "Bónus (%)": p.bonusPercentage,
-      "Salário Bruto": p.grossSalary,
-      "INSS (3%)": p.inssEmployee,
-      "Salário Tributável": p.taxableSalary,
-      "IRT (Estimado 10%)": p.irt,
-      "Salário Líquido": p.netSalary,
-      "INSS Empregador (8%)": p.inssEmployer,
-    })),
-  );
-
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, "Folha Salarial");
-  XLSX.writeFile(
-    workbook,
-    `Folha_Salarial_${new Date().toISOString().split("T")[0]}.xlsx`,
-  );
-};
+// App Component (exportPayrollToExcel imported from ./lib/utils)
 
 const exportAttendanceToExcel = (
   attendance: Attendance[],
@@ -825,6 +824,77 @@ function App() {
     [allCommissionEntries, activeBranchId, mainBranchId],
   );
 
+  const [hrSettings, setHrSettings] = useState<HRSettings>(DEFAULT_HR_SETTINGS);
+  const [allDepartments, setAllDepartments] = useState<Department[]>([]);
+  const departments = useMemo(
+    () => allDepartments.filter((d) => isDocInActiveBranch(d, activeBranchId, mainBranchId)),
+    [allDepartments, activeBranchId, mainBranchId],
+  );
+  const [allJobRoles, setAllJobRoles] = useState<JobRole[]>([]);
+  const jobRoles = useMemo(
+    () => allJobRoles.filter((d) => isDocInActiveBranch(d, activeBranchId, mainBranchId)),
+    [allJobRoles, activeBranchId, mainBranchId],
+  );
+  const [allWorkSchedules, setAllWorkSchedules] = useState<WorkSchedule[]>([]);
+  const workSchedules = useMemo(
+    () => allWorkSchedules.filter((d) => isDocInActiveBranch(d, activeBranchId, mainBranchId)),
+    [allWorkSchedules, activeBranchId, mainBranchId],
+  );
+  const [allEmployeeContracts, setAllEmployeeContracts] = useState<EmployeeContract[]>([]);
+  const employeeContracts = useMemo(
+    () => allEmployeeContracts.filter((d) => isDocInActiveBranch(d, activeBranchId, mainBranchId)),
+    [allEmployeeContracts, activeBranchId, mainBranchId],
+  );
+  const [allHrTrainings, setAllHrTrainings] = useState<HRTraining[]>([]);
+  const hrTrainings = useMemo(
+    () => allHrTrainings.filter((d) => isDocInActiveBranch(d, activeBranchId, mainBranchId)),
+    [allHrTrainings, activeBranchId, mainBranchId],
+  );
+  const [allHrDisciplinaryRecords, setAllHrDisciplinaryRecords] = useState<HRDisciplinaryRecord[]>([]);
+  const hrDisciplinaryRecords = useMemo(
+    () => allHrDisciplinaryRecords.filter((d) => isDocInActiveBranch(d, activeBranchId, mainBranchId)),
+    [allHrDisciplinaryRecords, activeBranchId, mainBranchId],
+  );
+  const [allPayrollAdvances, setAllPayrollAdvances] = useState<PayrollAdvance[]>([]);
+  const payrollAdvances = useMemo(
+    () => allPayrollAdvances.filter((d) => isDocInActiveBranch(d, activeBranchId, mainBranchId)),
+    [allPayrollAdvances, activeBranchId, mainBranchId],
+  );
+  const [allJobPostings, setAllJobPostings] = useState<JobPosting[]>([]);
+  const jobPostings = useMemo(
+    () => allJobPostings.filter((d) => isDocInActiveBranch(d, activeBranchId, mainBranchId)),
+    [allJobPostings, activeBranchId, mainBranchId],
+  );
+  const [allJobApplications, setAllJobApplications] = useState<JobApplication[]>([]);
+  const jobApplications = useMemo(
+    () => allJobApplications.filter((d) => isDocInActiveBranch(d, activeBranchId, mainBranchId)),
+    [allJobApplications, activeBranchId, mainBranchId],
+  );
+  const [allInterviews, setAllInterviews] = useState<InterviewRecord[]>([]);
+  const interviews = useMemo(
+    () => allInterviews.filter((d) => isDocInActiveBranch(d, activeBranchId, mainBranchId)),
+    [allInterviews, activeBranchId, mainBranchId],
+  );
+  const [allInternships, setAllInternships] = useState<InternshipRecord[]>([]);
+  const internships = useMemo(
+    () => allInternships.filter((d) => isDocInActiveBranch(d, activeBranchId, mainBranchId)),
+    [allInternships, activeBranchId, mainBranchId],
+  );
+  const [technicalTestTemplates, setTechnicalTestTemplates] = useState<TechnicalTestTemplate[]>([]);
+  const [technicalAssessments, setTechnicalAssessments] = useState<TechnicalAssessment[]>([]);
+  const [recruitmentCampaigns, setRecruitmentCampaigns] = useState<RecruitmentCampaign[]>([]);
+  const [socialPublications, setSocialPublications] = useState<SocialPublication[]>([]);
+  const [recruitmentNotificationTemplates, setRecruitmentNotificationTemplates] = useState<RecruitmentNotificationTemplate[]>([]);
+  const [recruitmentCommunications, setRecruitmentCommunications] = useState<RecruitmentCommunication[]>([]);
+  const [geoLogs, setGeoLogs] = useState<GeoAttendanceLogLike[]>([]);
+  const [staffDirectory, setStaffDirectory] = useState<Employee[]>([]);
+  const mergedDirectoryEmployees = useMemo(() => {
+    const map = new Map<string, Employee>();
+    staffDirectory.forEach((s) => map.set(s.id, s));
+    employees.forEach((e) => map.set(e.id, e));
+    return Array.from(map.values());
+  }, [staffDirectory, employees]);
+
   const [workBlocks, setWorkBlocks] = useState<TechnicianWorkBlock[]>([]);
   const [serviceTypeConfigs, setServiceTypeConfigs] = useState<ScheduleServiceTypeConfig[]>([]);
   const [globalScheduleModal, setGlobalScheduleModal] = useState<{
@@ -872,6 +942,138 @@ function App() {
   } = useAuth();
 
   const { can, role } = usePermission();
+
+  const ownEmployeeId = useMemo(() => {
+    const uid = currentUserData?.uid || user?.uid;
+    if (!uid) return "";
+    return allEmployees.find((e) => e.userId === uid)?.id || "";
+  }, [allEmployees, currentUserData?.uid, user?.uid]);
+
+  const [resolvedExternalOrder, setResolvedExternalOrder] = useState<ServiceOrder | null>(null);
+  const [resolvedExternalClient, setResolvedExternalClient] = useState<Client | null>(null);
+  const [resolvingExternalOrder, setResolvingExternalOrder] = useState(false);
+
+  useEffect(() => {
+    const targetTab = (viewState as any).tab || activeTab;
+    if (
+      !user ||
+      isClientPortalSession ||
+      targetTab !== "os" ||
+      (viewState.type !== "detail" && viewState.type !== "edit") ||
+      !viewState.id
+    ) {
+      setResolvedExternalOrder(null);
+      setResolvedExternalClient(null);
+      setResolvingExternalOrder(false);
+      return;
+    }
+
+    const targetId = String(viewState.id).trim();
+    const inMemoryOrder =
+      orders.find((o) => o.id === targetId || o.osNumber === targetId) ||
+      allOrders.find((o) => o.id === targetId || o.osNumber === targetId) ||
+      null;
+
+    if (inMemoryOrder) {
+      setResolvedExternalOrder(inMemoryOrder);
+      const inMemoryClient =
+        clients.find((c) => c.id === inMemoryOrder.clientId) ||
+        allClients.find((c) => c.id === inMemoryOrder.clientId) ||
+        null;
+      if (inMemoryClient || !inMemoryOrder.clientId) {
+        setResolvedExternalClient(inMemoryClient);
+        setResolvingExternalOrder(false);
+        return;
+      }
+    }
+
+    let cancelled = false;
+    setResolvingExternalOrder(true);
+
+    const resolveOnDemand = async () => {
+      try {
+        let fetchedOrder = inMemoryOrder;
+        if (!fetchedOrder) {
+          if (!targetId.includes("/")) {
+            const osSnap = await getDoc(doc(db, "serviceOrders", targetId));
+            if (osSnap.exists()) {
+              const data = osSnap.data();
+              fetchedOrder = {
+                id: osSnap.id,
+                ...data,
+                createdAt:
+                  data.createdAt instanceof Timestamp
+                    ? data.createdAt.toDate().toISOString()
+                    : data.createdAt,
+                updatedAt:
+                  data.updatedAt instanceof Timestamp
+                    ? data.updatedAt.toDate().toISOString()
+                    : data.updatedAt,
+              } as ServiceOrder;
+            }
+          }
+          if (!fetchedOrder) {
+            const qSnap = await getDocs(
+              query(collection(db, "serviceOrders"), where("osNumber", "==", targetId), limit(1)),
+            );
+            if (!qSnap.empty) {
+              const d = qSnap.docs[0];
+              const data = d.data();
+              fetchedOrder = {
+                id: d.id,
+                ...data,
+                createdAt:
+                  data.createdAt instanceof Timestamp
+                    ? data.createdAt.toDate().toISOString()
+                    : data.createdAt,
+                updatedAt:
+                  data.updatedAt instanceof Timestamp
+                    ? data.updatedAt.toDate().toISOString()
+                    : data.updatedAt,
+              } as ServiceOrder;
+            }
+          }
+        }
+
+        let fetchedClient: Client | null = null;
+        if (fetchedOrder?.clientId) {
+          fetchedClient =
+            clients.find((c) => c.id === fetchedOrder!.clientId) ||
+            allClients.find((c) => c.id === fetchedOrder!.clientId) ||
+            null;
+          if (!fetchedClient) {
+            try {
+              const clientSnap = await getDoc(doc(db, "clients", fetchedOrder.clientId));
+              if (clientSnap.exists()) {
+                fetchedClient = { id: clientSnap.id, ...clientSnap.data() } as Client;
+              }
+            } catch (e) {
+              console.warn("Could not fetch linked client on demand:", e);
+            }
+          }
+        }
+
+        if (!cancelled) {
+          setResolvedExternalOrder(fetchedOrder || null);
+          setResolvedExternalClient(fetchedClient || null);
+        }
+      } catch (err) {
+        console.warn("Error resolving OS on demand:", err);
+        if (!cancelled) {
+          setResolvedExternalOrder(inMemoryOrder);
+        }
+      } finally {
+        if (!cancelled) {
+          setResolvingExternalOrder(false);
+        }
+      }
+    };
+
+    void resolveOnDemand();
+    return () => {
+      cancelled = true;
+    };
+  }, [user, isClientPortalSession, activeTab, viewState, orders, allOrders, clients, allClients]);
 
   const [companyInfo, setCompanyInfo] = useState<CompanyInfo>(
     contextCompanyInfo
@@ -988,11 +1190,12 @@ function App() {
       )
     );
 
-    // 2. Employees: canReadHR || canReadOrdersAndSchedules (Global for technician assignments)
-    if (canReadHR || canReadOrdersAndSchedules) {
+    // 2. Employees: HR & Finance read full docs; non-HR reads own record + sanitized staff_directory
+    const currentUid = currentUserData?.uid || user.uid || currentUserData?.id || "";
+    if (canReadHR || canReadFinance) {
       unsubs.push(
         onSnapshot(
-          query(collection(db, "employees"), limit(100)),
+          query(collection(db, "employees"), limit(200)),
           (snapshot) => {
             setEmployees(
               snapshot.docs.map(
@@ -1003,8 +1206,42 @@ function App() {
           (error) => handleAsyncError(error, OperationType.LIST, "employees"),
         )
       );
+    } else if (user) {
+      if (currentUid) {
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, "employees"), where("userId", "==", currentUid)),
+            (snapshot) => {
+              setEmployees(
+                snapshot.docs.map(
+                  (doc) => ({ id: doc.id, ...doc.data() }) as Employee,
+                ),
+              );
+            },
+            (error) => handleAsyncError(error, OperationType.LIST, "employees"),
+          )
+        );
+      } else {
+        setEmployees([]);
+      }
+      if (canReadOrdersAndSchedules || activeTab === "internal_documents" || activeTab === "employee_portal") {
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, "staff_directory"), limit(200)),
+            (snapshot) => {
+              setStaffDirectory(
+                snapshot.docs.map(
+                  (doc) => ({ id: doc.id, ...doc.data() }) as Employee,
+                ),
+              );
+            },
+            () => setStaffDirectory([]),
+          )
+        );
+      }
     } else {
       setEmployees([]);
+      setStaffDirectory([]);
     }
 
     // 3. User notifications: authenticated user (Global)
@@ -1074,7 +1311,7 @@ function App() {
     }
 
     // 5. Orders, Schedules, Bookings, Equipment, Reports (Gated by activeTab)
-    if (["dashboard", "os", "kanban", "schedules", "bookings", "equipment", "maintenance", "stock", "reports", "invoices", "finance", "clients", "pos", "analytics", "zone_intelligence", "my_leaves", "official_documents", "hr"].includes(activeTab)) {
+    if (["dashboard", "os", "kanban", "schedules", "bookings", "equipment", "maintenance", "stock", "reports", "invoices", "finance", "clients", "pos", "analytics", "zone_intelligence", "my_leaves", "official_documents", "hr", "attendance", "geo_attendance", "employee_portal"].includes(activeTab)) {
       if (canReadOrdersAndSchedules || canReadFinance || canReadHR) {
         unsubs.push(
           onSnapshot(
@@ -1603,11 +1840,50 @@ function App() {
     }
 
     // 8. Human Resources & Scheduling Availability (Gated by activeTab)
-    if (["hr", "rh", "team", "employees", "payroll", "attendance", "leave", "my_leaves", "recruitment", "analytics", "finance", "occupational_health", "schedules", "dashboard"].includes(activeTab)) {
+    if (["hr", "rh", "team", "employees", "payroll", "attendance", "geo_attendance", "leave", "my_leaves", "recruitment", "analytics", "finance", "occupational_health", "schedules", "dashboard", "employee_portal"].includes(activeTab)) {
+      unsubs.push(
+        onSnapshot(
+          doc(db, "hr_settings", "default"),
+          (snap) => {
+            if (snap.exists()) {
+              setHrSettings({ ...DEFAULT_HR_SETTINGS, ...(snap.data() as Partial<HRSettings>) });
+            }
+          },
+          () => {},
+        ),
+      );
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, "departments"), limit(100)),
+          (snapshot) => {
+            setAllDepartments(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as Department));
+          },
+          () => setAllDepartments([]),
+        ),
+      );
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, "job_roles"), limit(150)),
+          (snapshot) => {
+            setAllJobRoles(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as JobRole));
+          },
+          () => setAllJobRoles([]),
+        ),
+      );
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, "work_schedules"), limit(100)),
+          (snapshot) => {
+            setAllWorkSchedules(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as WorkSchedule));
+          },
+          () => setAllWorkSchedules([]),
+        ),
+      );
+
       if (canReadHR || (["dashboard", "analytics", "finance"].includes(activeTab) && canReadFinance)) {
         unsubs.push(
           onSnapshot(
-            query(collection(db, "payrolls"), orderBy("month", "desc"), limit(100)),
+            query(collection(db, "payrolls"), orderBy("month", "desc"), limit(200)),
             (snapshot) => {
               setPayrolls(
                 snapshot.docs.map(
@@ -1619,23 +1895,69 @@ function App() {
           )
         );
       }
-      if (canReadHR || (activeTab === "schedules" && canReadOrdersAndSchedules)) {
-        if (canReadHR) {
-          unsubs.push(
-            onSnapshot(
-              query(collection(db, "attendance"), orderBy("date", "desc"), limit(100)),
-              (snapshot) => {
-                setAttendance(
-                  snapshot.docs.map(
-                    (doc) => ({ id: doc.id, ...doc.data() }) as Attendance,
-                  ),
-                );
-              },
-              (error) => handleAsyncError(error, OperationType.LIST, "attendance"),
-            )
-          );
-        }
 
+      if (canReadHR) {
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, "attendance"), orderBy("date", "desc"), limit(300)),
+            (snapshot) => {
+              setAttendance(
+                snapshot.docs.map(
+                  (doc) => ({ id: doc.id, ...doc.data() }) as Attendance,
+                ),
+              );
+            },
+            (error) => handleAsyncError(error, OperationType.LIST, "attendance"),
+          )
+        );
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, "employee_contracts"), limit(200)),
+            (snapshot) => {
+              setAllEmployeeContracts(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as EmployeeContract));
+            },
+            (error) => handleAsyncError(error, OperationType.LIST, "employee_contracts"),
+          )
+        );
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, "hr_trainings"), limit(200)),
+            (snapshot) => {
+              setAllHrTrainings(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as HRTraining));
+            },
+            (error) => handleAsyncError(error, OperationType.LIST, "hr_trainings"),
+          )
+        );
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, "hr_disciplinary_records"), limit(200)),
+            (snapshot) => {
+              setAllHrDisciplinaryRecords(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as HRDisciplinaryRecord));
+            },
+            (error) => handleAsyncError(error, OperationType.LIST, "hr_disciplinary_records"),
+          )
+        );
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, "payroll_advances"), limit(200)),
+            (snapshot) => {
+              setAllPayrollAdvances(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as PayrollAdvance));
+            },
+            (error) => handleAsyncError(error, OperationType.LIST, "payroll_advances"),
+          )
+        );
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, "geo_attendance"), orderBy("timestamp", "desc"), limit(300)),
+            (snapshot) => {
+              setGeoLogs(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as GeoAttendanceLogLike));
+            },
+            () => setGeoLogs([]),
+          )
+        );
+      }
+
+      if (canReadHR || (activeTab === "schedules" && (can("create_schedule") || role === "rh"))) {
         const normalizeLeaveDoc = (docSnap: any): LeaveRequest => {
           const d = docSnap.data() || {};
           return {
@@ -1676,36 +1998,151 @@ function App() {
           )
         );
 
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "performanceReviews"), limit(50)),
-            (snapshot) => {
-              setPerformanceReviews(
-                snapshot.docs.map(
-                  (doc) => ({ id: doc.id, ...doc.data() }) as PerformanceReview,
-                ),
-              );
-            },
-            (error) =>
-              handleAsyncError(error, OperationType.LIST, "performanceReviews"),
-          )
-        );
+        if (canReadHR) {
+          unsubs.push(
+            onSnapshot(
+              query(collection(db, "performanceReviews"), limit(100)),
+              (snapshot) => {
+                setPerformanceReviews(
+                  snapshot.docs.map(
+                    (doc) => ({ id: doc.id, ...doc.data() }) as PerformanceReview,
+                  ),
+                );
+              },
+              (error) =>
+                handleAsyncError(error, OperationType.LIST, "performanceReviews"),
+            )
+          );
 
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "candidates"), limit(50)),
-            (snapshot) => {
-              setCandidates(
-                snapshot.docs.map(
-                  (doc) => ({ id: doc.id, ...doc.data() }) as Candidate,
-                ),
-              );
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "candidates"),
-          )
-        );
+          unsubs.push(
+            onSnapshot(
+              query(collection(db, "candidates"), limit(250)),
+              (snapshot) => {
+                setCandidates(
+                  snapshot.docs.map(
+                    (doc) => ({ id: doc.id, ...doc.data() }) as Candidate,
+                  ),
+                );
+              },
+              (error) => handleAsyncError(error, OperationType.LIST, "candidates"),
+            )
+          );
+
+          if (["hr", "rh", "recruitment"].includes(activeTab)) {
+            unsubs.push(
+              onSnapshot(
+                query(collection(db, "job_postings"), limit(150)),
+                (snapshot) => {
+                  setAllJobPostings(
+                    snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as JobPosting),
+                  );
+                },
+                (error) => handleAsyncError(error, OperationType.LIST, "job_postings"),
+              ),
+            );
+            unsubs.push(
+              onSnapshot(
+                query(collection(db, "job_applications"), limit(300)),
+                (snapshot) => {
+                  setAllJobApplications(
+                    snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as JobApplication),
+                  );
+                },
+                (error) => handleAsyncError(error, OperationType.LIST, "job_applications"),
+              ),
+            );
+            unsubs.push(
+              onSnapshot(
+                query(collection(db, "interviews"), limit(200)),
+                (snapshot) => {
+                  setAllInterviews(
+                    snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as InterviewRecord),
+                  );
+                },
+                (error) => handleAsyncError(error, OperationType.LIST, "interviews"),
+              ),
+            );
+            unsubs.push(
+              onSnapshot(
+                query(collection(db, "technical_test_templates"), limit(50)),
+                (snapshot) => {
+                  setTechnicalTestTemplates(
+                    snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as TechnicalTestTemplate),
+                  );
+                },
+                () => setTechnicalTestTemplates([]),
+              ),
+            );
+            unsubs.push(
+              onSnapshot(
+                query(collection(db, "technical_assessments"), limit(200)),
+                (snapshot) => {
+                  setTechnicalAssessments(
+                    snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as TechnicalAssessment),
+                  );
+                },
+                (error) => handleAsyncError(error, OperationType.LIST, "technical_assessments"),
+              ),
+            );
+            unsubs.push(
+              onSnapshot(
+                query(collection(db, "internships"), limit(150)),
+                (snapshot) => {
+                  setAllInternships(
+                    snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as InternshipRecord),
+                  );
+                },
+                (error) => handleAsyncError(error, OperationType.LIST, "internships"),
+              ),
+            );
+            unsubs.push(
+              onSnapshot(
+                query(collection(db, "recruitment_campaigns"), limit(150)),
+                (snapshot) => {
+                  setRecruitmentCampaigns(
+                    snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as RecruitmentCampaign),
+                  );
+                },
+                () => setRecruitmentCampaigns([]),
+              ),
+            );
+            unsubs.push(
+              onSnapshot(
+                query(collection(db, "social_publications"), limit(150)),
+                (snapshot) => {
+                  setSocialPublications(
+                    snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as SocialPublication),
+                  );
+                },
+                () => setSocialPublications([]),
+              ),
+            );
+            unsubs.push(
+              onSnapshot(
+                query(collection(db, "recruitment_notification_templates"), limit(50)),
+                (snapshot) => {
+                  setRecruitmentNotificationTemplates(
+                    snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as RecruitmentNotificationTemplate),
+                  );
+                },
+                () => setRecruitmentNotificationTemplates([]),
+              ),
+            );
+            unsubs.push(
+              onSnapshot(
+                query(collection(db, "recruitment_communications"), orderBy("createdAt", "desc"), limit(150)),
+                (snapshot) => {
+                  setRecruitmentCommunications(
+                    snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as RecruitmentCommunication),
+                  );
+                },
+                () => setRecruitmentCommunications([]),
+              ),
+            );
+          }
+        }
       } else if (user) {
-        const currentUid = currentUserData?.uid || user.uid || currentUserData?.id;
+        const portalTargetId = ownEmployeeId || currentUid;
         if (currentUid) {
           unsubs.push(
             onSnapshot(
@@ -1738,6 +2175,71 @@ function App() {
               (error) => handleAsyncError(error, OperationType.LIST, "leaveRequests"),
             )
           );
+          unsubs.push(
+            onSnapshot(
+              query(collection(db, "geo_attendance"), where("userId", "==", currentUid), limit(100)),
+              (snapshot) => {
+                setGeoLogs(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as GeoAttendanceLogLike));
+              },
+              () => setGeoLogs([]),
+            )
+          );
+        }
+        if (activeTab === "employee_portal" && currentUid) {
+          unsubs.push(
+            onSnapshot(
+              query(collection(db, "payrolls"), where("employeeUserId", "==", currentUid)),
+              (snapshot) => {
+                setPayrolls(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as Payroll));
+              },
+              () => setPayrolls([]),
+            )
+          );
+          unsubs.push(
+            onSnapshot(
+              query(collection(db, "attendance"), where("employeeUserId", "==", currentUid)),
+              (snapshot) => {
+                setAttendance(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as Attendance));
+              },
+              () => setAttendance([]),
+            )
+          );
+          unsubs.push(
+            onSnapshot(
+              query(collection(db, "hr_trainings"), where("employeeUserId", "==", currentUid)),
+              (snapshot) => {
+                setAllHrTrainings(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as HRTraining));
+              },
+              () => setAllHrTrainings([]),
+            )
+          );
+          unsubs.push(
+            onSnapshot(
+              query(collection(db, "hr_disciplinary_records"), where("employeeUserId", "==", currentUid)),
+              (snapshot) => {
+                setAllHrDisciplinaryRecords(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as HRDisciplinaryRecord));
+              },
+              () => setAllHrDisciplinaryRecords([]),
+            )
+          );
+          unsubs.push(
+            onSnapshot(
+              query(collection(db, "performanceReviews"), where("employeeUserId", "==", currentUid)),
+              (snapshot) => {
+                setPerformanceReviews(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as PerformanceReview));
+              },
+              () => setPerformanceReviews([]),
+            )
+          );
+          unsubs.push(
+            onSnapshot(
+              query(collection(db, "employee_contracts"), where("employeeUserId", "==", currentUid)),
+              (snapshot) => {
+                setAllEmployeeContracts(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as EmployeeContract));
+              },
+              () => setAllEmployeeContracts([]),
+            )
+          );
         }
       } else {
         setPayrolls([]);
@@ -1745,11 +2247,26 @@ function App() {
         setLeaveRequests([]);
         setPerformanceReviews([]);
         setCandidates([]);
+        setAllEmployeeContracts([]);
+        setAllHrTrainings([]);
+        setAllHrDisciplinaryRecords([]);
+        setAllPayrollAdvances([]);
+        setAllJobPostings([]);
+        setAllJobApplications([]);
+        setAllInterviews([]);
+        setAllInternships([]);
+        setTechnicalTestTemplates([]);
+        setTechnicalAssessments([]);
+        setRecruitmentCampaigns([]);
+        setSocialPublications([]);
+        setRecruitmentNotificationTemplates([]);
+        setRecruitmentCommunications([]);
+        setGeoLogs([]);
       }
     }
 
-    // 8b. Technician Commissions & Rules (HR, Finance, Analytics, Dashboard)
-    if (["hr", "rh", "payroll", "analytics", "finance", "dashboard"].includes(activeTab)) {
+    // 8b. Technician Commissions & Rules (HR, Finance, Analytics, Dashboard, Employee Portal)
+    if (["hr", "rh", "payroll", "analytics", "finance", "dashboard", "employee_portal"].includes(activeTab)) {
       if (canReadHR || canReadFinance || role === "tecnico") {
         unsubs.push(
           onSnapshot(
@@ -1771,6 +2288,29 @@ function App() {
               );
             },
             (error) => handleAsyncError(error, OperationType.LIST, "commission_entries"),
+          )
+        );
+      } else if (activeTab === "employee_portal" && currentUid) {
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, "commission_rules"), limit(100)),
+            (snapshot) => {
+              setAllCommissionRules(
+                snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as CommissionRule),
+              );
+            },
+            () => setAllCommissionRules([]),
+          )
+        );
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, "commission_entries"), where("employeeUserId", "==", currentUid), limit(100)),
+            (snapshot) => {
+              setAllCommissionEntries(
+                snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as CommissionEntry),
+              );
+            },
+            () => setAllCommissionEntries([]),
           )
         );
       } else {
@@ -1844,7 +2384,7 @@ function App() {
     return () => {
       unsubs.forEach((fn) => fn());
     };
-  }, [user?.uid, currentUserData?.id, currentUserData?.role, activeTab]);
+  }, [user?.uid, currentUserData?.id, currentUserData?.role, activeTab, ownEmployeeId]);
 
   useEffect(() => {
     if (!user || role !== "admin") {
@@ -2001,35 +2541,49 @@ function App() {
     setViewState(view);
   };
 
+  const syncStaffDirectoryEntry = async (empId: string, empData: Partial<Employee>) => {
+    try {
+      await setDoc(
+        doc(db, "staff_directory", empId),
+        cleanForFirestore({
+          id: empId,
+          name: empData.name || "",
+          role: empData.role || empData.function || "",
+          function: empData.function || empData.role || "",
+          department: empData.department || "",
+          specialty: empData.specialty || "",
+          specialties: empData.specialties || [],
+          phone: empData.phone || "",
+          email: empData.email || "",
+          status: empData.status || "active",
+          branchId: empData.branchId || currentBranchId || "",
+          userId: empData.userId || "",
+          photoUrl: empData.photoUrl || "",
+          workScheduleId: empData.workScheduleId || "",
+          companyId: empData.companyId || currentUserData?.companyId || "amatec",
+          updatedAt: serverTimestamp(),
+        }),
+        { merge: true },
+      );
+    } catch (e) {
+      console.warn("Non-blocking notice syncing staff_directory:", e);
+    }
+  };
+
   const handleBulkCreatePayrolls = async () => {
     try {
       const monthStr = new Date().toISOString().substring(0, 7);
-      const employeesToProcess = employees.filter(
-        (e) => e.status !== "inactive",
+      const employeesToProcess = employees.filter((e) =>
+        isEmployeeActiveStatus(e.status),
       );
       let created = 0;
 
       const batch = writeBatch(db);
       for (const emp of employeesToProcess) {
-        let laborRevenue = 0;
-        let commissionAmount = 0;
-
-        const monthAttendance = attendance.filter(
-          (a) => a.employeeId === emp.id && safeStringDate(a.date).startsWith(monthStr),
+        const existing = payrolls.find(
+          (p) => p.employeeId === emp.id && p.month === monthStr,
         );
-        const absentDays = monthAttendance.filter(
-          (a) => a.status === "absent",
-        ).length;
-        const halfDays = monthAttendance.filter(
-          (a) => a.status === "half_day",
-        ).length;
-        const lateDays = monthAttendance.filter(
-          (a) => a.status === "late",
-        ).length;
-        const totalAbsences = absentDays + halfDays * 0.5 + lateDays * 0.25;
-
-        const isPunctual = lateDays === 0;
-        const isParticipative = absentDays <= 1; // Tolerance of 1 for participative
+        if (existing) continue;
 
         const completedOSs = orders.filter(
           (os) =>
@@ -2039,7 +2593,7 @@ function App() {
             safeStringDate(os.createdAt).startsWith(monthStr),
         );
 
-        laborRevenue = completedOSs.reduce((acc, os) => {
+        const laborRevenue = completedOSs.reduce((acc, os) => {
           const partsCost = (os.partsUsed || []).reduce(
             (sum: number, p: any) => sum + (p.price || 0) * (p.quantity || 1),
             0,
@@ -2050,44 +2604,76 @@ function App() {
           return acc + Math.max(0, manualLabor * share);
         }, 0);
 
-        if (emp.commissionRate) {
-          commissionAmount = laborRevenue * (emp.commissionRate / 100);
-        }
+        const fallbackCommission = emp.commissionRate
+          ? Math.round(laborRevenue * (emp.commissionRate / 100) * 100) / 100
+          : 0;
 
-        const existing = payrolls.find(
-          (p) => p.employeeId === emp.id && p.month === monthStr,
-        );
-        if (!existing) {
-          const docRef = doc(collection(db, "payrolls"));
-          const payrollData = calculatePayroll(
-            emp,
-            laborRevenue,
-            totalAbsences,
-            isPunctual,
-            isParticipative,
-            3,
-            commissionAmount,
-            0,
-          );
-          batch.set(docRef, {
-            ...payrollData,
-            month: monthStr,
-            employeeId: emp.id,
-            employeeName: emp.name,
-            baseSalary: emp.baseSalary || 0,
-            foodSubsidy: emp.foodSubsidy || 0,
-            transportSubsidy: emp.transportSubsidy || 0,
-            otherSubsidies: emp.otherSubsidies || emp.allowances || 0,
-            commissionAmount,
-            revenueGenerated: laborRevenue,
-            absences: totalAbsences,
-            isPunctual,
-            isParticipative,
+        const gathered = gatherEmployeeMonthInputs({
+          employee: emp,
+          monthStr,
+          attendance,
+          commissionEntries,
+          advances: payrollAdvances,
+          fallbackRevenue: laborRevenue,
+          fallbackCommission,
+        });
+
+        const calc = calculatePayrollDetailed(
+          {
+            employee: emp,
+            revenueGenerated: gathered.revenueGenerated,
+            absences: gathered.absences,
+            lateMinutes: gathered.lateMinutes,
+            overtimeHours: gathered.overtimeHours,
+            isPunctual: gathered.isPunctual,
+            isParticipative: gathered.isParticipative,
             reportQuality: 3,
-            createdAt: serverTimestamp(),
-          });
-          created++;
-        }
+            commissionAmount: gathered.commissionAmount,
+            advanceDeduction: gathered.advanceDeduction,
+          },
+          hrSettings,
+        );
+
+        const docRef = doc(collection(db, "payrolls"));
+        batch.set(docRef, {
+          month: monthStr,
+          employeeId: emp.id,
+          employeeUserId: emp.userId || "",
+          employeeName: emp.name,
+          employeeNif: emp.nif || "",
+          baseSalary: emp.baseSalary || 0,
+          foodSubsidy: emp.foodSubsidy || 0,
+          transportSubsidy: emp.transportSubsidy || 0,
+          otherSubsidies: emp.otherSubsidies || emp.allowances || 0,
+          commissionAmount: calc.commissionAmount,
+          commissionEntryIds: gathered.commissionEntryIds,
+          advanceDeduction: calc.advanceDeduction,
+          advanceIds: gathered.advanceIds,
+          overtimeHours: gathered.overtimeHours,
+          overtimeAmount: calc.overtimeAmount,
+          absenceDeduction: calc.absenceDeduction,
+          lateDeduction: calc.lateDeduction,
+          revenueGenerated: gathered.revenueGenerated,
+          absences: gathered.absences,
+          isPunctual: gathered.isPunctual,
+          isParticipative: gathered.isParticipative,
+          reportQuality: 3,
+          bonusPercentage: calc.bonusPercentage,
+          grossSalary: calc.grossSalary,
+          inssEmployee: calc.inssEmployee,
+          taxableSalary: calc.taxableSalary,
+          irt: calc.irt,
+          netSalary: calc.netSalary,
+          inssEmployer: calc.inssEmployer,
+          otherDiscounts: calc.otherDiscounts,
+          calculationBreakdown: calc.breakdown,
+          status: "rascunho",
+          branchId: emp.branchId || currentBranchId || "",
+          companyId: emp.companyId || currentUserData?.companyId || "amatec",
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        created++;
       }
 
       if (created > 0) {
@@ -2502,12 +3088,22 @@ function App() {
         return false;
       }
 
-      // 1. Verify Service Order exists in "serviceOrders" before creating invoice
-      const osRef = doc(db, "serviceOrders", osId);
-      const osSnap = await getDoc(osRef);
-      if (!osSnap.exists()) {
+      // 1. Verify Service Order exists in "serviceOrders" before creating invoice (supports doc ID or osNumber)
+      let osRef = !osId.includes("/") ? doc(db, "serviceOrders", osId) : null;
+      let osSnap = osRef ? await getDoc(osRef) : null;
+      if (!osSnap || !osSnap.exists()) {
+        const byNumberSnap = await getDocs(
+          query(collection(db, "serviceOrders"), where("osNumber", "==", osId), limit(1)),
+        );
+        if (!byNumberSnap.empty) {
+          osSnap = byNumberSnap.docs[0];
+          osRef = osSnap.ref;
+        }
+      }
+      if (!osRef || !osSnap || !osSnap.exists()) {
         throw new Error("Ordem de serviço não encontrada.");
       }
+      const resolvedOsId = osRef.id;
 
       // 2. Compute safe sequential invoice number (FR)
       const year = new Date().getFullYear();
@@ -2546,7 +3142,7 @@ function App() {
       const newInvoice = {
         ...invoiceData,
         companyId: companyInfo?.companyId || currentUserData?.companyId || "amatec",
-        orderId: osId,
+        orderId: resolvedOsId,
         type: invoiceTypeStr,
         invoiceType: invoiceTypeStr,
         invoiceNumber: invoiceNo,
@@ -2591,13 +3187,13 @@ function App() {
       });
 
       // 4. Add Transaction with Idempotency & Account Routing
-      const osPaymentId = `pay_os_${osId}_${invoiceRef.id}`;
+      const osPaymentId = `pay_os_${resolvedOsId}_${invoiceRef.id}`;
       const targetAccountId = getAccountIdForPaymentMethod(invoiceData.paymentMethod);
 
       await createIdempotentTransaction(db, {
         type: "income",
         category: "Serviços (POS)",
-        description: `Cobrança OS #${osSnap.data().osNumber || osId} (${invoiceNo}) - ${invoiceData.clientName}`,
+        description: `Cobrança OS #${osSnap.data().osNumber || resolvedOsId} (${invoiceNo}) - ${invoiceData.clientName}`,
         amount: totalAmount,
         date: dateStr,
         status: "completed",
@@ -2606,7 +3202,7 @@ function App() {
         invoiceId: invoiceRef.id,
         invoiceIdSource: "checkout",
         paymentId: osPaymentId,
-        saleId: osId,
+        saleId: resolvedOsId,
         accountId: targetAccountId,
         branchId: currentBranchId,
       });
@@ -2814,11 +3410,19 @@ function App() {
               Number(data.reportQuality) || 0,
               Number(data.commissionAmount) || 0,
               Number(data.otherDiscounts) || 0,
+              {
+                overtimeHours: Number(data.overtimeHours) || 0,
+                lateMinutes: Number(data.lateMinutes) || 0,
+                advanceDeduction: Number(data.advanceDeduction) || 0,
+                settings: hrSettings,
+              },
             );
 
             Object.assign(docData, {
               ...calculated,
               employeeName: emp.name,
+              employeeUserId: emp.userId || "",
+              employeeNif: emp.nif || "",
               baseSalary: mergedEmp.baseSalary,
               foodSubsidy: mergedEmp.foodSubsidy,
               transportSubsidy: mergedEmp.transportSubsidy,
@@ -2830,7 +3434,37 @@ function App() {
               isParticipative: data.isParticipative === true,
               reportQuality: Number(data.reportQuality) || 0,
               otherDiscounts: Number(data.otherDiscounts) || 0,
+              status: docData.status || "rascunho",
             });
+          }
+        }
+
+        if (collectionName === "performanceReviews" && data.employeeId) {
+          const emp = employees.find((e) => e.id === data.employeeId);
+          if (emp) {
+            docData.employeeName = emp.name;
+            docData.employeeUserId = emp.userId || "";
+            if (!docData.objectiveMetrics) {
+              const kpi = calculateObjectiveEmployeeKPIs({
+                employee: emp,
+                orders,
+                serviceSchedules,
+                attendance,
+                performanceReviews,
+                trainings: hrTrainings,
+                disciplinaryRecords: hrDisciplinaryRecords,
+                commissionEntries,
+                period: typeof data.period === "string" && /^\d{4}-\d{2}/.test(data.period) ? data.period.slice(0, 7) : "all",
+              });
+              docData.objectiveMetrics = {
+                osCompleted: kpi.osCompleted,
+                firstTimeFixRatePct: kpi.firstTimeFixRatePct,
+                avgClientRating: kpi.avgClientRating ?? undefined,
+                punctualityRatePct: kpi.punctualityRatePct ?? undefined,
+                attendanceRatePct: kpi.attendanceRatePct ?? undefined,
+                completedTrainingsCount: kpi.completedTrainingsCount,
+              };
+            }
           }
         }
 
@@ -2969,6 +3603,18 @@ function App() {
         }
 
         const docRef = await addDoc(collection(db, collectionName), docData);
+
+        if (collectionName === "employees") {
+          await syncStaffDirectoryEntry(docRef.id, docData);
+        }
+
+        if (collectionName === "performanceReviews" && data.employeeId && Number(data.rating) > 0) {
+          setDoc(
+            doc(db, "employees", data.employeeId),
+            { performanceRating: Number(data.rating), updatedAt: serverTimestamp() },
+            { merge: true },
+          ).catch(() => {});
+        }
 
         if (collectionName === "transactions") {
           // Camada 3: Inclusão imediata otimista da transação recém-criada (mesmo com data retroativa)
@@ -3767,6 +4413,9 @@ function App() {
           },
           { merge: true },
         );
+        if (collectionName === "employees") {
+          await syncStaffDirectoryEntry(id, { ...(oldData || {}), ...cleanUpdateData });
+        }
       }
 
       let auditDetails = `Atualizado registo em ${currentTab}`;
@@ -4370,6 +5019,9 @@ function App() {
       }
 
       await deleteDoc(doc(db, collectionName, id));
+      if (collectionName === "employees") {
+        deleteDoc(doc(db, "staff_directory", id)).catch(() => {});
+      }
       await logAction(
         "delete",
         currentTab as any,
@@ -4896,7 +5548,10 @@ function App() {
               orders={orders}
               clients={clients}
               currentUserData={currentUserData}
-              onDetail={(id) => setViewState({ type: "detail", id })}
+              onDetail={(id) => {
+                setActiveTab("os");
+                setViewState({ type: "detail", id });
+              }}
               darkMode={darkMode}
             />
           );
@@ -5200,7 +5855,7 @@ function App() {
           <InternalDocumentsView
             currentUserData={currentUserData || (user ? { uid: user.uid, email: user.email || '', role: 'tecnico' } as any : null)}
             users={users}
-            employees={employees}
+            employees={["admin", "gerente", "gestor", "rh"].includes(role) ? employees : mergedDirectoryEmployees}
           />
         );
 
@@ -5410,6 +6065,11 @@ function App() {
           <AttendanceView
             employees={employees}
             attendance={attendance}
+            serviceOrders={orders}
+            serviceSchedules={serviceSchedules}
+            geoLogs={geoLogs}
+            leaveRequests={leaveRequests}
+            workSchedules={workSchedules}
             onSave={(data) => {
               if (data.id) {
                 handleUpdate(data.id, data);
@@ -5426,6 +6086,8 @@ function App() {
           <GeoTimeTrackingView
             currentUserData={currentUserData}
             darkMode={darkMode}
+            serviceOrders={orders}
+            serviceSchedules={serviceSchedules}
           />
         );
       case "zone_intelligence":
@@ -5481,6 +6143,17 @@ function App() {
             performanceReviews={performanceReviews}
             candidates={candidates}
             payrolls={payrolls}
+            attendance={attendance}
+            geoLogs={geoLogs}
+            departments={departments}
+            jobRoles={jobRoles}
+            workSchedules={workSchedules}
+            contracts={employeeContracts}
+            trainings={hrTrainings}
+            disciplinaryRecords={hrDisciplinaryRecords}
+            advances={payrollAdvances}
+            hrSettings={hrSettings}
+            notifications={dbNotifications}
             companyInfo={companyInfo}
             orders={orders}
             stock={stock}
@@ -5491,6 +6164,17 @@ function App() {
             commissionRules={commissionRules}
             commissionEntries={commissionEntries}
             branchId={currentBranchId}
+            users={users}
+            jobPostings={jobPostings}
+            jobApplications={jobApplications}
+            interviews={interviews}
+            technicalTestTemplates={technicalTestTemplates}
+            technicalAssessments={technicalAssessments}
+            internships={internships}
+            recruitmentCampaigns={recruitmentCampaigns}
+            socialPublications={socialPublications}
+            recruitmentNotificationTemplates={recruitmentNotificationTemplates}
+            recruitmentCommunications={recruitmentCommunications}
             initialSubTab={
               viewState.type === "list"
                 ? (viewState.initialData?.hrSubTab as any)
@@ -5560,7 +6244,7 @@ function App() {
               setViewState({ type: "edit", id, tab: "employees" });
             }}
             onDeleteEmployee={(id) => handleDelete(id, "employees")}
-            onAttendance={(id) => {
+            onAttendance={() => {
               setActiveTab("attendance");
               setViewState({ type: "list" });
             }}
@@ -5568,6 +6252,8 @@ function App() {
               setActiveTab("payroll");
               setViewState({ type: "add", initialData: { employeeId: id } });
             }}
+            onPreviewPayroll={setSelectedPayrollForPreview}
+            onDownloadPayrollPDF={(p) => handleDownloadPayrollPDF(p, companyInfo)}
             onAiAnalysis={() => setAiHRModalOpen(true)}
             onImportEmployees={async (employeesList) => {
               try {
@@ -5578,13 +6264,39 @@ function App() {
                     status: emp.status || "active",
                     branchId: currentBranchId || "",
                   };
-                  await addDoc(collection(db, "employees"), cleanEmp);
+                  const createdRef = await addDoc(collection(db, "employees"), cleanEmp);
+                  await syncStaffDirectoryEntry(createdRef.id, cleanEmp);
                 }
                 showToast("Colaboradores importados com sucesso!", "success");
               } catch (error) {
                 console.error("Error importing employees:", error);
                 showToast("Erro ao importar colaboradores.", "error");
               }
+            }}
+            showToast={showToast}
+          />
+        );
+      case "employee_portal":
+        return (
+          <EmployeePortalView
+            currentUserData={currentUserData || user}
+            employees={employees}
+            payrolls={payrolls}
+            attendance={attendance}
+            leaveRequests={leaveRequests}
+            performanceReviews={performanceReviews}
+            trainings={hrTrainings}
+            disciplinaryRecords={hrDisciplinaryRecords}
+            commissionEntries={commissionEntries}
+            workSchedules={workSchedules}
+            serviceSchedules={serviceSchedules}
+            serviceOrders={orders}
+            hrSettings={hrSettings}
+            onPreviewPayroll={setSelectedPayrollForPreview}
+            onDownloadPayrollPDF={(p) => handleDownloadPayrollPDF(p, companyInfo)}
+            onNavigateTab={(t) => {
+              setActiveTab(t);
+              setViewState({ type: "list" });
             }}
             showToast={showToast}
           />
@@ -5604,7 +6316,7 @@ function App() {
         return (
           <SchedulesView
             schedules={serviceSchedules}
-            employees={employees}
+            employees={["admin", "gerente", "gestor", "rh"].includes(role) ? employees : mergedDirectoryEmployees}
             clients={clients}
             leaveRequests={leaveRequests}
             workBlocks={workBlocks}
@@ -5740,7 +6452,12 @@ function App() {
             : currentTab === "equipment"
               ? equipment.find((e) => e.id === viewState.id)
               : currentTab === "os"
-                ? orders.find((o) => o.id === viewState.id)
+                ? orders.find((o) => o.id === viewState.id || o.osNumber === viewState.id) ||
+                  allOrders.find((o) => o.id === viewState.id || o.osNumber === viewState.id) ||
+                  (resolvedExternalOrder &&
+                  (resolvedExternalOrder.id === viewState.id || resolvedExternalOrder.osNumber === viewState.id)
+                    ? resolvedExternalOrder
+                    : null)
                 : currentTab === "stock"
                   ? stock.find((s) => s.id === viewState.id)
                   : currentTab === "finance"
@@ -5791,6 +6508,9 @@ function App() {
             employee={initialData as Employee}
             employees={employees}
             users={users}
+            departments={departments}
+            jobRoles={jobRoles}
+            workSchedules={workSchedules}
             onSave={async (data, shouldGoBack = true) => {
               if (viewState.type === "edit") {
                 await handleUpdate(viewState.id, data, shouldGoBack);
@@ -5810,7 +6530,7 @@ function App() {
           onBack={handleBack}
           onSave={
             viewState.type === "edit"
-              ? (data) => handleUpdate(viewState.id, data)
+              ? (data) => handleUpdate((initialData as any)?.id || viewState.id, data)
               : handleSave
           }
           initialData={initialData}
@@ -5821,8 +6541,34 @@ function App() {
 
     if (viewState.type === "detail") {
       if (activeTab === "os") {
-        const order = orders.find((o) => o.id === viewState.id);
-        const client = clients.find((c) => c.id === order?.clientId);
+        const order =
+          orders.find((o) => o.id === viewState.id || o.osNumber === viewState.id) ||
+          allOrders.find((o) => o.id === viewState.id || o.osNumber === viewState.id) ||
+          (resolvedExternalOrder &&
+          (resolvedExternalOrder.id === viewState.id || resolvedExternalOrder.osNumber === viewState.id)
+            ? resolvedExternalOrder
+            : undefined);
+        const client = order
+          ? clients.find((c) => c.id === order.clientId) ||
+            allClients.find((c) => c.id === order.clientId) ||
+            (resolvedExternalClient && resolvedExternalClient.id === order.clientId
+              ? resolvedExternalClient
+              : undefined) ||
+            ({
+              id: order.clientId || `fallback_${order.id}`,
+              name: order.clientName || "Cliente",
+              phone: (order as any).clientPhone || "",
+              whatsapp: (order as any).clientPhone || "",
+              email: "",
+              nif: "",
+              province: "",
+              neighborhood: "",
+              address: "",
+              clientType: "singular",
+              companyId: order.companyId || "amatec",
+              createdAt: order.createdAt || new Date().toISOString(),
+            } as Client)
+          : undefined;
         if (order && client)
           return (
             <OSDetail
@@ -5869,6 +6615,28 @@ function App() {
               }
             />
           );
+        if (resolvingExternalOrder) {
+          return (
+            <div className="bg-white dark:bg-slate-900 rounded-3xl p-10 text-center border border-slate-100 dark:border-slate-800 shadow-sm">
+              <p className="text-sm font-bold text-slate-600 dark:text-slate-300">
+                A carregar Ordem de Serviço...
+              </p>
+            </div>
+          );
+        }
+        return (
+          <div className="bg-white dark:bg-slate-900 rounded-3xl p-10 text-center border border-slate-100 dark:border-slate-800 shadow-sm space-y-4">
+            <p className="text-base font-bold text-slate-800 dark:text-white">
+              Ordem de Serviço não encontrada.
+            </p>
+            <button
+              onClick={handleBack}
+              className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 transition-colors"
+            >
+              Voltar às Ordens de Serviço
+            </button>
+          </div>
+        );
       }
       if (activeTab === "clients") {
         const client = clients.find((c) => c.id === viewState.id);
@@ -5925,6 +6693,58 @@ function App() {
               onUpdate={(data) => handleUpdate(equip.id, data)}
               onDelete={() => handleDelete(equip.id)}
               onEdit={() => setViewState({ type: "edit", id: equip.id })}
+            />
+          );
+      }
+      if (activeTab === "employees" || (viewState as any).tab === "employees") {
+        const emp = employees.find((e) => e.id === viewState.id);
+        if (emp)
+          return (
+            <EmployeeDetailView
+              employee={emp}
+              employees={employees}
+              users={users}
+              departments={departments}
+              jobRoles={jobRoles}
+              workSchedules={workSchedules}
+              contracts={employeeContracts}
+              payrolls={payrolls}
+              advances={payrollAdvances}
+              attendance={attendance}
+              leaveRequests={leaveRequests}
+              performanceReviews={performanceReviews}
+              trainings={hrTrainings}
+              disciplinaryRecords={hrDisciplinaryRecords}
+              commissionEntries={commissionEntries}
+              orders={orders}
+              serviceSchedules={serviceSchedules}
+              hrSettings={hrSettings}
+              onBack={handleBack}
+              onEdit={(id) => setViewState({ type: "edit", id, tab: "employees" })}
+              onGeneratePayroll={(id) => {
+                setActiveTab("payroll");
+                setViewState({ type: "add", initialData: { employeeId: id } });
+              }}
+              onPreviewPayroll={setSelectedPayrollForPreview}
+              onDownloadPayrollPDF={(p) => handleDownloadPayrollPDF(p, companyInfo)}
+              onOpenAttendance={() => {
+                setActiveTab("attendance");
+                setViewState({ type: "list" });
+              }}
+              onOpenOccupationalHealth={() => {
+                setActiveTab("occupational_health");
+                setViewState({ type: "list" });
+              }}
+              onOpenHRSubTab={(subTab) => {
+                setActiveTab("hr");
+                setViewState({
+                  type: "list",
+                  initialData: { hrSubTab: subTab, hrSubTabKey: Date.now() },
+                });
+              }}
+              onUpdateStatus={async (id, updates) => {
+                await handleUpdate(id, updates, false, "employees");
+              }}
             />
           );
       }
@@ -6656,6 +7476,10 @@ function App() {
           employees={employees}
           performanceReviews={performanceReviews}
           leaveRequests={leaveRequests}
+          attendance={attendance}
+          payrolls={payrolls}
+          trainings={hrTrainings}
+          disciplinaryRecords={hrDisciplinaryRecords}
           onClose={() => setAiHRModalOpen(false)}
         />
       )}

@@ -127,9 +127,10 @@ async function scanCollectionWithNormalization(
   variants: string[],
   limitCount: number,
 ): Promise<{ id: string; data: Record<string, any>; ref: any } | null> {
-  let snap: any = null;
+  let orderedSnap: any = null;
+  let ranUnorderedFallback = false;
   try {
-    snap = await adminDb
+    orderedSnap = await adminDb
       .collection(collectionName)
       .orderBy("createdAt", "desc")
       .limit(limitCount)
@@ -139,7 +140,8 @@ async function scanCollectionWithNormalization(
       throw err;
     }
     try {
-      snap = await adminDb.collection(collectionName).limit(limitCount).get();
+      orderedSnap = await adminDb.collection(collectionName).limit(limitCount).get();
+      ranUnorderedFallback = true;
     } catch (fallbackErr: any) {
       if (isAdminPermissionError(fallbackErr)) {
         throw fallbackErr;
@@ -148,16 +150,65 @@ async function scanCollectionWithNormalization(
     }
   }
 
-  if (!snap || snap.empty) return null;
+  if (orderedSnap && !orderedSnap.empty) {
+    for (const d of orderedSnap.docs) {
+      const data = d.data() || {};
+      if (matchesPortalRecord({ id: d.id, ...data }, rawTerm, variants)) {
+        return { id: d.id, data, ref: d.ref };
+      }
+    }
+  }
 
-  for (const d of snap.docs) {
-    const data = d.data() || {};
-    if (matchesPortalRecord({ id: d.id, ...data }, rawTerm, variants)) {
-      return { id: d.id, data, ref: d.ref };
+  // Fallback sem orderBy("createdAt") porque documentos sem createdAt são excluídos do índice ordenado no Firestore
+  if (!ranUnorderedFallback) {
+    try {
+      const unorderedSnap = await adminDb.collection(collectionName).limit(limitCount).get();
+      if (unorderedSnap && !unorderedSnap.empty) {
+        for (const d of unorderedSnap.docs) {
+          const data = d.data() || {};
+          if (matchesPortalRecord({ id: d.id, ...data }, rawTerm, variants)) {
+            return { id: d.id, data, ref: d.ref };
+          }
+        }
+      }
+    } catch (fallbackErr: any) {
+      if (isAdminPermissionError(fallbackErr)) {
+        throw fallbackErr;
+      }
     }
   }
 
   return null;
+}
+
+async function resolveLinkedOrderIfConverted(
+  adminDb: any,
+  sched: { id: string; data: Record<string, any>; ref: any },
+): Promise<PortalLookupResult> {
+  const linkedOrderId = typeof sched.data?.serviceOrderId === "string" ? sched.data.serviceOrderId.trim() : "";
+  if (linkedOrderId && !linkedOrderId.includes("/")) {
+    try {
+      const linkedSnap = await adminDb.collection("serviceOrders").doc(linkedOrderId).get();
+      if (linkedSnap && linkedSnap.exists) {
+        return {
+          foundDoc: { id: linkedSnap.id, ...(linkedSnap.data() || {}) },
+          docRef: linkedSnap.ref,
+          docType: "order",
+          collectionName: "serviceOrders",
+        };
+      }
+    } catch (err: any) {
+      if (isAdminPermissionError(err)) {
+        throw err;
+      }
+    }
+  }
+  return {
+    foundDoc: { id: sched.id, ...sched.data },
+    docRef: sched.ref,
+    docType: "schedule",
+    collectionName: "serviceSchedules",
+  };
 }
 
 /**
@@ -197,12 +248,7 @@ export async function lookupPortalRecordServer(
     variants,
   );
   if (schedMatch) {
-    return {
-      foundDoc: { id: schedMatch.id, ...schedMatch.data },
-      docRef: schedMatch.ref,
-      docType: "schedule",
-      collectionName: "serviceSchedules",
-    };
+    return await resolveLinkedOrderIfConverted(adminDb, schedMatch);
   }
 
   // 3. Procurar em bookings
@@ -246,12 +292,7 @@ export async function lookupPortalRecordServer(
     150,
   );
   if (scanSched) {
-    return {
-      foundDoc: { id: scanSched.id, ...scanSched.data },
-      docRef: scanSched.ref,
-      docType: "schedule",
-      collectionName: "serviceSchedules",
-    };
+    return await resolveLinkedOrderIfConverted(adminDb, scanSched);
   }
 
   const scanBook = await scanCollectionWithNormalization(

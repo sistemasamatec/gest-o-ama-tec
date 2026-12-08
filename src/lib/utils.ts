@@ -1,7 +1,8 @@
 import { generateSAFT, downloadSAFT } from './saftExport';
 import * as XLSX from 'xlsx';
-import { Employee, Payroll, Invoice, CompanyInfo } from '../types';
+import { Employee, Payroll, Invoice, CompanyInfo, HRSettings } from '../types';
 import { calculateIrt, PAYROLL_CONSTANTS } from '../constants/payrollRules';
+import { calculatePayrollDetailed } from './payrollEngine';
 import { auth } from '../firebase';
 
 export const safeOpen = (url: string, target: string = '_blank') => {
@@ -54,87 +55,77 @@ export const calculatePayroll = (
   isParticipative: boolean,
   reportQuality: number,
   commissionAmount: number = 0,
-  otherDiscounts: number = 0
+  otherDiscounts: number = 0,
+  options?: {
+    overtimeHours?: number;
+    lateMinutes?: number;
+    advanceDeduction?: number;
+    otherBonuses?: number;
+    settings?: Partial<HRSettings>;
+  }
 ) => {
-  const base = employee.baseSalary || 0;
-  const workDays = employee.workDays || 22; // Default to 22 if not set
+  const result = calculatePayrollDetailed(
+    {
+      employee,
+      revenueGenerated: revenue,
+      absences,
+      isPunctual,
+      isParticipative,
+      reportQuality,
+      commissionAmount,
+      otherDiscounts,
+      overtimeHours: options?.overtimeHours,
+      lateMinutes: options?.lateMinutes,
+      advanceDeduction: options?.advanceDeduction,
+      otherBonuses: options?.otherBonuses,
+    },
+    options?.settings,
+  );
 
-  // Bonus logic (calculated on nominal base):
-  let revenueBonus = 0;
-  if (revenue >= 150000) revenueBonus = 5;
-  else if (revenue >= 75000) revenueBonus = 2.5;
-  
-  // + Pontualidade 2%
-  const punctualityBonus = isPunctual ? 2 : 0;
-  
-  // + Participação 2%
-  const participationBonus = isParticipative ? 2 : 0;
-  
-  // + Qualidade relatório (1–5%)
-  const qualityBonus = reportQuality;
-  
-  const totalBonusPercentage = Math.min(10, revenueBonus + punctualityBonus + participationBonus + qualityBonus);
-  
-  const bonusAmount = (base * totalBonusPercentage) / 100;
-  
-  const food = employee.foodSubsidy || 0;
-  const transport = employee.transportSubsidy || 0;
-  const others = employee.otherSubsidies || employee.allowances || 0;
-
-  // Use completely nominal values for gross salary
-  const grossSalary = base + food + transport + others + bonusAmount + commissionAmount;
-  
-  // Angola specific INSS calculation on nominal values
-  const inssBase = base + others + bonusAmount + commissionAmount;
-  const inssEmployee = inssBase * PAYROLL_CONSTANTS.INSS_EMPLOYEE_RATE;
-  const inssEmployer = inssBase * PAYROLL_CONSTANTS.INSS_EMPLOYER_RATE;
-
-  // Angola specific IRT calculation on nominal values (subsuming INSS Employee 3%)
-  const taxableFood = Math.max(0, food - PAYROLL_CONSTANTS.FOOD_SUBSIDY_EXEMPTION);
-  const taxableTransport = Math.max(0, transport - PAYROLL_CONSTANTS.TRANSPORT_SUBSIDY_EXEMPTION);
-  const taxableSalary = inssBase - inssEmployee + taxableFood + taxableTransport;
-  
-  const irt = calculateIrt(taxableSalary);
-  
-  // Calculate absence deduction on base salary only
-  const absenceDeduction = (base / workDays) * absences;
-  
-  // Deduct INSS, IRT, absenceDeduction, and otherDiscounts directly from the final net salary
-  const netSalary = grossSalary - inssEmployee - irt - otherDiscounts - absenceDeduction;
-  
   return {
-    bonusPercentage: totalBonusPercentage,
-    grossSalary,
-    inssEmployee,
-    taxableSalary,
-    irt,
-    netSalary,
-    inssEmployer,
-    absenceDeduction,
-    commissionAmount,
-    otherDiscounts
+    bonusPercentage: result.bonusPercentage,
+    grossSalary: result.grossSalary,
+    inssEmployee: result.inssEmployee,
+    taxableSalary: result.taxableSalary,
+    irt: result.irt,
+    netSalary: result.netSalary,
+    inssEmployer: result.inssEmployer,
+    absenceDeduction: result.absenceDeduction,
+    lateDeduction: result.lateDeduction,
+    advanceDeduction: result.advanceDeduction,
+    overtimeAmount: result.overtimeAmount,
+    commissionAmount: result.commissionAmount,
+    otherDiscounts: result.otherDiscounts,
+    calculationBreakdown: result.breakdown,
   };
 };
 
 export const exportPayrollToExcel = (payrolls: Payroll[]) => {
   const worksheet = XLSX.utils.json_to_sheet(payrolls.map(p => ({
+    "Mês": p.month,
     "Nome": p.employeeName,
+    "NIF / BI": p.employeeNif || "-",
     "Salário Base": p.baseSalary,
     "Subsídio Alimentação": p.foodSubsidy,
     "Subsídio Transporte": p.transportSubsidy,
     "Outros Subsídios": p.otherSubsidies,
-    "Receita Gerada (Semanal)": p.revenueGenerated,
+    "Comissões (OS)": p.commissionAmount || 0,
+    "Horas Extras (Kz)": p.overtimeAmount || 0,
+    "Receita Gerada": p.revenueGenerated,
     "Faltas (Nº)": p.absences,
     "Pontualidade": p.isPunctual ? "Sim" : "Não",
     "Participação": p.isParticipative ? "Sim" : "Não",
     "Qualidade Relatório (%)": p.reportQuality,
     "Bónus (%)": p.bonusPercentage,
     "Salário Bruto": p.grossSalary,
-    "INSS (3%)": p.inssEmployee,
-    "Salário Tributável": p.taxableSalary,
-    "IRT (Estimado 10%)": p.irt,
+    "INSS Trab. (3%)": p.inssEmployee,
+    "Matéria Colectável": p.taxableSalary,
+    "IRT (OGE 2026)": p.irt,
+    "Adiantamentos": p.advanceDeduction || 0,
+    "Outros Descontos": (p.otherDiscounts || 0) + (p.absenceDeduction || 0) + (p.lateDeduction || 0),
     "Salário Líquido": p.netSalary,
-    "INSS Empregador (8%)": p.inssEmployer
+    "INSS Empregador (8%)": p.inssEmployer,
+    "Estado": p.status || (p.transactionId ? "pago" : "rascunho")
   })));
   
   const workbook = XLSX.utils.book_new();

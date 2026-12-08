@@ -50,12 +50,41 @@ function createMockAdminDb(collections: Record<string, MockDoc[]>) {
         },
       });
 
+      const makeOrderedQuery = (orderField: string, maxLimit?: number) => ({
+        where(field: string, op: string, value: any) {
+          return makeQuery([{ field, op, value }], maxLimit);
+        },
+        orderBy(f: string) {
+          return makeOrderedQuery(f, maxLimit);
+        },
+        limit(n: number) {
+          return makeOrderedQuery(orderField, n);
+        },
+        async get() {
+          // Simula o comportamento real do Firestore: orderBy exclui documentos sem o campo
+          let matched = rows.filter((row) => row.data[orderField] !== undefined);
+          if (typeof maxLimit === "number") {
+            matched = matched.slice(0, maxLimit);
+          }
+          const docs = matched.map((m) => ({
+            id: m.id,
+            exists: true,
+            ref: { id: m.id, colName },
+            data: () => ({ ...m.data }),
+          }));
+          return {
+            empty: docs.length === 0,
+            docs,
+          };
+        },
+      });
+
       return {
         where(field: string, op: string, value: any) {
           return makeQuery([{ field, op, value }]);
         },
-        orderBy() {
-          return makeQuery([]);
+        orderBy(field: string) {
+          return makeOrderedQuery(field);
         },
         limit(n: number) {
           return makeQuery([], n);
@@ -117,6 +146,51 @@ describe("Server Portal Lookup (lookupPortalRecordServer & resolvePortalClientCo
     const contact = await resolvePortalClientContact(adminDb, res?.foundDoc);
     expect(contact.clientPhone).toBe("923456789");
     expect(contact.clientName).toBe("Maria João");
+  });
+
+  it("locates legacy orders without createdAt, mixed-case doc IDs, and schedules converted to OS", async () => {
+    const adminDb = createMockAdminDb({
+      serviceOrders: [
+        {
+          id: "OsMixedCaseId99",
+          data: {
+            osNumber: "OS - ATPS 2026 / 0077",
+            clientId: "cli_legacy",
+          },
+        },
+        {
+          id: "os_from_sched",
+          data: {
+            osNumber: "OS-ATPS2026/0088",
+            clientId: "cli_1",
+            createdAt: "2026-06-01T10:00:00Z",
+          },
+        },
+      ],
+      serviceSchedules: [
+        {
+          id: "sched_conv",
+          data: {
+            scheduleNumber: "AG-2026/0088",
+            serviceOrderId: "os_from_sched",
+            clientId: "cli_1",
+          },
+        },
+      ],
+      bookings: [],
+    });
+
+    const byMixedId = await lookupPortalRecordServer(adminDb, "OsMixedCaseId99");
+    expect(byMixedId?.foundDoc.id).toBe("OsMixedCaseId99");
+    expect(byMixedId?.docType).toBe("order");
+
+    const byLegacySpacing = await lookupPortalRecordServer(adminDb, "OS-ATPS2026/0077");
+    expect(byLegacySpacing?.foundDoc.id).toBe("OsMixedCaseId99");
+
+    const byConvertedSched = await lookupPortalRecordServer(adminDb, "AG-2026/0088");
+    expect(byConvertedSched?.docType).toBe("order");
+    expect(byConvertedSched?.collectionName).toBe("serviceOrders");
+    expect(byConvertedSched?.foundDoc.id).toBe("os_from_sched");
   });
 
   it("falls back to serviceSchedules and bookings when OS does not exist yet", async () => {

@@ -11,7 +11,7 @@ import {
 } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
 import { db, auth } from '../firebase';
-import { AttendanceAction } from '../types';
+import { AttendanceAction, ServiceOrder, ServiceSchedule } from '../types';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { MapContainer, TileLayer, Marker, Popup, Circle, Polyline } from 'react-leaflet';
@@ -69,6 +69,8 @@ interface GeoTimeTrackingViewProps {
   currentUserData: any;
   darkMode: boolean;
   loading?: boolean;
+  serviceOrders?: ServiceOrder[];
+  serviceSchedules?: ServiceSchedule[];
 }
 
 export function GeoTimeTrackingSkeleton() {
@@ -141,7 +143,13 @@ export function GeoTimeTrackingSkeleton() {
 
 export const PontoGeoSkeleton = GeoTimeTrackingSkeleton;
 
-export function GeoTimeTrackingView({ currentUserData, darkMode, loading: externalLoading }: GeoTimeTrackingViewProps) {
+export function GeoTimeTrackingView({
+  currentUserData,
+  darkMode,
+  loading: externalLoading,
+  serviceOrders = [],
+  serviceSchedules = [],
+}: GeoTimeTrackingViewProps) {
   const [activeTab, setActiveTab] = useState<'registo' | 'historico' | 'ao_vivo' | 'dashboard' | 'config'>('registo');
   const [geoConfig, setGeoConfig] = useState<GeoConfigState>(DEFAULT_CONFIG);
   const [loadingConfig, setLoadingConfig] = useState(true);
@@ -271,7 +279,13 @@ export function GeoTimeTrackingView({ currentUserData, darkMode, loading: extern
               exit={{ opacity: 0, y: -10 }}
               transition={{ duration: 0.2 }}
             >
-               <TimeTracker currentUserData={currentUserData} darkMode={darkMode} geoConfig={geoConfig} />
+               <TimeTracker
+                 currentUserData={currentUserData}
+                 darkMode={darkMode}
+                 geoConfig={geoConfig}
+                 serviceOrders={serviceOrders}
+                 serviceSchedules={serviceSchedules}
+               />
             </motion.div>
           )}
           
@@ -337,8 +351,9 @@ function useLiveTracking(currentUserData: any) {
   const watchIdRef = useRef<number | null>(null);
   const lastWriteTimeRef = useRef<number>(0);
 
-  const techId = currentUserData?.id || auth.currentUser?.uid;
+  const techId = auth.currentUser?.uid || currentUserData?.uid || currentUserData?.id;
   const techName = currentUserData?.name || auth.currentUser?.displayName || 'Técnico';
+  const companyId = currentUserData?.companyId || 'amatec';
 
   useEffect(() => {
     if (!techId) return;
@@ -378,6 +393,9 @@ function useLiveTracking(currentUserData: any) {
         lastWriteTimeRef.current = now;
         try {
           await setDoc(doc(db, 'live_locations', techId), {
+            companyId,
+            userId: techId,
+            employeeUserId: techId,
             technicianId: techId,
             technicianName: techName,
             lat: pos.coords.latitude,
@@ -417,6 +435,9 @@ function useLiveTracking(currentUserData: any) {
     lastWriteTimeRef.current = Date.now();
     try {
       await setDoc(doc(db, 'live_locations', techId), {
+        companyId,
+        userId: techId,
+        employeeUserId: techId,
         technicianId: techId,
         technicianName: techName,
         lat: initialPos.coords.latitude,
@@ -440,6 +461,10 @@ function useLiveTracking(currentUserData: any) {
     setIsTracking(false);
     try {
       await setDoc(doc(db, 'live_locations', techId), {
+        companyId,
+        userId: techId,
+        employeeUserId: techId,
+        technicianId: techId,
         isActive: false,
         timestamp: new Date().toISOString()
       }, { merge: true });
@@ -643,7 +668,19 @@ function LiveTechniciansMapView({ darkMode }: { darkMode: boolean }) {
 // Sub-components
 // ----------------------------------------------------------------------
 
-function TimeTracker({ currentUserData, darkMode, geoConfig }: { currentUserData: any; darkMode: boolean; geoConfig: GeoConfigState }) {
+function TimeTracker({
+  currentUserData,
+  darkMode,
+  geoConfig,
+  serviceOrders = [],
+  serviceSchedules = [],
+}: {
+  currentUserData: any;
+  darkMode: boolean;
+  geoConfig: GeoConfigState;
+  serviceOrders?: ServiceOrder[];
+  serviceSchedules?: ServiceSchedule[];
+}) {
   const liveTracking = useLiveTracking(currentUserData);
   const [time, setTime] = useState(new Date());
   const [location, setLocation] = useState<{lat: number; lng: number; acc: number} | null>(null);
@@ -655,6 +692,34 @@ function TimeTracker({ currentUserData, darkMode, geoConfig }: { currentUserData
   
   const [distance, setDistance] = useState<number | null>(null);
   const [isWithinGeofence, setIsWithinGeofence] = useState<boolean>(true);
+  const [workContext, setWorkContext] = useState<'sede' | 'campo_os'>('sede');
+  const [selectedOSId, setSelectedOSId] = useState<string>('');
+
+  const activeFieldOrders = React.useMemo(() => {
+    const userNameNorm = String(currentUserData?.name || '').trim().toLowerCase();
+    const userId = String(currentUserData?.id || currentUserData?.uid || auth.currentUser?.uid || '');
+    return serviceOrders.filter((os) => {
+      if (['Finalizado', 'Entregue', 'Cancelado', 'Concluído'].includes(os.status)) return false;
+      const assignedToUser =
+        !userNameNorm ||
+        os.technician?.trim().toLowerCase() === userNameNorm ||
+        os.secondaryTechnician?.trim().toLowerCase() === userNameNorm ||
+        (Array.isArray(os.team) &&
+          os.team.some((m) => m.id === userId || m.name?.trim().toLowerCase() === userNameNorm));
+      return assignedToUser || os.serviceType === 'externo';
+    });
+  }, [serviceOrders, currentUserData]);
+
+  const userRoleNorm = String(currentUserData?.role || '').toLowerCase();
+  const hasFieldAuthorization =
+    activeFieldOrders.length > 0 ||
+    serviceSchedules.some(
+      (s) =>
+        s.locationType !== 'instalacoes_amatec' &&
+        (s.technicianId === currentUserData?.id ||
+          s.technicianName?.trim().toLowerCase() === String(currentUserData?.name || '').trim().toLowerCase()),
+    ) ||
+    ['tecnico', 'admin', 'gerente'].includes(userRoleNorm);
 
   // Real-time clock
   useEffect(() => {
@@ -753,8 +818,10 @@ function TimeTracker({ currentUserData, darkMode, geoConfig }: { currentUserData
       return;
     }
 
-    if (geoConfig.enabled && geoConfig.blockOutside && !isWithinGeofence) {
-      toast.error(`Registo bloqueado: Encontra-se fora do perímetro autorizado da sede (${Math.round(distance || 0)}m de distância). O raio máximo permitido é de ${geoConfig.radius}m.`);
+    const allowFieldBypass = workContext === 'campo_os' && hasFieldAuthorization;
+
+    if (geoConfig.enabled && geoConfig.blockOutside && !isWithinGeofence && !allowFieldBypass) {
+      toast.error(`Registo bloqueado: Encontra-se fora do perímetro autorizado da sede (${Math.round(distance || 0)}m de distância). O raio máximo permitido é de ${geoConfig.radius}m. Se está em atendimento externo, selecione "Serviço Externo / Campo (OS)".`);
       return;
     }
     
@@ -771,24 +838,40 @@ function TimeTracker({ currentUserData, darkMode, geoConfig }: { currentUserData
       }
 
       const calculatedDistance = distance !== null ? Math.round(distance) : 0;
+      const chosenOS = activeFieldOrders.find((o) => o.id === selectedOSId);
 
       // Create record
+      const uid = auth.currentUser?.uid || currentUserData?.uid || currentUserData?.id || 'unknown';
       const record = {
         companyId: currentUserData?.companyId || 'amatec',
-        userId: currentUserData?.id || auth.currentUser?.uid || 'unknown',
+        userId: uid,
+        employeeUserId: uid,
         userName: currentUserData?.name || auth.currentUser?.displayName || 'Desconhecido',
         action: actionType,
         timestamp: new Date().toISOString(),
         latitude: currentPos.lat,
         longitude: currentPos.lng,
         accuracy: currentPos.acc,
-        address: geoConfig.enabled && isWithinGeofence ? geoConfig.address : "Registo Externo / No Campo", 
+        address:
+          workContext === 'campo_os'
+            ? `Campo / OS ${chosenOS?.osNumber || 'Externa'}`
+            : geoConfig.enabled && isWithinGeofence
+              ? geoConfig.address
+              : "Registo Externo / No Campo",
+        workContext,
+        serviceOrderId: chosenOS?.id || '',
+        osNumber: chosenOS?.osNumber || '',
         device: navigator.userAgent.includes('Mobile') ? 'Telemóvel' : 'Computador',
         browser: 'Navegador Web', 
         os: navigator.userAgent,
         isWithinGeofence, 
         distanceToGeofence: calculatedDistance,
-        status: (geoConfig.enabled && !isWithinGeofence) ? 'fora_da_cerca' : 'valid',
+        status:
+          workContext === 'campo_os'
+            ? 'campo_os'
+            : (geoConfig.enabled && !isWithinGeofence)
+              ? 'fora_da_cerca'
+              : 'valid',
         photoUrl,
         createdAt: new Date().toISOString(),
       };
@@ -831,7 +914,8 @@ function TimeTracker({ currentUserData, darkMode, geoConfig }: { currentUserData
     }
   };
 
-  const isBlocked = geoConfig.enabled && geoConfig.blockOutside && !isWithinGeofence;
+  const allowFieldBypass = workContext === 'campo_os' && hasFieldAuthorization;
+  const isBlocked = geoConfig.enabled && geoConfig.blockOutside && !isWithinGeofence && !allowFieldBypass;
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -928,10 +1012,62 @@ function TimeTracker({ currentUserData, darkMode, geoConfig }: { currentUserData
           <div className="mb-6 p-4 rounded-xl bg-amber-50 dark:bg-amber-950/20 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-900 flex items-start gap-3">
             <ShieldAlert className="shrink-0 mt-0.5 animate-pulse text-amber-500" size={18} />
             <div className="text-sm">
-              <span className="font-bold">Registo Bloqueado:</span> Está localizado a {Math.round(distance || 0)}m da sede. A política de Cerca Virtual impede registos fora da área autorizada de {geoConfig.radius}m.
+              <span className="font-bold">Registo Bloqueado na Sede:</span> Está localizado a {Math.round(distance || 0)}m da sede. Para trabalho externo ou visita técnica, selecione o modo <strong>Serviço Externo / Campo (OS)</strong> abaixo.
             </div>
           </div>
         )}
+
+        {/* Work Context Selector (Sede vs Campo / OS) */}
+        <div className="mb-5 p-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+              Contexto do Ponto
+            </span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setWorkContext('sede')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  workContext === 'sede'
+                    ? 'bg-brand-500 text-white shadow-sm'
+                    : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                Sede / Oficina
+              </button>
+              <button
+                type="button"
+                onClick={() => setWorkContext('campo_os')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  workContext === 'campo_os'
+                    ? 'bg-brand-500 text-white shadow-sm'
+                    : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                Serviço Externo / Campo (OS)
+              </button>
+            </div>
+          </div>
+          {workContext === 'campo_os' && (
+            <div className="flex flex-col sm:flex-row gap-2 items-start sm:items-center">
+              <select
+                value={selectedOSId}
+                onChange={(e) => setSelectedOSId(e.target.value)}
+                className="w-full sm:flex-1 p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold outline-none"
+              >
+                <option value="">-- Vincular Ordem de Serviço (Opcional) --</option>
+                {activeFieldOrders.map((os) => (
+                  <option key={os.id} value={os.id}>
+                    {os.osNumber} • {os.clientName} ({os.status})
+                  </option>
+                ))}
+              </select>
+              <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                Permitido fora da cerca da sede
+              </span>
+            </div>
+          )}
+        </div>
 
         {/* Selfie Capture (Optional / Mandatory) */}
         <div className="mb-6 flex flex-col sm:flex-row items-start sm:items-center gap-4 p-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800">
@@ -1099,9 +1235,10 @@ function TimeHistory({ currentUserData, darkMode }: { currentUserData: any; dark
   useEffect(() => {
     async function loadLogs() {
       try {
+        const uid = auth.currentUser?.uid || currentUserData?.uid || currentUserData?.id;
         const q = query(
           collection(db, 'geo_attendance'), 
-          where('userId', '==', currentUserData?.id || auth.currentUser?.uid),
+          where('userId', '==', uid),
           orderBy('createdAt', 'desc')
         );
         
@@ -1444,7 +1581,7 @@ function GeoConfig({ darkMode, geoConfig }: { darkMode: boolean; geoConfig: GeoC
 
     setIsSaving(true);
     try {
-      await setDoc(doc(db, 'geo_settings', 'config'), formData);
+      await setDoc(doc(db, 'geo_settings', 'config'), { ...formData, companyId: 'amatec' });
       toast.success("Configurações de Geolocalização salvas com sucesso!");
     } catch (err: any) {
       console.error(err);

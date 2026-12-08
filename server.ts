@@ -3,9 +3,11 @@ import path from "path";
 import dotenv from "dotenv";
 import crypto from "crypto";
 import { Resend } from "resend";
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, Type } from "@google/genai";
 import { getAdminAuth, getAdminFirestore, isServiceAccountConfigured, diagnoseServiceAccountCredentials } from "./src/lib/firebaseAdmin.ts";
+import firebaseConfig from "./firebase-applet-config.json" with { type: "json" };
 import { registerFileRoutes } from "./server/lib/files/fileRoutes.ts";
+import { registerRecruitmentRoutes } from "./server/lib/recruitment/careersRoutes.ts";
 import admin from "firebase-admin";
 import rateLimit from "express-rate-limit";
 import { 
@@ -97,21 +99,61 @@ export async function createApiApp(): Promise<express.Express> {
 
   // --- ENVIO DE FICHEIROS (Supabase Storage privado, via servidor) ---
   registerFileRoutes(app, {
-    verifyIdToken: (token) => adminAuth.verifyIdToken(token),
-    getUserProfile: async (uid) => {
-      const snap = await adminDb.collection("users").doc(uid).get();
-      if (!snap.exists) return null;
-      const d = snap.data() || {};
-      return {
-        role: d.role,
-        isSuperAdmin: d.isSuperAdmin === true,
-        active: !(d.active === false || d.disabled === true || d.status === "inactive"),
-      };
+    verifyIdToken: (token) => adminAuth.verifyIdToken(token) as any,
+    getUserProfile: async (uid, idToken) => {
+      if (isServiceAccountConfigured()) {
+        try {
+          const snap = await adminDb.collection("users").doc(uid).get();
+          if (snap.exists) {
+            const d = snap.data() || {};
+            return {
+              role: d.role || d.perfil || d.funcao || d.profile,
+              isSuperAdmin: d.isSuperAdmin === true,
+              active: !(d.active === false || d.disabled === true || d.status === "inactive"),
+            };
+          }
+        } catch (e: any) {
+          console.warn("[files] Admin Firestore indisponível, tentando REST com token do utilizador:", e?.message || e);
+        }
+      }
+
+      // Fallback seguro sem IAM: lê o próprio documento users/{uid} na base nomeada usando o token Firebase verificado do utilizador
+      if (idToken && firebaseConfig.projectId) {
+        try {
+          const dbId = encodeURIComponent(firebaseConfig.firestoreDatabaseId || "(default)");
+          const restUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebaseConfig.projectId)}/databases/${dbId}/documents/users/${encodeURIComponent(uid)}`;
+          const resp = await fetch(restUrl, {
+            headers: { Authorization: `Bearer ${idToken}` },
+          });
+          if (resp.ok) {
+            const json: any = await resp.json().catch(() => null);
+            const f = json?.fields || {};
+            const str = (field: any) => (typeof field?.stringValue === "string" ? field.stringValue : undefined);
+            const bool = (field: any) => (typeof field?.booleanValue === "boolean" ? field.booleanValue : undefined);
+            const role = str(f.role) || str(f.perfil) || str(f.funcao) || str(f.profile);
+            const status = str(f.status);
+            return {
+              role,
+              isSuperAdmin: bool(f.isSuperAdmin) === true,
+              active: !(bool(f.active) === false || bool(f.disabled) === true || status === "inactive"),
+            };
+          }
+        } catch (restErr: any) {
+          console.warn("[files] Fallback REST para perfil falhou:", restErr?.message || restErr);
+        }
+      }
+      return null;
     },
-    masterAdminEmails: (process.env.AGT_MASTER_ADMIN_EMAILS || "")
-      .split(",")
-      .map((e) => e.trim().toLowerCase())
-      .filter(Boolean),
+    masterAdminEmails: Array.from(
+      new Set([
+        "josuefranciscojaime@gmail.com",
+        ...(process.env.AGT_MASTER_ADMIN_EMAILS || "")
+          .split(",")
+          .map((e) => e.trim().toLowerCase())
+          .filter(Boolean),
+      ]),
+    ),
+    managerEmails: ["amatec.electronica@gmail.com"],
   });
 
   // --- CLIENT PORTAL 2.0: CUSTOM TOKEN AUTHENTICATION ENDPOINT ---
@@ -166,6 +208,11 @@ export async function createApiApp(): Promise<express.Express> {
       }
 
       if (!targetClientId && !targetClientPhone && !targetClientWhatsapp) {
+        if (lookupMatch) {
+          return res.status(422).json({
+            error: "Ordem de Serviço encontrada, mas sem contacto telefónico associado para validação. Contacte a assistência Ama Tec.",
+          });
+        }
         return res.status(404).json({ error: "Ordem de Serviço ou Cliente não encontrado." });
       }
 
@@ -919,6 +966,12 @@ export async function createApiApp(): Promise<express.Express> {
   registerTechnicianReviewRoutes(app, {
     store: createFirestoreReviewStore(adminDb),
     verifyIdToken: (token: string) => adminAuth.verifyIdToken(token) as unknown as Promise<Record<string, any>>,
+    requireStaffRole,
+  });
+
+  // --- RECRUTAMENTO ESTRATÉGICO, AMA TEC CARREIRAS & REDES SOCIAIS ---
+  registerRecruitmentRoutes(app, {
+    adminDb,
     requireStaffRole,
   });
 
@@ -2097,8 +2150,18 @@ export async function createApiApp(): Promise<express.Express> {
   // --- 5. AI PROXY (Avoid Leaking API Keys) ---
   app.post("/api/ai/insights", requireStaffRole(["admin", "gerente", "financeiro", "atendente", "tecnico", "gestor", "caixa", "vendedor", "rh"]), async (req, res) => {
     const { type } = req.body;
-    
+    const isRecruitmentAiType =
+      type === "recruitment_cv_analysis" ||
+      type === "recruitment_job_copy" ||
+      type === "recruitment_interview_questions";
+
     if (!process.env.GEMINI_API_KEY) {
+      if (isRecruitmentAiType) {
+        return res.status(503).json({
+          error: "Chave GEMINI_API_KEY não configurada no servidor. Configure nas variáveis de ambiente para usar o Assistente IA de Recrutamento.",
+          code: "ai_not_configured",
+        });
+      }
       console.warn("GEMINI_API_KEY not configured. Mocking AI response.");
       return res.json({ text: "### Diagnóstico do Sistema (Modo de Demonstração)\n\nA chave API da Gemini não está configurada neste ambiente. Por favor, configure a chave `GEMINI_API_KEY` nas definições para ativar a inteligência artificial real." });
     }
@@ -2112,6 +2175,91 @@ export async function createApiApp(): Promise<express.Express> {
           }
         }
       });
+
+      if (type === "recruitment_cv_analysis") {
+        const { candidateProfile = {}, jobContext = {}, cvText = "" } = req.body || {};
+        const prompt = `Analise o perfil do candidato face aos requisitos da vaga da AMA TEC (Angola), produzindo uma avaliação ESTRITAMENTE CONSULTIVA para apoiar a decisão humana do recrutador.
+Regras obrigatórias:
+- Nunca recomende rejeição automática e não utilize critérios discriminatórios (idade, género, estado civil, origem pessoal).
+- Baseie a pontuação orientativa (0-100) exclusivamente em competências técnicas, formação e experiência relevantes para a vaga.
+
+DADOS DA VAGA:
+${JSON.stringify({
+  title: jobContext.title || candidateProfile.position || "Vaga Geral",
+  department: jobContext.departmentName || candidateProfile.department || "Geral",
+  area: jobContext.area || "outro",
+  mandatoryRequirements: jobContext.requirementsMandatory || [],
+  desirableRequirements: jobContext.requirementsDesirable || [],
+  description: jobContext.description || "",
+})}
+
+PERFIL DO CANDIDATO:
+${JSON.stringify({
+  educationLevel: candidateProfile.educationLevel || "",
+  experienceYears: candidateProfile.experienceYears ?? 0,
+  experienceSummary: candidateProfile.experienceSummary || "",
+  skills: candidateProfile.skills || [],
+  notes: candidateProfile.notes || "",
+})}
+
+TEXTO ADICIONAL DO CV / CARTA DE APRESENTAÇÃO:
+${String(cvText || "").slice(0, 6000)}`;
+
+        const aiRes = await aiClient.models.generateContent({
+          model: "gemini-4-hydrogen",
+          contents: prompt,
+          config: {
+            systemInstruction: "Você é um Consultor Sénior de Recrutamento Técnico e RH da Ama Tec em Angola. Responda apenas em Português europeu/angolano formal e objetivo.",
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                summary: { type: Type.STRING, description: "Resumo executivo do perfil em 3-4 frases." },
+                compatibilityScore: { type: Type.INTEGER, description: "Pontuação orientativa de 0 a 100." },
+                strengths: { type: Type.ARRAY, items: { type: Type.STRING }, description: "Pontos fortes objetivos." },
+                gaps: { type: Type.ARRAY, items: { type: Type.STRING }, description: "Lacunas ou pontos a validar em entrevista." },
+                suggestedQuestions: { type: Type.ARRAY, items: { type: Type.STRING }, description: "4 a 6 perguntas técnicas e comportamentais sugeridas para entrevista." },
+                humanDisclaimer: { type: Type.STRING, description: "Nota reforçando que a decisão final é exclusivamente humana." },
+              },
+              required: ["summary", "compatibilityScore", "strengths", "gaps", "suggestedQuestions", "humanDisclaimer"],
+            },
+          },
+        });
+        const parsed = JSON.parse((aiRes.text || "{}").trim());
+        return res.json({
+          analysis: {
+            ...parsed,
+            analyzedAt: new Date().toISOString(),
+            model: "gemini-4-hydrogen",
+          },
+        });
+      }
+
+      if (type === "recruitment_job_copy") {
+        const { jobContext = {}, platform = "linkedin" } = req.body || {};
+        const aiRes = await aiClient.models.generateContent({
+          model: "gemini-4-hydrogen",
+          contents: `Elabore em Português (Angola) uma descrição profissional e atrativa para a rede social "${platform}" e para o portal Ama Tec Carreiras com base nos dados reais desta vaga:
+${JSON.stringify(jobContext)}
+Inclua: título claro, breve contexto da AMA TEC (assistência técnica, tecnologia e comércio geral), principais responsabilidades, requisitos e chamada para ação.`,
+          config: {
+            systemInstruction: "Você é Especialista de Marca Empregadora e RH da Ama Tec em Angola. Não invente benefícios nem salários não fornecidos.",
+          },
+        });
+        return res.json({ text: aiRes.text || "" });
+      }
+
+      if (type === "recruitment_interview_questions") {
+        const { jobContext = {}, candidateProfile = {} } = req.body || {};
+        const aiRes = await aiClient.models.generateContent({
+          model: "gemini-4-hydrogen",
+          contents: `Gere um roteiro estruturado de entrevista (8 a 10 perguntas práticas e comportamentais + critérios de resposta esperada) em Português para a vaga "${jobContext.title || "Técnico"}" (${jobContext.departmentName || "Operações"}), considerando o perfil resumido: ${JSON.stringify(candidateProfile)}.`,
+          config: {
+            systemInstruction: "Você é um Coordenador de Recrutamento Técnico da Ama Tec Angola. Foque em diagnóstico prático, responsabilidade, atendimento e segurança.",
+          },
+        });
+        return res.json({ text: aiRes.text || "" });
+      }
 
       let promptText = "";
       let systemInstructionText = "";
@@ -2185,17 +2333,18 @@ Forneça um relatório profissional e exaustivo em Markdown, atuando como um Con
 **3. Recomendações Estratégicas para Maximização do Lucro:** Plano de ação direto e quantificado para otimização do negócio.`;
         systemInstructionText = "Aja como um Contabilista Sénior Angolano e Perito Fiscal da AGT. Forneça análises profundas, incisivas e totalmente alinhadas com o PGC e legislação fiscal de Angola.";
       } else if (type === "hr") {
-        const { employeeName, role, evaluations = [], absences = 0 } = req.body;
-        promptText = `DADOS DO COLABORADOR:
-Nome: "${employeeName}" (Cargo: "${role}")
+        const { employeeName, role, evaluations = [], absences = 0, hrContext = null } = req.body;
+        promptText = `DADOS DE RECURSOS HUMANOS:
+Alvo: "${employeeName}" (Enquadramento/Cargo: "${role}")
 Avaliações Sistémicas e KPI: ${JSON.stringify(evaluations)}
-Absenteísmo Mensal: ${absences} dias de ausência.
+Faltas / Ausências Registadas: ${absences}
+Contexto Adicional (Métricas Reais ERP / Contratos / Formação): ${JSON.stringify(hrContext)}
 
-Atue como um Diretor de Recursos Humanos com 20 anos de experiência na legislação laboral angolana (Lei Geral do Trabalho - LGT, MAPTSS, INSS, IRT). Elabore um relatório executivo estruturado em Markdown:
-**1. Avaliação Objetiva de Performance e Produtividade:** Tendências de rendimento e contribuição para a empresa.
-**2. Conformidade Laboral e Riscos (LGT / MAPTSS / INSS / IRT):** Gestão de faltas, férias, limites legais e direitos/deveres.
-**3. Recomendações e Ações Disciplinares / Motivacionais:** Passos acionáveis para gestão do colaborador.`;
-        systemInstructionText = "Você é um Diretor de RH Master e perito em Direito Laboral Angolano (LGT). Forneça pareceres executivos rigorosos, fundamentados e acionáveis.";
+Atue como um Diretor de Recursos Humanos com 20 anos de experiência na legislação laboral angolana (Lei Geral do Trabalho - LGT, MAPTSS, INSS, IRT Lei 14/25). Elabore um parecer consultivo estruturado em Markdown (lembrando que decisões finais cabem sempre ao gestor/RH):
+**1. Avaliação Objetiva de Performance, Assiduidade e Produtividade:** Tendências de rendimento e riscos operacionais.
+**2. Conformidade Laboral e Fiscal (LGT / MAPTSS / INSS / IRT):** Gestão de férias, renovação de contratos, formação e obrigações legais.
+**3. Recomendações Práticas para Gestão e Retenção:** Passos acionáveis de formação, reconhecimento ou acompanhamento.`;
+        systemInstructionText = "Você é um Diretor de RH Master e perito em Direito Laboral Angolano (LGT). Forneça pareceres consultivos rigorosos, fundamentados e acionáveis sem nunca propor alterações automáticas sem revisão humana.";
       } else if (type === "manager") {
         const { dashboardData } = req.body;
         promptText = `DADOS TELEMÉTRICOS DO ERP DE GESTÃO DO NEGÓCIO:
@@ -2215,7 +2364,7 @@ Elabore um painel de inteligência de negócio focado em autonomia e rentabilida
       let responseText = "";
       try {
         const response = await aiClient.models.generateContent({
-          model: "gemini-2.5-flash",
+          model: "gemini-4-hydrogen",
           contents: promptText,
           config: {
             systemInstruction: systemInstructionText,
@@ -2223,9 +2372,9 @@ Elabore um painel de inteligência de negócio focado em autonomia e rentabilida
         });
         responseText = response.text || "";
       } catch (geminiErr: any) {
-        console.warn("Primary model gemini-2.5-flash fallback triggered:", geminiErr?.message || geminiErr);
+        console.warn("Primary model gemini-4-hydrogen fallback triggered:", geminiErr?.message || geminiErr);
         const fallbackResponse = await aiClient.models.generateContent({
-          model: "gemini-1.5-flash",
+          model: "gemini-2.5-flash",
           contents: promptText,
           config: {
             systemInstruction: systemInstructionText,

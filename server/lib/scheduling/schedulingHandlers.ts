@@ -544,7 +544,7 @@ export async function createScheduleServer(
           ? "confirmado"
           : "pending";
 
-  const linkedOrderId = payload.serviceOrderId ? String(payload.serviceOrderId).trim() : null;
+  let linkedOrderId = payload.serviceOrderId ? String(payload.serviceOrderId).trim() : null;
   let linkedOrderNumber = payload.serviceOrderNumber ? String(payload.serviceOrderNumber).trim() : null;
 
   const year = new Date().getFullYear();
@@ -559,6 +559,31 @@ export async function createScheduleServer(
     initialStatus !== "rascunho" && teamSummary.technicianIds.length > 0
       ? computeSlotLockKeys(targetCompanyId, teamSummary.technicianIds, scheduledDateIso, endDateIso)
       : [];
+
+  // Pre-resolve optional OS reference (supports both Firestore doc ID and osNumber like OS-ATPS2026/0038)
+  let resolvedLinkedOrderId: string | null = null;
+  if (linkedOrderId) {
+    let foundDirect = false;
+    if (!linkedOrderId.includes("/")) {
+      const directSnap = await adminDb.collection("serviceOrders").doc(linkedOrderId).get();
+      if (directSnap.exists) {
+        resolvedLinkedOrderId = directSnap.id;
+        foundDirect = true;
+      }
+    }
+    if (!foundDirect) {
+      const byNumSnap = await adminDb
+        .collection("serviceOrders")
+        .where("osNumber", "==", linkedOrderId)
+        .limit(1)
+        .get();
+      if (!byNumSnap.empty) {
+        resolvedLinkedOrderId = byNumSnap.docs[0].id;
+      } else {
+        throw new SchedulingHttpError(404, `Ordem de serviço vinculada '${linkedOrderId}' não encontrada.`);
+      }
+    }
+  }
 
   const createdRecord = await adminDb.runTransaction(async (tx: any) => {
     // Verify slot locks inside transaction to prevent concurrent double-booking!
@@ -579,14 +604,15 @@ export async function createScheduleServer(
 
     // Optional OS reference check
     let osRef: any = null;
-    if (linkedOrderId) {
-      osRef = adminDb.collection("serviceOrders").doc(linkedOrderId);
+    if (resolvedLinkedOrderId) {
+      osRef = adminDb.collection("serviceOrders").doc(resolvedLinkedOrderId);
       const osSnap = await tx.get(osRef);
       if (!osSnap.exists) {
         throw new SchedulingHttpError(404, `Ordem de serviço vinculada '${linkedOrderId}' não encontrada.`);
       }
       const osData = osSnap.data() || {};
-      linkedOrderNumber = osData.osNumber || linkedOrderNumber || linkedOrderId;
+      linkedOrderId = osSnap.id;
+      linkedOrderNumber = osData.osNumber || linkedOrderNumber || osSnap.id;
     }
 
     // Atomic sequence counter for AG-YYYY/NNNN

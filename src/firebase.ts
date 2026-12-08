@@ -64,6 +64,12 @@ const getFirestoreInstance = () => {
 
 export const db = getFirestoreInstance();
 export const storage = getStorage(app);
+try {
+  storage.maxUploadRetryTime = 8000;
+  storage.maxOperationRetryTime = 8000;
+} catch {
+  // Ignore if unsupported in test/SSR environment
+}
 
 // Connection check when online; safely skips when offline so offline boot never fails
 export async function testFirestoreConnection(): Promise<void> {

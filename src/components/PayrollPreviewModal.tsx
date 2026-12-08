@@ -18,6 +18,8 @@ export function PayrollPreviewModal({
   onDelete?: (id: string) => void;
   darkMode: boolean;
 }) {
+  const [showBreakdown, setShowBreakdown] = React.useState(false);
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <motion.div
@@ -45,7 +47,7 @@ export function PayrollPreviewModal({
                 Pré-visualização de Recibo
               </h2>
               <p className="text-[10px] font-bold text-brand-accent uppercase">
-                Folha de Salário • {payroll.month}
+                Folha de Salário • {payroll.month} • Estado: {payroll.status || "rascunho"}
               </p>
             </div>
           </div>
@@ -89,7 +91,7 @@ export function PayrollPreviewModal({
               <p className="text-[10px] font-bold text-slate-400 uppercase">
                 Recibo Nº
               </p>
-              <p className="text-xs font-black text-slate-700 dark:text-slate-200">
+              <p className="text-xs font-black text-slate-700 dark:text-slate-200 tabular-nums">
                 {(payroll.id || "preview").substring(0, 8).toUpperCase()}
               </p>
             </div>
@@ -103,14 +105,22 @@ export function PayrollPreviewModal({
               <p className="text-sm font-black text-slate-700 dark:text-slate-200">
                 {payroll.employeeName}
               </p>
+              {(payroll.employeeNif || payroll.employeeInssNumber) && (
+                <p className="text-[10px] text-slate-500 tabular-nums">
+                  NIF: {payroll.employeeNif || "-"} • INSS: {payroll.employeeInssNumber || "-"}
+                </p>
+              )}
             </div>
             <div className="text-right">
               <p className="text-[9px] font-bold text-slate-400 uppercase mb-1">
                 Mês de Referência
               </p>
-              <p className="text-sm font-black text-slate-700 dark:text-slate-200">
+              <p className="text-sm font-black text-slate-700 dark:text-slate-200 tabular-nums">
                 {payroll.month}
               </p>
+              {payroll.jobTitle && (
+                <p className="text-[10px] text-slate-500">{payroll.jobTitle}</p>
+              )}
             </div>
           </div>
 
@@ -123,7 +133,7 @@ export function PayrollPreviewModal({
               </div>
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-2 tabular-nums">
               <div className="flex justify-between text-xs">
                 <span className="text-slate-600 dark:text-slate-400">
                   Salário Base
@@ -174,6 +184,19 @@ export function PayrollPreviewModal({
                   </div>
                 </div>
               )}
+              {(payroll.overtimeAmount || 0) > 0 && (
+                <div className="flex justify-between text-xs">
+                  <span className="text-slate-600 dark:text-slate-400">
+                    Horas Extras ({payroll.overtimeHours || 0}h)
+                  </span>
+                  <div className="flex gap-12">
+                    <span className="font-bold text-slate-700 dark:text-slate-200">
+                      Kz {safeFmt(payroll.overtimeAmount)}
+                    </span>
+                    <span className="w-16 text-right">---</span>
+                  </div>
+                </div>
+              )}
               {(payroll.commissionAmount || 0) > 0 && (
                 <div className="flex justify-between text-xs">
                   <span className="text-slate-600 dark:text-slate-400">
@@ -192,8 +215,9 @@ export function PayrollPreviewModal({
                 (payroll.foodSubsidy || 0) -
                 (payroll.transportSubsidy || 0) -
                 (payroll.otherSubsidies || 0) -
+                (payroll.overtimeAmount || 0) -
                 (payroll.commissionAmount || 0) >
-                0 && (
+                1 && (
                 <div className="flex justify-between text-xs">
                   <span className="text-slate-600 dark:text-slate-400">
                     Bónus de Performance
@@ -207,6 +231,7 @@ export function PayrollPreviewModal({
                         (payroll.foodSubsidy || 0) -
                         (payroll.transportSubsidy || 0) -
                         (payroll.otherSubsidies || 0) -
+                        (payroll.overtimeAmount || 0) -
                         (payroll.commissionAmount || 0)
                       )}
                     </span>
@@ -226,7 +251,7 @@ export function PayrollPreviewModal({
                 </div>
               </div>
               <div className="flex justify-between text-xs">
-                <span className="text-slate-600 dark:text-slate-400">IRT</span>
+                <span className="text-slate-600 dark:text-slate-400">IRT (OGE 2026)</span>
                 <div className="flex gap-12">
                   <span className="w-24 text-right">---</span>
                   <span className="font-bold text-red-500">
@@ -243,6 +268,32 @@ export function PayrollPreviewModal({
                     <span className="w-24 text-right">---</span>
                     <span className="font-bold text-red-500">
                       Kz {safeFmt(payroll.absenceDeduction)}
+                    </span>
+                  </div>
+                </div>
+              )}
+              {(payroll.lateDeduction || 0) > 0 && (
+                <div className="flex justify-between text-xs">
+                  <span className="text-slate-600 dark:text-slate-400">
+                    Desconto por Atrasos ({payroll.lateMinutes || 0} min)
+                  </span>
+                  <div className="flex gap-12">
+                    <span className="w-24 text-right">---</span>
+                    <span className="font-bold text-red-500">
+                      Kz {safeFmt(payroll.lateDeduction)}
+                    </span>
+                  </div>
+                </div>
+              )}
+              {(payroll.advanceDeduction || 0) > 0 && (
+                <div className="flex justify-between text-xs">
+                  <span className="text-slate-600 dark:text-slate-400">
+                    Adiantamentos Salariais
+                  </span>
+                  <div className="flex gap-12">
+                    <span className="w-24 text-right">---</span>
+                    <span className="font-bold text-red-500">
+                      Kz {safeFmt(payroll.advanceDeduction)}
                     </span>
                   </div>
                 </div>
@@ -273,13 +324,32 @@ export function PayrollPreviewModal({
             </div>
           </div>
 
+          {payroll.calculationBreakdown && (
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={() => setShowBreakdown((v) => !v)}
+                className="text-[11px] font-bold text-brand-accent hover:underline"
+              >
+                {showBreakdown ? "Ocultar memória de cálculo ▲" : "Ver memória de cálculo (IRT / INSS / Subsídios) ▼"}
+              </button>
+              {showBreakdown && (
+                <div className="mt-2 p-3 rounded-xl bg-white/70 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 space-y-1 tabular-nums">
+                  <p>Base INSS: Kz {safeFmt(payroll.calculationBreakdown.inssBase)} • Matéria Coletável IRT: Kz {safeFmt(payroll.calculationBreakdown.taxableSalary)}</p>
+                  <p>Isenção Alimentação: Kz {safeFmt(payroll.calculationBreakdown.foodSubsidyExempt)} • Isenção Transporte: Kz {safeFmt(payroll.calculationBreakdown.transportSubsidyExempt)}</p>
+                  <p>Custo Total Empresa (Bruto + 8% INSS): Kz {safeFmt(payroll.calculationBreakdown.totalEmployerCost)}</p>
+                </div>
+              )}
+            </div>
+          )}
+
           <div
             className={`p-4 rounded-xl flex justify-between items-center ${darkMode ? "bg-slate-800" : "bg-white"} shadow-sm`}
           >
             <span className="text-xs font-black text-brand-primary dark:text-brand-accent uppercase">
               Líquido a Receber
             </span>
-            <span className="text-lg font-black text-slate-900 dark:text-white">
+            <span className="text-lg font-black text-slate-900 dark:text-white tabular-nums">
               Kz {safeFmt(payroll.netSalary)}
             </span>
           </div>

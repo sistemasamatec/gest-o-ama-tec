@@ -3616,7 +3616,7 @@ export function FinanceView({
             let inss = 0;
             let liquido = 0;
             payrolls.forEach(p => {
-              bruto += (p.baseSalary || 0) + (p.foodSubsidy || 0) + (p.transportSubsidy || 0) + (p.otherSubsidies || 0);
+              bruto += Number(p.grossSalary) || ((p.baseSalary || 0) + (p.foodSubsidy || 0) + (p.transportSubsidy || 0) + (p.otherSubsidies || 0) + (p.commissionAmount || 0) + (p.overtimeAmount || 0));
               irt += (p.irt || 0);
               inss += (p.inssEmployee || 0);
               liquido += (p.netSalary || 0);

@@ -200,12 +200,19 @@ export function POSView({ stock, clients, orders, companyInfo, currentUser, posS
   }, [stock, searchTerm]);
 
   const availableOS = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
     return orders.filter(o => 
       o.paymentStatus !== "paid" &&
       (o.status === "concluido" || o.status === "pronto" || o.status === "entrega") &&
-      ((o.equipmentName || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
-       (o.clientName || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
-       o.id.includes(searchTerm))
+      (!q ||
+       (o.osNumber || "").toLowerCase().includes(q) ||
+       (o.equipmentName || "").toLowerCase().includes(q) ||
+       (o.equipmentType || "").toLowerCase().includes(q) ||
+       ((o as any).device || "").toLowerCase().includes(q) ||
+       (o.brand || "").toLowerCase().includes(q) ||
+       (o.model || "").toLowerCase().includes(q) ||
+       (o.clientName || "").toLowerCase().includes(q) ||
+       o.id.toLowerCase().includes(q))
     );
   }, [orders, searchTerm]);
 

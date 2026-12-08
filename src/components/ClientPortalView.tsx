@@ -495,11 +495,15 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!osNumber.trim()) return;
-    const normalized = osNumber.trim().toUpperCase();
+    const normalized = osNumber.trim();
     lastSearchedUrlOsRef.current = normalized;
 
     // Update URL to allow easy sharing (preserving slashes inside OS codes)
-    window.history.pushState({}, '', `/portal-cliente/${normalized}`);
+    const encodedPath = normalized
+      .split("/")
+      .map((seg) => encodeURIComponent(seg))
+      .join("/");
+    window.history.pushState({}, "", `/portal-cliente/${encodedPath}`);
 
     handleSearchQuery(normalized);
   };
@@ -707,15 +711,27 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
           ): Promise<Record<string, any> | null> => {
             try {
               let snap;
+              let ranUnorderedFallback = false;
               try {
                 snap = await getDocs(query(collection(db, colName), orderBy("createdAt", "desc"), limit(maxDocs)));
               } catch {
                 snap = await getDocs(query(collection(db, colName), limit(maxDocs)));
+                ranUnorderedFallback = true;
               }
               for (const docSnap of snap.docs) {
                 const candidate = { id: docSnap.id, ...docSnap.data() };
                 if (matchesPortalRecord(candidate, queryTerm, searchVariants)) {
                   return candidate;
+                }
+              }
+              // Fallback sem orderBy("createdAt") para documentos antigos que não possuem o campo createdAt
+              if (!ranUnorderedFallback) {
+                const unorderedSnap = await getDocs(query(collection(db, colName), limit(maxDocs)));
+                for (const docSnap of unorderedSnap.docs) {
+                  const candidate = { id: docSnap.id, ...docSnap.data() };
+                  if (matchesPortalRecord(candidate, queryTerm, searchVariants)) {
+                    return candidate;
+                  }
                 }
               }
             } catch (e) {
@@ -750,6 +766,19 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
                 } as ServiceSchedule;
               }
             }
+          }
+        }
+
+        // Se encontrou um agendamento que já foi convertido em OS, abrir diretamente a OS vinculada
+        if (!foundOrder && foundSchedule?.serviceOrderId && !foundSchedule.serviceOrderId.includes("/")) {
+          try {
+            const linkedOsSnap = await getDoc(doc(db, "serviceOrders", foundSchedule.serviceOrderId));
+            if (linkedOsSnap.exists()) {
+              foundOrder = { id: linkedOsSnap.id, ...linkedOsSnap.data() } as ServiceOrder;
+              foundSchedule = null;
+            }
+          } catch (e) {
+            console.warn("Could not resolve linked serviceOrderId from schedule:", e);
           }
         }
       } else if (isClientPortalSession && currentAuthUid) {
@@ -1725,6 +1754,9 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
                     } else {
                       setIsPhoneVerified(false);
                     }
+                    if (os.clientId) void fetchClientDetails(os.clientId);
+                    if (os.technician) void fetchTechnician(os.technician);
+                    void fetchLogs(os.id, os.osNumber || "");
                   }}
                   onSelectSchedule={(sched) => {
                     setScheduleData(sched);
@@ -1760,9 +1792,9 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
                       <input
                         type="text"
                         value={osNumber}
-                        onChange={(e) => setOsNumber(e.target.value.toUpperCase())}
-                        placeholder="Nº da Ordem (ex: OS-12345)"
-                        className="w-full pl-4 pr-4 py-3 bg-slate-50 dark:bg-[#0f1520] border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold dark:text-white outline-none focus:border-cyan-500 transition-all placeholder:text-slate-400 uppercase"
+                        onChange={(e) => setOsNumber(e.target.value)}
+                        placeholder="Nº da Ordem (ex: OS-ATPS2026/0038)"
+                        className="w-full pl-4 pr-4 py-3 bg-slate-50 dark:bg-[#0f1520] border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold dark:text-white outline-none focus:border-cyan-500 transition-all placeholder:text-slate-400"
                         required
                       />
                     </div>
@@ -1813,12 +1845,16 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
                 clientPhone={clientData?.phone || clientData?.whatsapp}
                 onSelectOS={(os) => {
                   setOrderData(os);
+                  setScheduleData(null);
                   const osKey = os.osNumber || os.id;
                   if (hasStaffRole || (osKey && sessionStorage.getItem(`verified_os_${osKey}`) === "true")) {
                     setIsPhoneVerified(true);
                   } else {
                     setIsPhoneVerified(false);
                   }
+                  if (os.clientId) void fetchClientDetails(os.clientId);
+                  if (os.technician) void fetchTechnician(os.technician);
+                  void fetchLogs(os.id, os.osNumber || "");
                 }}
                 onBack={() => setActiveTab("dashboard")}
               />

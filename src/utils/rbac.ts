@@ -36,6 +36,19 @@ export type Action =
   | 'approve_expenses'
   | 'view_technician_productivity'
   | 'manage_commissions'
+  | 'view_recruitment'
+  | 'manage_jobs'
+  | 'approve_jobs'
+  | 'manage_candidates'
+  | 'view_candidates_full'
+  | 'move_recruitment_pipeline'
+  | 'conduct_interviews'
+  | 'manage_technical_tests'
+  | 'manage_internships'
+  | 'manage_recruitment_campaigns'
+  | 'convert_candidate_to_employee'
+  | 'export_recruitment_data'
+  | 'manage_recruitment_settings'
   | 'admin_all';
 
 export const normalizeRole = (role?: unknown): UserRole | undefined => {
@@ -93,6 +106,24 @@ export const hasPermission = (user: AppUser | null, action: Action): boolean => 
       return r === 'gerente' || r === 'gestor';
     case 'view_hr':
       return r === 'gerente' || r === 'rh' || r === 'gestor';
+    case 'view_recruitment':
+      return r === 'gerente' || r === 'rh' || r === 'gestor';
+    case 'manage_jobs':
+    case 'manage_candidates':
+    case 'view_candidates_full':
+    case 'move_recruitment_pipeline':
+    case 'manage_internships':
+    case 'manage_recruitment_campaigns':
+      return r === 'gerente' || r === 'rh' || r === 'gestor';
+    case 'approve_jobs':
+    case 'convert_candidate_to_employee':
+    case 'export_recruitment_data':
+    case 'manage_recruitment_settings':
+      return r === 'gerente' || r === 'rh';
+    case 'conduct_interviews':
+    case 'manage_technical_tests':
+      // Técnicos seniores / chefes de área podem avaliar quando convidados/atribuídos
+      return r === 'gerente' || r === 'rh' || r === 'gestor' || r === 'tecnico' || r === 'financeiro' || r === 'vendedor';
     case 'manage_finance':
       return r === 'financeiro' || r === 'gerente';
     case 'view_os_profitability':
@@ -160,3 +191,15 @@ export const canPerformAction = (role: UserRole | string | undefined | null, act
   if (!role) return false;
   return hasPermission({ role } as AppUser, action);
 };
+
+export const canEvaluateAssignedInterview = (
+  user: AppUser | null,
+  interviewerId?: string,
+): boolean => {
+  if (!user) return false;
+  const r = normalizeRole((user as any).role);
+  if (r === 'admin' || r === 'gerente' || r === 'rh' || r === 'gestor') return true;
+  const uid = (user as any).uid || user.id;
+  return Boolean(uid && interviewerId && uid === interviewerId);
+};
+

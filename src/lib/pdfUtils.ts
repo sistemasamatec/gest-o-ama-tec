@@ -985,13 +985,19 @@ export const handleDownloadPayrollPDF = async (payroll: Payroll, companyInfo: Co
       y += 7;
     }
 
+    if (payroll.overtimeAmount && payroll.overtimeAmount > 0) {
+      doc.text(`Horas Extras (${payroll.overtimeHours || 0}h)`, 20, y);
+      doc.text((payroll.overtimeAmount || 0).toLocaleString('pt-PT', { minimumFractionDigits: 2 }), 130, y, { align: "right" });
+      y += 7;
+    }
+
     if (payroll.commissionAmount > 0) {
       doc.text("Comissão OS (" + ((payroll.revenueGenerated || 0) > 0 ? "Mão de Obra: " + payroll.revenueGenerated.toLocaleString('pt-PT') : "") + ")", 20, y);
       doc.text((payroll.commissionAmount || 0).toLocaleString('pt-PT', { minimumFractionDigits: 2 }), 130, y, { align: "right" });
       y += 7;
     }
 
-    const performanceBonus = payroll.grossSalary - (payroll.baseSalary || 0) - (payroll.foodSubsidy || 0) - (payroll.transportSubsidy || 0) - (payroll.otherSubsidies || 0) - (payroll.commissionAmount || 0);
+    const performanceBonus = payroll.grossSalary - (payroll.baseSalary || 0) - (payroll.foodSubsidy || 0) - (payroll.transportSubsidy || 0) - (payroll.otherSubsidies || 0) - (payroll.overtimeAmount || 0) - (payroll.commissionAmount || 0);
     if (performanceBonus > 1) {
       doc.text(`Bónus de Performance`, 20, y);
       doc.text(performanceBonus.toLocaleString('pt-PT', { minimumFractionDigits: 2 }), 130, y, { align: "right" });
@@ -1003,13 +1009,25 @@ export const handleDownloadPayrollPDF = async (payroll: Payroll, companyInfo: Co
     doc.text((payroll.inssEmployee || 0).toLocaleString('pt-PT', { minimumFractionDigits: 2 }), 190, y, { align: "right" });
     y += 7;
 
-    doc.text("IRT", 20, y);
+    doc.text("IRT (OGE 2026)", 20, y);
     doc.text((payroll.irt || 0).toLocaleString('pt-PT', { minimumFractionDigits: 2 }), 190, y, { align: "right" });
     y += 7;
 
     if (payroll.absenceDeduction && payroll.absenceDeduction > 0) {
       doc.text(`Dedução por Faltas (${payroll.absences} ${payroll.absences === 1 ? 'dia' : 'dias'})`, 20, y);
       doc.text((payroll.absenceDeduction || 0).toLocaleString('pt-PT', { minimumFractionDigits: 2 }), 190, y, { align: "right" });
+      y += 7;
+    }
+
+    if (payroll.lateDeduction && payroll.lateDeduction > 0) {
+      doc.text(`Desconto por Atrasos (${payroll.lateMinutes || 0} min)`, 20, y);
+      doc.text((payroll.lateDeduction || 0).toLocaleString('pt-PT', { minimumFractionDigits: 2 }), 190, y, { align: "right" });
+      y += 7;
+    }
+
+    if (payroll.advanceDeduction && payroll.advanceDeduction > 0) {
+      doc.text("Adiantamentos Salariais", 20, y);
+      doc.text((payroll.advanceDeduction || 0).toLocaleString('pt-PT', { minimumFractionDigits: 2 }), 190, y, { align: "right" });
       y += 7;
     }
 
@@ -1038,7 +1056,7 @@ export const handleDownloadPayrollPDF = async (payroll: Payroll, companyInfo: Co
     doc.text((payroll.grossSalary || 0).toLocaleString('pt-PT', { minimumFractionDigits: 2 }), 130, y, { align: "right" });
     y += 7;
 
-    const totalDiscounts = (payroll.inssEmployee || 0) + (payroll.irt || 0) + (payroll.absenceDeduction || 0) + (payroll.otherDiscounts || 0);
+    const totalDiscounts = (payroll.inssEmployee || 0) + (payroll.irt || 0) + (payroll.absenceDeduction || 0) + (payroll.lateDeduction || 0) + (payroll.advanceDeduction || 0) + (payroll.otherDiscounts || 0);
     doc.text("TOTAL DESCONTOS", 20, y);
     doc.text(totalDiscounts.toLocaleString('pt-PT', { minimumFractionDigits: 2 }), 190, y, { align: "right" });
     y += 10;

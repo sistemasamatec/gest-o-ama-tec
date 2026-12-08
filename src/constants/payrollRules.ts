@@ -7,14 +7,36 @@ export interface IrtBracket {
   rate: number; // e.g., 0.13 for 13%
 }
 
+import type { HRSettings } from "../types";
+
 export const PAYROLL_CONSTANTS = {
-  // INSS Rates
+  // INSS Rates (Angola)
   INSS_EMPLOYEE_RATE: 0.03, // 3%
   INSS_EMPLOYER_RATE: 0.08, // 8%
 
   // Subsidy Exemptions (evaluated individually)
   FOOD_SUBSIDY_EXEMPTION: 30000, // 30,000 Kz
   TRANSPORT_SUBSIDY_EXEMPTION: 30000, // 30,000 Kz
+};
+
+export const DEFAULT_HR_SETTINGS: HRSettings = {
+  id: "default",
+  companyId: "amatec",
+  inssEmployeeRate: PAYROLL_CONSTANTS.INSS_EMPLOYEE_RATE,
+  inssEmployerRate: PAYROLL_CONSTANTS.INSS_EMPLOYER_RATE,
+  foodSubsidyExemption: PAYROLL_CONSTANTS.FOOD_SUBSIDY_EXEMPTION,
+  transportSubsidyExemption: PAYROLL_CONSTANTS.TRANSPORT_SUBSIDY_EXEMPTION,
+  defaultFoodSubsidyDaily: 2500,
+  defaultTransportSubsidyDaily: 2000,
+  standardMonthlyWorkDays: 22,
+  standardDailyWorkHours: 8,
+  overtimeMultiplierWeekday: 1.5,
+  overtimeMultiplierHoliday: 2.0,
+  lateToleranceMinutes: 15,
+  defaultAnnualVacationDays: 22,
+  enableAutoFieldPresenceFromOS: true,
+  fiscalDisclaimerNote:
+    "Parâmetros baseados na LGT Angola, INSS (3%/8%) e IRT OGE 2026 (Lei n.º 14/25). Validar periodicamente com contabilista certificado ou especialista laboral.",
 };
 
 // Official 11 Brackets for IRT 2026 (Lei n.º 14/25 - OGE 2026)
@@ -36,20 +58,27 @@ export const IRT_2026_BRACKETS: IrtBracket[] = [
  * Calculates IRT based on the 11 brackets of OGE 2026 (Lei n.º 14/25)
  * Formula: IRT = Parcela Fixa + (Rendimento Colectável - Limite Inferior) * Taxa
  */
-export function calculateIrt(taxableSalary: number): number {
-  if (taxableSalary <= 150000) {
+export function calculateIrt(
+  taxableSalary: number,
+  brackets: IrtBracket[] = IRT_2026_BRACKETS,
+): number {
+  const safeTaxable = Math.max(0, Number(taxableSalary) || 0);
+  const exemptCeiling = brackets[0]?.rate === 0 ? brackets[0].limitMax ?? 150000 : 150000;
+
+  if (safeTaxable <= exemptCeiling) {
     return 0;
   }
 
-  // Find the matching bracket
-  const bracket = IRT_2026_BRACKETS.find(
-    (b) => taxableSalary > b.limitMin && (b.limitMax === null || taxableSalary <= b.limitMax)
+  const bracket = brackets.find(
+    (b) => safeTaxable > b.limitMin && (b.limitMax === null || safeTaxable <= b.limitMax),
   );
 
   if (!bracket) {
-    // Fallback just in case
     return 0;
   }
 
-  return bracket.fixedAmount + (taxableSalary - bracket.limitMin) * bracket.rate;
+  return Math.max(
+    0,
+    bracket.fixedAmount + (safeTaxable - bracket.limitMin) * bracket.rate,
+  );
 }

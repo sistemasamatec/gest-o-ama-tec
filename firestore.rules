@@ -13,7 +13,9 @@ service cloud.firestore {
       return !isAuthenticated() ? null :
              (request.auth.token != null && 'email' in request.auth.token && request.auth.token.email == 'josuefranciscojaime@gmail.com' && ('email_verified' in request.auth.token && request.auth.token.email_verified == true)) ? 'admin' :
              (request.auth.token != null && 'email' in request.auth.token && request.auth.token.email == 'amatec.electronica@gmail.com' && ('email_verified' in request.auth.token && request.auth.token.email_verified == true)) ? 'gerente' :
-             (userExists() && ('role' in getUserData())) ? getUserData().role : null;
+             (userExists() && ('role' in getUserData()) && getUserData().role is string) ? getUserData().role.lower() :
+             (userExists() && ('perfil' in getUserData()) && getUserData().perfil is string) ? getUserData().perfil.lower() :
+             (userExists() && ('funcao' in getUserData()) && getUserData().funcao is string) ? getUserData().funcao.lower() : null;
     }
 
     function isSuperAdmin() {
@@ -24,10 +26,26 @@ service cloud.firestore {
     }
 
     function hasRole(roles) { return isAuthenticated() && (getUserRole() in roles); }
-    function isStaff() { return hasRole(['admin', 'gerente', 'financeiro', 'caixa', 'vendedor', 'tecnico']); }
+    function isStaff() { return hasRole(['admin', 'gerente', 'financeiro', 'caixa', 'vendedor', 'tecnico', 'atendente', 'gestor', 'rh']); }
     function isManagement() { return hasRole(['admin', 'gerente']) || isSuperAdmin(); }
     function isHR() { return hasRole(['admin', 'gerente', 'rh']) || isSuperAdmin(); }
+    function isHRManager() { return hasRole(['admin', 'gerente', 'gestor', 'rh']) || isSuperAdmin(); }
+    function isFinanceOrHR() { return hasRole(['admin', 'gerente', 'gestor', 'rh', 'financeiro']) || isSuperAdmin(); }
+    function isOwnHRDoc(data) {
+      return isAuthenticated() && data != null && (
+        ('employeeUserId' in data && data.employeeUserId == request.auth.uid) ||
+        ('userId' in data && data.userId == request.auth.uid) ||
+        ('employeeId' in data && data.employeeId == request.auth.uid) ||
+        ('technicianId' in data && data.technicianId == request.auth.uid)
+      );
+    }
     function isSchedulerStaff() { return hasRole(['admin', 'gerente', 'atendente', 'gestor', 'financeiro', 'vendedor', 'caixa', 'rh']) || isManagement(); }
+    function isRecruitmentInterviewer(data) {
+      return isAuthenticated() && data != null && (
+        ('interviewerId' in data && data.interviewerId == request.auth.uid) ||
+        ('evaluatorId' in data && data.evaluatorId == request.auth.uid)
+      );
+    }
 
     // ========================================================================
     // 2. FUNÇÕES DE ISOLAMENTO MULTI-TENANT E TESTES
@@ -36,7 +54,8 @@ service cloud.firestore {
       return !isAuthenticated() ? null :
              (request.auth.token != null && 'email' in request.auth.token && (request.auth.token.email == 'josuefranciscojaime@gmail.com' || request.auth.token.email == 'amatec.electronica@gmail.com') && ('email_verified' in request.auth.token && request.auth.token.email_verified == true)) ? 'amatec' :
              !userExists() ? null :
-             (('companyId' in getUserData()) && getUserData().companyId != null && getUserData().companyId != '') ? getUserData().companyId : null;
+             (('companyId' in getUserData()) && getUserData().companyId != null && getUserData().companyId != '') ? getUserData().companyId :
+             (isPortalClient() || isPartner()) ? null : 'amatec';
     }
 
     function isTenantAllowed(data) {
@@ -212,7 +231,10 @@ service cloud.firestore {
     // ========================================================================
 
     match /payrolls/{payrollId=**} {
-      allow read, create, update, delete: if isAuthenticated() && isTenantAllowed(resource == null ? request.resource.data : resource.data) && (hasRole(['admin', 'gerente', 'financeiro', 'rh']) || isSuperAdmin());
+      allow read: if isAuthenticated() && (resource == null || isTenantAllowed(resource.data)) && (isFinanceOrHR() || isOwnHRDoc(resource.data));
+      allow create: if isAuthenticated() && isTenantCreateAllowed(request.resource.data) && isFinanceOrHR();
+      allow update: if isAuthenticated() && isTenantAllowed(resource.data) && isFinanceOrHR();
+      allow delete: if isAuthenticated() && isTenantAllowed(resource.data) && isFinanceOrHR();
     }
 
     match /agt_webhook_transmissions/{id=**} {
@@ -348,17 +370,104 @@ service cloud.firestore {
       allow delete: if canReadTenant(resource.data) && isManagement();
     }
     match /companies/{companyId} {
-      allow read: if canReadTenant(resource.data) || (isPortalClient() && companyId == 'amatec');
+      allow read: if isAuthenticated() && (resource == null || canReadTenant(resource.data) || (isPortalClient() && companyId == 'amatec'));
       allow update: if canReadTenant(resource.data);
       allow create: if canWriteTenant(request.resource.data);
       allow delete: if canReadTenant(resource.data) && isManagement();
     }
     match /branches/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
-    match /employees/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
-    match /attendance/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
-    match /geo_attendance/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
-    match /geo_settings/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
-    match /live_locations/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /employees/{id=**} {
+      allow read: if isAuthenticated() && (resource == null || (canReadTenant(resource.data) && (isHRManager() || isFinanceOrHR() || ('userId' in resource.data && resource.data.userId == request.auth.uid))));
+      allow create: if canWriteTenant(request.resource.data) && isHRManager();
+      allow update: if canReadTenant(resource.data) && isHRManager();
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
+    match /staff_directory/{id=**} {
+      allow read: if isAuthenticated() && (resource == null || (canReadTenant(resource.data) && (isStaff() || isSchedulerStaff() || isHRManager() || isOwnHRDoc(resource.data))));
+      allow create, update: if canWriteTenant(request.resource.data) && isHRManager() &&
+        !('baseSalary' in request.resource.data) &&
+        !('iban' in request.resource.data);
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
+    match /departments/{id=**} {
+      allow read: if canReadTenant(resource.data);
+      allow create: if canWriteTenant(request.resource.data) && isHRManager();
+      allow update: if canReadTenant(resource.data) && isHRManager();
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
+    match /job_roles/{id=**} {
+      allow read: if canReadTenant(resource.data);
+      allow create: if canWriteTenant(request.resource.data) && isHRManager();
+      allow update: if canReadTenant(resource.data) && isHRManager();
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
+    match /work_schedules/{id=**} {
+      allow read: if canReadTenant(resource.data);
+      allow create: if canWriteTenant(request.resource.data) && isHRManager();
+      allow update: if canReadTenant(resource.data) && isHRManager();
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
+    match /hr_settings/{id=**} {
+      allow read: if isAuthenticated() && (resource == null || isTenantAllowed(resource.data));
+      allow create: if canWriteTenant(request.resource.data) && isHRManager();
+      allow update: if isAuthenticated() && (resource == null || isTenantAllowed(resource.data)) && isHRManager();
+      allow delete: if false;
+    }
+    match /attendance/{id=**} {
+      allow read: if canReadTenant(resource.data) && (isHRManager() || isOwnHRDoc(resource.data));
+      allow create: if canWriteTenant(request.resource.data) && (isHRManager() || isOwnHRDoc(request.resource.data));
+      allow update: if canReadTenant(resource.data) && isHRManager();
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
+    match /geo_attendance/{id=**} {
+      allow read: if canReadTenant(resource.data) && (isHRManager() || isManagement() || isOwnHRDoc(resource.data));
+      allow create: if canWriteTenant(request.resource.data) && (isHRManager() || isOwnHRDoc(request.resource.data));
+      allow update: if canReadTenant(resource.data) && isHRManager();
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
+    match /geo_settings/{id=**} {
+      allow read: if isAuthenticated() && (resource == null || isTenantAllowed(resource.data));
+      allow create, update: if canWriteTenant(request.resource.data) && (isHRManager() || isManagement());
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
+    match /live_locations/{locId} {
+      allow read: if isAuthenticated() && (
+        resource == null
+          ? (locId == request.auth.uid || isHRManager() || isManagement())
+          : (isTenantAllowed(resource.data) && (isHRManager() || isManagement() || locId == request.auth.uid || isOwnHRDoc(resource.data)))
+      );
+      allow create: if canWriteTenant(request.resource.data) && (isManagement() || locId == request.auth.uid || isOwnHRDoc(request.resource.data));
+      allow update: if canReadTenant(resource.data) && (isManagement() || locId == request.auth.uid || isOwnHRDoc(resource.data));
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
+    match /employee_contracts/{id=**} {
+      allow read: if canReadTenant(resource.data) && (isHRManager() || isOwnHRDoc(resource.data));
+      allow create: if canWriteTenant(request.resource.data) && isHRManager();
+      allow update: if canReadTenant(resource.data) && isHRManager();
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
+    match /hr_trainings/{id=**} {
+      allow read: if canReadTenant(resource.data) && (isHRManager() || isOwnHRDoc(resource.data));
+      allow create: if canWriteTenant(request.resource.data) && isHRManager();
+      allow update: if canReadTenant(resource.data) && isHRManager();
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
+    match /hr_disciplinary_records/{id=**} {
+      allow read: if canReadTenant(resource.data) && (isHRManager() || isOwnHRDoc(resource.data));
+      allow create: if canWriteTenant(request.resource.data) && isHRManager();
+      allow update: if canReadTenant(resource.data) && (
+        isHRManager() ||
+        (isOwnHRDoc(resource.data) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['employeeAcknowledged', 'employeeAcknowledgedAt', 'updatedAt']))
+      );
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
+    match /payroll_advances/{id=**} {
+      allow read: if canReadTenant(resource.data) && (isFinanceOrHR() || isOwnHRDoc(resource.data));
+      allow create: if canWriteTenant(request.resource.data) && isFinanceOrHR();
+      allow update: if canReadTenant(resource.data) && isFinanceOrHR();
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
     match /zones/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
     match /zoneAnalytics/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
     match /ineCommunes/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
@@ -398,9 +507,109 @@ service cloud.firestore {
       allow delete: if false;
     }
     match /schedules/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
-    match /leaveRequests/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
-    match /performanceReviews/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
-    match /candidates/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /leaveRequests/{id=**} {
+      allow read: if canReadTenant(resource.data) && (isHRManager() || isSchedulerStaff() || isOwnHRDoc(resource.data));
+      allow create: if canWriteTenant(request.resource.data) && (isHRManager() || isOwnHRDoc(request.resource.data));
+      allow update: if canReadTenant(resource.data) && (
+        isHRManager() ||
+        (isOwnHRDoc(resource.data) &&
+          'negotiationState' in resource.data &&
+          resource.data.negotiationState == 'contraproposta_rh' &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'negotiationState', 'startDate', 'endDate', 'negotiationHistory',
+            'updatedAt', 'employeeResponse', 'counterProposalStartDate',
+            'counterProposalEndDate', 'counterProposalReason'
+          ]))
+      );
+      allow delete: if canReadTenant(resource.data) && (isManagement() || isHR());
+    }
+    match /performanceReviews/{id=**} {
+      allow read: if canReadTenant(resource.data) && (isHRManager() || isOwnHRDoc(resource.data));
+      allow create: if canWriteTenant(request.resource.data) && isHRManager();
+      allow update: if canReadTenant(resource.data) && (
+        isHRManager() ||
+        (isOwnHRDoc(resource.data) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['employeeAcknowledged', 'updatedAt']))
+      );
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
+    match /candidates/{id=**} {
+      allow read: if canReadTenant(resource.data) && isHRManager();
+      allow create: if canWriteTenant(request.resource.data) && isHRManager();
+      allow update: if canReadTenant(resource.data) && isHRManager();
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
+    match /job_postings/{jobId=**} {
+      allow read: if canReadTenant(resource.data) && (isHRManager() || isStaff());
+      allow create: if canWriteTenant(request.resource.data) && isHRManager();
+      allow update: if canReadTenant(resource.data) && isHRManager();
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
+    match /job_applications/{appId=**} {
+      allow read: if canReadTenant(resource.data) && isHRManager();
+      allow create: if canWriteTenant(request.resource.data) && isHRManager();
+      allow update: if canReadTenant(resource.data) && isHRManager();
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
+    match /interviews/{interviewId=**} {
+      allow read: if canReadTenant(resource.data) && (isHRManager() || isRecruitmentInterviewer(resource.data));
+      allow create: if canWriteTenant(request.resource.data) && isHRManager();
+      allow update: if canReadTenant(resource.data) && (
+        isHRManager() ||
+        (isRecruitmentInterviewer(resource.data) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['evaluation', 'status', 'notes', 'updatedAt']))
+      );
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
+    match /technical_test_templates/{templateId=**} {
+      allow read: if canReadTenant(resource.data) && isStaff();
+      allow create, update: if canWriteTenant(request.resource.data) && isHRManager();
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
+    match /technical_assessments/{assessmentId=**} {
+      allow read: if canReadTenant(resource.data) && (isHRManager() || isRecruitmentInterviewer(resource.data));
+      allow create: if canWriteTenant(request.resource.data) && (isHRManager() || isRecruitmentInterviewer(request.resource.data));
+      allow update: if canReadTenant(resource.data) && (
+        isHRManager() ||
+        (isRecruitmentInterviewer(resource.data) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'scores', 'totalScore', 'maxPossibleScore', 'percentage', 'passed',
+            'practicalObservations', 'safetyCompliance', 'decisionJustification', 'status', 'updatedAt'
+          ]))
+      );
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
+    match /internships/{internshipId=**} {
+      allow read: if canReadTenant(resource.data) && (isHRManager() || ('supervisorId' in resource.data && resource.data.supervisorId == request.auth.uid));
+      allow create: if canWriteTenant(request.resource.data) && isHRManager();
+      allow update: if canReadTenant(resource.data) && isHRManager();
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
+    match /recruitment_campaigns/{campaignId=**} {
+      allow read: if canReadTenant(resource.data) && isHRManager();
+      allow create, update: if canWriteTenant(request.resource.data) && isHRManager();
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
+    match /social_publications/{pubId=**} {
+      allow read: if canReadTenant(resource.data) && isHRManager();
+      allow create, update: if canWriteTenant(request.resource.data) && isHRManager();
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
+    match /recruitment_notification_templates/{tplId=**} {
+      allow read: if canReadTenant(resource.data) && isHRManager();
+      allow create, update: if canWriteTenant(request.resource.data) && isHR();
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
+    match /recruitment_communications/{commId=**} {
+      allow read: if canReadTenant(resource.data) && isHRManager();
+      allow create: if canWriteTenant(request.resource.data) && isHRManager();
+      allow update, delete: if false;
+    }
+    match /recruitment_audit_logs/{logId=**} {
+      allow read: if canReadTenant(resource.data) && isHRManager();
+      allow create: if canWriteTenant(request.resource.data) && isStaff();
+      allow update, delete: if false;
+    }
     match /inventory_items/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
     match /tool_assignments/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
     match /physical_inventory_sessions/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
@@ -595,7 +804,7 @@ service cloud.firestore {
     }
 
     match /treasury_settings/{docId} {
-      allow read: if isTenantAllowed(resource.data);
+      allow read: if isAuthenticated() && (resource == null || isTenantAllowed(resource.data));
       allow create: if isTenantCreateAllowed(request.resource.data) &&
                        (hasRole(['admin']) || isSuperAdmin()) &&
                        request.resource.data.keys().hasOnly(['cutOffDate', 'balances', 'companyId', 'branchId', 'updatedAt', 'updatedBy', 'reason']);
@@ -647,8 +856,7 @@ service cloud.firestore {
     }
 
     match /commission_rules/{ruleId} {
-      allow read: if canReadTenant(resource.data) &&
-                     (hasRole(['admin', 'gerente', 'gestor', 'rh', 'financeiro', 'tecnico']) || isSuperAdmin());
+      allow read: if canReadTenant(resource.data) && isStaff();
       allow create: if canWriteTenant(request.resource.data) && isTestDataWriteValid() &&
                        (hasRole(['admin', 'gerente', 'rh', 'financeiro']) || isSuperAdmin());
       allow update: if canReadTenant(resource.data) && isTestDataWriteValid() &&
@@ -659,7 +867,7 @@ service cloud.firestore {
 
     match /commission_entries/{entryId} {
       allow read: if canReadTenant(resource.data) &&
-                     (hasRole(['admin', 'gerente', 'gestor', 'rh', 'financeiro', 'tecnico']) || isSuperAdmin());
+                     (isFinanceOrHR() || isHRManager() || hasRole(['tecnico']) || isOwnHRDoc(resource.data));
       allow create: if canWriteTenant(request.resource.data) && isTestDataWriteValid() &&
                        (hasRole(['admin', 'gerente', 'rh', 'financeiro']) || isSuperAdmin());
       allow update: if canReadTenant(resource.data) && isTestDataWriteValid() &&

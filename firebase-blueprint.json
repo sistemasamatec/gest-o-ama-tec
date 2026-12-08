@@ -430,6 +430,246 @@
         "status": { "type": "string", "enum": ["calculated", "approved", "paid", "cancelled"] }
       },
       "required": ["companyId", "orderId", "ruleId", "technicianId", "period", "commissionAmount", "status"]
+    },
+    "StaffDirectoryEntry": {
+      "title": "Staff Directory Entry",
+      "description": "Public internal staff reference without sensitive salary or banking PII",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "name": { "type": "string" },
+        "role": { "type": "string" },
+        "department": { "type": "string" },
+        "specialty": { "type": "string" },
+        "status": { "type": "string" },
+        "userId": { "type": "string" }
+      },
+      "required": ["name", "status"]
+    },
+    "Department": {
+      "title": "Department",
+      "description": "Company organizational department",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "code": { "type": "string" },
+        "costCenter": { "type": "string" },
+        "managerEmployeeId": { "type": "string" }
+      },
+      "required": ["name"]
+    },
+    "JobRole": {
+      "title": "Job Role",
+      "description": "Standardized position with salary band and commission eligibility",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "departmentId": { "type": "string" },
+        "level": { "type": "string" },
+        "baseSalaryMin": { "type": "number" },
+        "baseSalaryMax": { "type": "number" }
+      },
+      "required": ["title"]
+    },
+    "WorkSchedule": {
+      "title": "Work Schedule",
+      "description": "Work shift and weekly attendance schedule",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "startTime": { "type": "string" },
+        "endTime": { "type": "string" },
+        "weeklyDays": { "type": "array" },
+        "toleranceMinutes": { "type": "number" }
+      },
+      "required": ["name", "startTime", "endTime"]
+    },
+    "HRSettings": {
+      "title": "HR Settings",
+      "description": "Angolan OGE 2026 IRT, INSS, LGT vacation, and overtime parameters",
+      "type": "object",
+      "properties": {
+        "inssEmployeeRate": { "type": "number" },
+        "inssEmployerRate": { "type": "number" },
+        "foodSubsidyExemption": { "type": "number" },
+        "transportSubsidyExemption": { "type": "number" },
+        "defaultAnnualVacationDays": { "type": "number" }
+      }
+    },
+    "EmployeeContract": {
+      "title": "Employee Contract",
+      "description": "Labor contract with renewal alerts and PDF document attachment",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string" },
+        "contractType": { "type": "string" },
+        "startDate": { "type": "string" },
+        "endDate": { "type": "string" },
+        "status": { "type": "string" }
+      },
+      "required": ["employeeId", "contractType", "startDate", "status"]
+    },
+    "HRTraining": {
+      "title": "HR Training",
+      "description": "Employee technical and compliance training record",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string" },
+        "employeeUserId": { "type": "string" },
+        "title": { "type": "string" },
+        "hours": { "type": "number" },
+        "status": { "type": "string" }
+      },
+      "required": ["employeeId", "title", "status"]
+    },
+    "HRDisciplinaryRecord": {
+      "title": "HR Disciplinary Record",
+      "description": "Disciplinary occurrences and commendations with employee acknowledgement",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string" },
+        "employeeUserId": { "type": "string" },
+        "type": { "type": "string" },
+        "title": { "type": "string" },
+        "employeeAcknowledged": { "type": "boolean" }
+      },
+      "required": ["employeeId", "type", "title"]
+    },
+    "PayrollAdvance": {
+      "title": "Payroll Advance",
+      "description": "Employee salary advance deducted in monthly payroll run",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string" },
+        "month": { "type": "string" },
+        "amount": { "type": "number" },
+        "status": { "type": "string" }
+      },
+      "required": ["employeeId", "month", "amount", "status"]
+    },
+    "JobPosting": {
+      "title": "Job Posting",
+      "description": "Open or archived recruitment job vacancy synchronized with Ama Tec Carreiras",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "code": { "type": "string" },
+        "title": { "type": "string" },
+        "departmentName": { "type": "string" },
+        "status": { "type": "string" }
+      },
+      "required": ["code", "title", "departmentName", "status"]
+    },
+    "JobApplication": {
+      "title": "Job Application",
+      "description": "Candidate job application tracked across the 9-stage recruitment pipeline",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "code": { "type": "string" },
+        "candidateId": { "type": "string" },
+        "jobTitle": { "type": "string" },
+        "stage": { "type": "string" }
+      },
+      "required": ["code", "candidateId", "jobTitle", "stage"]
+    },
+    "InterviewRecord": {
+      "title": "Interview Record",
+      "description": "Scheduled interview and structured 8-criteria evaluation",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "applicationId": { "type": "string" },
+        "candidateId": { "type": "string" },
+        "scheduledAt": { "type": "string" },
+        "status": { "type": "string" }
+      },
+      "required": ["applicationId", "candidateId", "scheduledAt", "status"]
+    },
+    "TechnicalTestTemplate": {
+      "title": "Technical Test Template",
+      "description": "Specialized evaluation template by Ama Tec operational area",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "area": { "type": "string" },
+        "passingPercentage": { "type": "number" }
+      },
+      "required": ["name", "area"]
+    },
+    "TechnicalAssessment": {
+      "title": "Technical Assessment",
+      "description": "Applied technical test results for a candidate application",
+      "type": "object",
+      "properties": {
+        "applicationId": { "type": "string" },
+        "candidateId": { "type": "string" },
+        "templateId": { "type": "string" },
+        "percentage": { "type": "number" },
+        "passed": { "type": "boolean" }
+      },
+      "required": ["applicationId", "candidateId", "templateId"]
+    },
+    "InternshipRecord": {
+      "title": "Internship Record",
+      "description": "Academic or professional internship management and conversion tracking",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "fullName": { "type": "string" },
+        "internshipType": { "type": "string" },
+        "status": { "type": "string" }
+      },
+      "required": ["code", "fullName", "internshipType", "status"]
+    },
+    "RecruitmentCampaign": {
+      "title": "Recruitment Campaign",
+      "description": "Social media and UTM tracking campaign for job vacancies",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "channel": { "type": "string" },
+        "trackingUrl": { "type": "string" },
+        "status": { "type": "string" }
+      },
+      "required": ["name", "channel", "status"]
+    },
+    "SocialPublication": {
+      "title": "Social Publication",
+      "description": "Official or assisted social media vacancy publication record",
+      "type": "object",
+      "properties": {
+        "jobPostingId": { "type": "string" },
+        "platform": { "type": "string" },
+        "mode": { "type": "string" },
+        "status": { "type": "string" }
+      },
+      "required": ["jobPostingId", "platform", "mode", "status"]
+    },
+    "RecruitmentCommunication": {
+      "title": "Recruitment Communication",
+      "description": "Candidate email/WhatsApp notification and template audit trail",
+      "type": "object",
+      "properties": {
+        "candidateName": { "type": "string" },
+        "eventKey": { "type": "string" },
+        "channel": { "type": "string" },
+        "status": { "type": "string" }
+      },
+      "required": ["candidateName", "eventKey", "channel", "status"]
+    },
+    "RecruitmentAuditLog": {
+      "title": "Recruitment Audit Log",
+      "description": "Immutable audit log of recruitment actions and human decisions",
+      "type": "object",
+      "properties": {
+        "entityType": { "type": "string" },
+        "entityId": { "type": "string" },
+        "action": { "type": "string" },
+        "actorId": { "type": "string" },
+        "timestamp": { "type": "string" }
+      },
+      "required": ["entityType", "entityId", "action", "actorId", "timestamp"]
     }
   },
   "firestore": {
@@ -664,6 +904,86 @@
     "commission_entries/{id}": {
       "schema": { "$ref": "#/entities/CommissionEntry" },
       "description": "Lançamentos auditáveis e idempotentes de comissões técnicas"
+    },
+    "staff_directory/{id}": {
+      "schema": { "$ref": "#/entities/StaffDirectoryEntry" },
+      "description": "Diretório operacional de equipa sem dados salariais ou bancários"
+    },
+    "departments/{id}": {
+      "schema": { "$ref": "#/entities/Department" },
+      "description": "Departamentos e centros de custo organizacionais"
+    },
+    "job_roles/{id}": {
+      "schema": { "$ref": "#/entities/JobRole" },
+      "description": "Cargos e faixas salariais da empresa"
+    },
+    "work_schedules/{id}": {
+      "schema": { "$ref": "#/entities/WorkSchedule" },
+      "description": "Turnos, horários e escalas semanais"
+    },
+    "hr_settings/{id}": {
+      "schema": { "$ref": "#/entities/HRSettings" },
+      "description": "Parâmetros fiscais e laborais (INSS, IRT, LGT férias, horas extras)"
+    },
+    "employee_contracts/{id}": {
+      "schema": { "$ref": "#/entities/EmployeeContract" },
+      "description": "Contratos laborais e adendas"
+    },
+    "hr_trainings/{id}": {
+      "schema": { "$ref": "#/entities/HRTraining" },
+      "description": "Registo de formações e certificações de colaboradores"
+    },
+    "hr_disciplinary_records/{id}": {
+      "schema": { "$ref": "#/entities/HRDisciplinaryRecord" },
+      "description": "Ocorrências disciplinares, advertências e elogios"
+    },
+    "payroll_advances/{id}": {
+      "schema": { "$ref": "#/entities/PayrollAdvance" },
+      "description": "Adiantamentos salariais com desconto em folha"
+    },
+    "job_postings/{id}": {
+      "schema": { "$ref": "#/entities/JobPosting" },
+      "description": "Vagas de recrutamento e sincronização com Ama Tec Carreiras"
+    },
+    "job_applications/{id}": {
+      "schema": { "$ref": "#/entities/JobApplication" },
+      "description": "Candidaturas ligadas às vagas e pipeline de 9 etapas"
+    },
+    "interviews/{id}": {
+      "schema": { "$ref": "#/entities/InterviewRecord" },
+      "description": "Agendamento e avaliações estruturadas de entrevistas"
+    },
+    "technical_test_templates/{id}": {
+      "schema": { "$ref": "#/entities/TechnicalTestTemplate" },
+      "description": "Modelos de testes técnicos por área operacional"
+    },
+    "technical_assessments/{id}": {
+      "schema": { "$ref": "#/entities/TechnicalAssessment" },
+      "description": "Resultados de avaliações técnicas especializadas"
+    },
+    "internships/{id}": {
+      "schema": { "$ref": "#/entities/InternshipRecord" },
+      "description": "Gestão de estágios académicos e profissionais"
+    },
+    "recruitment_campaigns/{id}": {
+      "schema": { "$ref": "#/entities/RecruitmentCampaign" },
+      "description": "Campanhas de divulgação e links UTM por canal"
+    },
+    "social_publications/{id}": {
+      "schema": { "$ref": "#/entities/SocialPublication" },
+      "description": "Publicações oficiais ou assistidas de vagas em redes sociais"
+    },
+    "recruitment_notification_templates/{id}": {
+      "schema": { "$ref": "#/entities/RecruitmentCommunication" },
+      "description": "Templates editáveis de notificação aos candidatos"
+    },
+    "recruitment_communications/{id}": {
+      "schema": { "$ref": "#/entities/RecruitmentCommunication" },
+      "description": "Histórico imutável de comunicações enviadas aos candidatos"
+    },
+    "recruitment_audit_logs/{id}": {
+      "schema": { "$ref": "#/entities/RecruitmentAuditLog" },
+      "description": "Registo de auditoria imutável de recrutamento e seleção"
     }
   }
 }

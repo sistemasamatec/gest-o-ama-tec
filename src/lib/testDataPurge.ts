@@ -23,7 +23,10 @@ export const TARGET_TEST_COLLECTIONS = [
   "occupationalHealthRecords",
   "medicalAppointments",
   "healthFollowUps",
-  "healthDevices"
+  "healthDevices",
+  "job_postings",
+  "job_applications",
+  "candidates"
 ];
 
 /**

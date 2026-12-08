@@ -73,13 +73,26 @@ export const generateFinancialAnalysis = async (transactions: any[], invoices: a
   }
 };
 
-export const generateHRAnalysis = async (employeeName: string, role: string, evaluations: any[], absences: number) => {
+export const generateHRAnalysis = async (
+  employeeName: string,
+  role: string,
+  evaluations: any[],
+  absences: number,
+  hrContext?: Record<string, any>,
+) => {
   try {
     const headers = await getAuthHeaders();
     const response = await fetch("/api/ai/insights", {
       method: "POST",
       headers,
-      body: JSON.stringify({ type: "hr", employeeName, role, evaluations, absences }),
+      body: JSON.stringify({
+        type: "hr",
+        employeeName,
+        role,
+        evaluations,
+        absences,
+        hrContext,
+      }),
     });
     if (!response.ok) {
       const errData = await response.json().catch(() => ({}));

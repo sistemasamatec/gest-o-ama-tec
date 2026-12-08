@@ -37,9 +37,18 @@ import {
   CalendarRange,
   ChevronDown,
   ChevronUp,
+  Building2,
+  FileCheck2,
+  LayoutDashboard,
+  Save,
+  Wallet,
 } from "lucide-react";
 import { doc, collection } from "firebase/firestore";
-import { syncUpdateDoc as updateDoc, syncAddDoc as addDoc } from "../lib/syncOperations";
+import {
+  syncUpdateDoc as updateDoc,
+  syncAddDoc as addDoc,
+  syncSetDoc as setDoc,
+} from "../lib/syncOperations";
 import { db } from "../firebase";
 import { usePermission } from "../hooks/usePermission";
 import {
@@ -83,10 +92,67 @@ import {
   ToolAssignment,
   CommissionRule,
   CommissionEntry,
+  Attendance,
+  Department,
+  JobRole,
+  WorkSchedule,
+  EmployeeContract,
+  HRTraining,
+  HRDisciplinaryRecord,
+  PayrollAdvance,
+  HRSettings,
+  AppNotification,
+  AppUser,
+  JobPosting,
+  JobApplication,
+  InterviewRecord,
+  TechnicalTestTemplate,
+  TechnicalAssessment,
+  InternshipRecord,
+  RecruitmentCampaign,
+  SocialPublication,
+  RecruitmentNotificationTemplate,
+  RecruitmentCommunication,
 } from "../types";
 import { TechnicianProductivityView } from "./TechnicianProductivityView";
+import { HRDepartmentsRolesView } from "./hr/HRDepartmentsRolesView";
+import { HRWorkSchedulesView } from "./hr/HRWorkSchedulesView";
+import { HRPayrollRunView } from "./hr/HRPayrollRunView";
+import { HRContractsView } from "./hr/HRContractsView";
+import { HRTrainingDisciplineView } from "./hr/HRTrainingDisciplineView";
+import { HRRecruitmentModule } from "./hr/recruitment/HRRecruitmentModule";
 import { generateOfficialDocumentPDF } from "../lib/pdfUtils";
-import { calculateIrt, IRT_2026_BRACKETS } from "../constants/payrollRules";
+import {
+  calculateIrt,
+  DEFAULT_HR_SETTINGS,
+  IRT_2026_BRACKETS,
+} from "../constants/payrollRules";
+import {
+  calculateObjectiveEmployeeKPIs,
+  calculateVacationBalance,
+  computeHRTeamMetrics,
+  exportMAPTSSVacationMapExcel,
+  GeoAttendanceLogLike,
+  getEmployeeStatusMeta,
+  isEmployeeActiveStatus,
+  normalizeEmployeeStatus,
+} from "../lib/hrManagement";
+
+export type HRSubTab =
+  | "dashboard"
+  | "employees"
+  | "structure"
+  | "attendance_shifts"
+  | "produtividade"
+  | "payroll"
+  | "benefits"
+  | "leave"
+  | "contracts"
+  | "performance"
+  | "development"
+  | "recruitment"
+  | "compliance"
+  | "documents";
 
 interface HRViewProps {
   employees?: Employee[];
@@ -94,6 +160,17 @@ interface HRViewProps {
   performanceReviews?: PerformanceReview[];
   candidates?: Candidate[];
   payrolls?: Payroll[];
+  attendance?: Attendance[];
+  geoLogs?: GeoAttendanceLogLike[];
+  departments?: Department[];
+  jobRoles?: JobRole[];
+  workSchedules?: WorkSchedule[];
+  contracts?: EmployeeContract[];
+  trainings?: HRTraining[];
+  disciplinaryRecords?: HRDisciplinaryRecord[];
+  advances?: PayrollAdvance[];
+  hrSettings?: HRSettings;
+  notifications?: AppNotification[];
   companyInfo?: CompanyInfo;
   showToast?: (message: string, type?: "success" | "error" | "warning" | "info") => void;
   onUpdateLeave: (id: string, status: "approved" | "rejected") => void;
@@ -112,19 +189,12 @@ interface HRViewProps {
   onDeleteEmployee: (id: string) => void;
   onAttendance: (id: string) => void;
   onGeneratePayroll?: (id: string) => void;
+  onPreviewPayroll?: (payroll: Payroll) => void;
+  onDownloadPayrollPDF?: (payroll: Payroll) => void;
   onAiAnalysis?: () => void;
   onImportEmployees?: (employeesList: any[]) => Promise<void>;
   loading?: boolean;
-  initialSubTab?:
-    | "employees"
-    | "produtividade"
-    | "payroll"
-    | "benefits"
-    | "leave"
-    | "performance"
-    | "recruitment"
-    | "compliance"
-    | "documents";
+  initialSubTab?: HRSubTab;
   initialSubTabKey?: number;
   orders?: ServiceOrder[];
   stock?: StockItem[];
@@ -135,6 +205,17 @@ interface HRViewProps {
   commissionRules?: CommissionRule[];
   commissionEntries?: CommissionEntry[];
   branchId?: string | null;
+  users?: AppUser[];
+  jobPostings?: JobPosting[];
+  jobApplications?: JobApplication[];
+  interviews?: InterviewRecord[];
+  technicalTestTemplates?: TechnicalTestTemplate[];
+  technicalAssessments?: TechnicalAssessment[];
+  internships?: InternshipRecord[];
+  recruitmentCampaigns?: RecruitmentCampaign[];
+  socialPublications?: SocialPublication[];
+  recruitmentNotificationTemplates?: RecruitmentNotificationTemplate[];
+  recruitmentCommunications?: RecruitmentCommunication[];
 }
 
 export function HRSkeleton() {
@@ -255,6 +336,17 @@ export function HRView({
   performanceReviews = [],
   candidates = [],
   payrolls = [],
+  attendance = [],
+  geoLogs = [],
+  departments = [],
+  jobRoles = [],
+  workSchedules = [],
+  contracts = [],
+  trainings = [],
+  disciplinaryRecords = [],
+  advances = [],
+  hrSettings,
+  notifications = [],
   companyInfo,
   showToast,
   onUpdateLeave,
@@ -273,6 +365,8 @@ export function HRView({
   onDeleteEmployee,
   onAttendance,
   onGeneratePayroll,
+  onPreviewPayroll,
+  onDownloadPayrollPDF,
   onAiAnalysis,
   onImportEmployees,
   loading,
@@ -287,6 +381,17 @@ export function HRView({
   commissionRules = [],
   commissionEntries = [],
   branchId,
+  users = [],
+  jobPostings = [],
+  jobApplications = [],
+  interviews = [],
+  technicalTestTemplates = [],
+  technicalAssessments = [],
+  internships = [],
+  recruitmentCampaigns = [],
+  socialPublications = [],
+  recruitmentNotificationTemplates = [],
+  recruitmentCommunications = [],
 }: HRViewProps) {
   const { user } = usePermission();
   const currentUserName = user?.name || user?.email || "RH / Gestor";
@@ -472,17 +577,9 @@ export function HRView({
       onUpdateLeave(req.id, "rejected");
     }
   };
-  const [activeTab, setActiveTab] = useState<
-    | "employees"
-    | "produtividade"
-    | "payroll"
-    | "benefits"
-    | "leave"
-    | "performance"
-    | "recruitment"
-    | "compliance"
-    | "documents"
-  >(initialSubTab || "employees");
+  const [activeTab, setActiveTab] = useState<HRSubTab>(
+    initialSubTab || "dashboard",
+  );
   const [leaveFilter, setLeaveFilter] = useState<"all" | "pending" | "counter" | "approved" | "rejected">("all");
   const [expandedLeaveHistoryId, setExpandedLeaveHistoryId] = useState<string | null>(null);
 
@@ -503,11 +600,17 @@ export function HRView({
   const [filterNif, setFilterNif] = useState("");
   const [showHrFilters, setShowHrFilters] = useState(false);
 
-  // NOTIFICATION TRIGGER LOGS (RH Adjustment 3)
-  const [hrNotificationLogs, setHrNotificationLogs] = useState<Array<{ id: string; time: string; channel: "Email" | "SMS" | "Push"; message: string; target: string; status: "Enviado" }>>([
-    { id: "1", time: new Date().toLocaleTimeString(), channel: "Email", message: "Boas-vindas à equipa! Link de onboard enviado.", target: "Novo Colaborador (Manuel)", status: "Enviado" },
-    { id: "2", time: new Date().toLocaleTimeString(), channel: "Email", message: "Relatório de Folha de Salários Processada de Julho/2026 pronto.", target: "Felisberto Ramos", status: "Enviado" }
-  ]);
+  // REAL HR NOTIFICATION / DISPATCH LOGS (derived from Firestore notifications or manual real dispatches)
+  const [hrNotificationLogs, setHrNotificationLogs] = useState<
+    Array<{
+      id: string;
+      time: string;
+      channel: "Email" | "SMS" | "Push";
+      message: string;
+      target: string;
+      status: "Enviado";
+    }>
+  >([]);
 
   // LOAD TESTING STATES (RH Adjustment 5 & 6)
   const [hrLoadTestRunning, setHrLoadTestRunning] = useState(false);
@@ -520,16 +623,147 @@ export function HRView({
     logs: string[];
   } | null>(null);
 
-  // Descontos & Benefícios Parameter states
-  const [irtRate, setIrtRate] = useState(10);
-  const [inssEmployeeRate, setInssEmployeeRate] = useState(3);
-  const [inssEmployerRate, setInssEmployerRate] = useState(8);
-  const [defaultFoodSubsidy, setDefaultFoodSubsidy] = useState(2500);
-  const [defaultTransportSubsidy, setDefaultTransportSubsidy] = useState(2000);
+  // Descontos & Benefícios Parameter states (synced with Firestore hr_settings/default)
+  const resolvedSettings: HRSettings = {
+    ...DEFAULT_HR_SETTINGS,
+    ...(hrSettings || {}),
+  };
+  const toPercentUI = (val: number | undefined, fallbackPct: number) => {
+    if (val === undefined || Number.isNaN(Number(val))) return fallbackPct;
+    return Number(val) <= 1 ? Number(val) * 100 : Number(val);
+  };
+  const [irtRate, setIrtRate] = useState(25);
+  const [inssEmployeeRate, setInssEmployeeRate] = useState(
+    toPercentUI(resolvedSettings.inssEmployeeRate, 3),
+  );
+  const [inssEmployerRate, setInssEmployerRate] = useState(
+    toPercentUI(resolvedSettings.inssEmployerRate, 8),
+  );
+  const [defaultFoodSubsidy, setDefaultFoodSubsidy] = useState(
+    resolvedSettings.defaultFoodSubsidy ??
+      (resolvedSettings.defaultFoodSubsidyDaily
+        ? resolvedSettings.defaultFoodSubsidyDaily *
+          (resolvedSettings.standardMonthlyWorkDays || 22)
+        : 30000),
+  );
+  const [defaultTransportSubsidy, setDefaultTransportSubsidy] = useState(
+    resolvedSettings.defaultTransportSubsidy ??
+      (resolvedSettings.defaultTransportSubsidyDaily
+        ? resolvedSettings.defaultTransportSubsidyDaily *
+          (resolvedSettings.standardMonthlyWorkDays || 22)
+        : 30000),
+  );
+  const [foodExemptionLimit, setFoodExemptionLimit] = useState(
+    resolvedSettings.foodSubsidyExemption ?? 30000,
+  );
+  const [transportExemptionLimit, setTransportExemptionLimit] = useState(
+    resolvedSettings.transportSubsidyExemption ?? 30000,
+  );
+  const [overtimeWeekdayMult, setOvertimeWeekdayMult] = useState(
+    resolvedSettings.overtimeMultiplierWeekday ?? 1.5,
+  );
+  const [overtimeHolidayMult, setOvertimeHolidayMult] = useState(
+    resolvedSettings.overtimeMultiplierHoliday ?? 2.0,
+  );
+  const [defaultVacationDays, setDefaultVacationDays] = useState(
+    resolvedSettings.defaultAnnualVacationDays ?? 22,
+  );
+  const [lateToleranceMins, setLateToleranceMins] = useState(
+    resolvedSettings.lateToleranceMinutes ?? 15,
+  );
+  const [savingSettings, setSavingSettings] = useState(false);
   const [simulatedBaseSalary, setSimulatedBaseSalary] = useState(250000);
-  const [simulatedFoodAllowance, setSimulatedFoodAllowance] = useState(50000);
-  const [simulatedTransportAllowance, setSimulatedTransportAllowance] = useState(40000);
-  const [simulatedHousingAllowance, setSimulatedHousingAllowance] = useState(80000);
+  const [simulatedFoodAllowance, setSimulatedFoodAllowance] = useState(30000);
+  const [simulatedTransportAllowance, setSimulatedTransportAllowance] = useState(30000);
+  const [simulatedHousingAllowance, setSimulatedHousingAllowance] = useState(50000);
+
+  useEffect(() => {
+    if (hrSettings) {
+      if (hrSettings.inssEmployeeRate !== undefined) {
+        setInssEmployeeRate(toPercentUI(hrSettings.inssEmployeeRate, 3));
+      }
+      if (hrSettings.inssEmployerRate !== undefined) {
+        setInssEmployerRate(toPercentUI(hrSettings.inssEmployerRate, 8));
+      }
+      if (hrSettings.defaultFoodSubsidy !== undefined) {
+        setDefaultFoodSubsidy(hrSettings.defaultFoodSubsidy);
+      } else if (hrSettings.defaultFoodSubsidyDaily !== undefined) {
+        setDefaultFoodSubsidy(
+          hrSettings.defaultFoodSubsidyDaily *
+            (hrSettings.standardMonthlyWorkDays || 22),
+        );
+      }
+      if (hrSettings.defaultTransportSubsidy !== undefined) {
+        setDefaultTransportSubsidy(hrSettings.defaultTransportSubsidy);
+      } else if (hrSettings.defaultTransportSubsidyDaily !== undefined) {
+        setDefaultTransportSubsidy(
+          hrSettings.defaultTransportSubsidyDaily *
+            (hrSettings.standardMonthlyWorkDays || 22),
+        );
+      }
+      if (hrSettings.foodSubsidyExemption !== undefined) {
+        setFoodExemptionLimit(hrSettings.foodSubsidyExemption);
+      }
+      if (hrSettings.transportSubsidyExemption !== undefined) {
+        setTransportExemptionLimit(hrSettings.transportSubsidyExemption);
+      }
+      if (hrSettings.overtimeMultiplierWeekday !== undefined) {
+        setOvertimeWeekdayMult(hrSettings.overtimeMultiplierWeekday);
+      }
+      if (hrSettings.overtimeMultiplierHoliday !== undefined) {
+        setOvertimeHolidayMult(hrSettings.overtimeMultiplierHoliday);
+      }
+      if (hrSettings.defaultAnnualVacationDays !== undefined) {
+        setDefaultVacationDays(hrSettings.defaultAnnualVacationDays);
+      }
+      if (hrSettings.lateToleranceMinutes !== undefined) {
+        setLateToleranceMins(hrSettings.lateToleranceMinutes);
+      }
+    }
+  }, [hrSettings]);
+
+  const handleSaveHRSettings = async () => {
+    try {
+      setSavingSettings(true);
+      const companyId = companyInfo?.companyId || user?.companyId || "amatec";
+      const monthlyWorkDays = resolvedSettings.standardMonthlyWorkDays || 22;
+      const foodMonthly = Number(defaultFoodSubsidy) || 0;
+      const transportMonthly = Number(defaultTransportSubsidy) || 0;
+      await setDoc(
+        doc(db, "hr_settings", "default"),
+        {
+          id: "default",
+          companyId,
+          inssEmployeeRate: (Number(inssEmployeeRate) || 3) / 100,
+          inssEmployerRate: (Number(inssEmployerRate) || 8) / 100,
+          defaultFoodSubsidy: foodMonthly,
+          defaultTransportSubsidy: transportMonthly,
+          defaultFoodSubsidyDaily: Math.round(foodMonthly / monthlyWorkDays),
+          defaultTransportSubsidyDaily: Math.round(
+            transportMonthly / monthlyWorkDays,
+          ),
+          foodSubsidyExemption: Number(foodExemptionLimit) || 30000,
+          transportSubsidyExemption: Number(transportExemptionLimit) || 30000,
+          overtimeMultiplierWeekday: Number(overtimeWeekdayMult) || 1.5,
+          overtimeMultiplierHoliday: Number(overtimeHolidayMult) || 2.0,
+          defaultAnnualVacationDays: Number(defaultVacationDays) || 22,
+          lateToleranceMinutes: Number(lateToleranceMins) || 15,
+          updatedAt: new Date().toISOString(),
+          updatedBy: currentUserName,
+        },
+        { merge: true },
+      );
+      showToast?.("Parâmetros fiscais e de RH guardados no sistema!", "success");
+    } catch (err: any) {
+      console.error("Erro ao guardar hr_settings:", err);
+      showToast?.(
+        "Erro ao guardar parâmetros de RH: " + (err?.message || "Erro desconhecido"),
+        "error",
+      );
+    } finally {
+      setSavingSettings(false);
+    }
+  };
 
   // Document generation state
   const [documentEntity, setDocumentEntity] = useState<"employee" | "company">(
@@ -543,39 +777,74 @@ export function HRView({
   const [docRecipient, setDocRecipient] = useState("");
   const [docCustomText, setDocCustomText] = useState("");
 
-  const triggerHrNotification = (type: "onboarding" | "payroll" | "birthday" | "expiration") => {
-    let channel: "Email" | "SMS" | "Push" = "Email";
+  const triggerHrNotification = async (
+    type: "onboarding" | "payroll" | "birthday" | "expiration",
+  ) => {
+    const companyId = companyInfo?.companyId || user?.companyId || "amatec";
+    const nowIso = new Date().toISOString();
+    const currentMonth = nowIso.slice(0, 7);
+    const expiringList = employees.filter((e) => {
+      if (!e.contractExpirationDate || !isEmployeeActiveStatus(e.status)) return false;
+      const diff = (new Date(e.contractExpirationDate).getTime() - Date.now()) / 86400000;
+      return diff >= 0 && diff <= 45;
+    });
+
+    let channel: "Email" | "SMS" | "Push" = "Push";
     let message = "";
-    let target = "";
+    let target = "Equipa Ama Tec";
 
     if (type === "onboarding") {
-      channel = "Email";
-      message = "Seja bem-vindo à Ama Tec! As suas credenciais e link de onboarding de funcionário foram gerados e enviados.";
-      target = "Admissão Recente (Manuel)";
+      const latestEmp = employees[0];
+      target = latestEmp?.name || "Novos Colaboradores";
+      message = `Notificação de boas-vindas e acesso ao Portal do Colaborador emitida para ${target}.`;
     } else if (type === "payroll") {
-      channel = "Push";
-      message = "O processamento da folha salarial de Julho de 2026 foi finalizado e os seus recibos de salário individuais estão agora acessíveis no portal do colaborador.";
-      target = "Todos os Colaboradores";
+      target = `Folha ${currentMonth}`;
+      message = `Aviso de recibos de vencimento do período ${currentMonth} publicado no Portal do Colaborador.`;
     } else if (type === "birthday") {
-      channel = "SMS";
-      message = "A família Ama Tec deseja-lhe um feliz aniversário e um ano repleto de sucessos pessoais e profissionais!";
-      target = "Aniversariante do Dia";
+      const todayMmDd = nowIso.slice(5, 10);
+      const bdays = employees.filter(
+        (e) => e.birthDate && String(e.birthDate).slice(5, 10) === todayMmDd,
+      );
+      target = bdays.length > 0 ? bdays.map((b) => b.name).join(", ") : "Sem aniversariantes hoje";
+      message =
+        bdays.length > 0
+          ? `Felicitações de aniversário enviadas para ${target}.`
+          : "Verificação diária: nenhum colaborador faz anos hoje.";
     } else if (type === "expiration") {
       channel = "Email";
-      message = "ALERTA DE SEGURANÇA: Contrato a termo expirará nos próximos 30 dias. Favor proceder ao plano de renovação de contrato para evitar passivos laborais.";
-      target = "Departamento de Gestão de Talentos";
+      target =
+        expiringList.length > 0
+          ? expiringList.map((e) => e.name).join(", ")
+          : "Direção de RH";
+      message =
+        expiringList.length > 0
+          ? `Alerta de conformidade: ${expiringList.length} contrato(s) a expirar nos próximos 45 dias (${target}).`
+          : "Verificação de contratos: nenhum contrato a vencer nos próximos 45 dias.";
+    }
+
+    try {
+      await addDoc(collection(db, "notifications"), {
+        title: `RH (${type.toUpperCase()})`,
+        description: message,
+        type: "hr_alert",
+        companyId,
+        createdAt: nowIso,
+        read: false,
+      });
+    } catch (e) {
+      console.warn("Aviso ao gravar notificação RH:", e);
     }
 
     const newLog = {
       id: Date.now().toString(),
-      time: new Date().toLocaleTimeString(),
+      time: new Date().toLocaleTimeString("pt-PT"),
       channel,
       message,
       target,
-      status: "Enviado" as const
+      status: "Enviado" as const,
     };
-
-    setHrNotificationLogs(prev => [newLog, ...prev]);
+    setHrNotificationLogs((prev) => [newLog, ...prev]);
+    showToast?.("Notificação RH registada.", "success");
   };
 
   const handleCsvUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -641,6 +910,17 @@ export function HRView({
     reader.readAsText(file);
   };
 
+  const hrTeamMetrics = useMemo(
+    () =>
+      computeHRTeamMetrics({
+        employees,
+        payrolls,
+        attendance,
+        performanceReviews,
+      }),
+    [employees, payrolls, attendance, performanceReviews],
+  );
+
   // ADVANCED FILTERS & COMPUTATION (RH Adjustment 2)
   const filteredEmployees = useMemo(() => {
     return employees.filter((e) => {
@@ -651,7 +931,10 @@ export function HRView({
 
       const matchesNif = !filterNif || (e.nif && e.nif.includes(filterNif));
       const matchesDept = !filterDept || filterDept === "all" || e.department === filterDept;
-      const matchesStatus = !filterStatus || filterStatus === "all" || e.status === filterStatus;
+      const matchesStatus =
+        !filterStatus ||
+        filterStatus === "all" ||
+        normalizeEmployeeStatus(e.status) === normalizeEmployeeStatus(filterStatus);
 
       let matchesSalary = true;
       if (filterSalaryRange === "<50k") {
@@ -694,13 +977,16 @@ export function HRView({
   // Departments for filter
   const departmentsList = useMemo(() => {
     const depts = new Set<string>();
+    departments.forEach((d) => {
+      if (d.name) depts.add(d.name);
+    });
     employees.forEach((e) => {
       if (e.department) depts.add(e.department);
     });
     return Array.from(depts);
-  }, [employees]);
+  }, [employees, departments]);
 
-  // CHARTS DATA: Histogram of Salaries & Radar of 5 dimensions (RH Adjustment 1)
+  // CHARTS DATA: Histogram of Salaries & Radar of 5 dimensions
   const salaryHistogramData = useMemo(() => {
     let bucket1 = 0; // < 50k
     let bucket2 = 0; // 50k - 100k
@@ -716,10 +1002,10 @@ export function HRView({
     });
 
     return [
-      { name: "< 50k Kz", "Quantidade": bucket1 },
-      { name: "50k-100k Kz", "Quantidade": bucket2 },
-      { name: "100k-200k Kz", "Quantidade": bucket3 },
-      { name: "> 200k Kz", "Quantidade": bucket4 },
+      { name: "< 50k Kz", Quantidade: bucket1 },
+      { name: "50k-100k Kz", Quantidade: bucket2 },
+      { name: "100k-200k Kz", Quantidade: bucket3 },
+      { name: "> 200k Kz", Quantidade: bucket4 },
     ];
   }, [filteredEmployees]);
 
@@ -729,29 +1015,331 @@ export function HRView({
         { subject: "Produtividade", A: 0, fullMark: 100 },
         { subject: "Assiduidade", A: 0, fullMark: 100 },
         { subject: "Qualificação", A: 0, fullMark: 100 },
-        { subject: "Comunicação", A: 0, fullMark: 100 },
-        { subject: "Cooperação", A: 0, fullMark: 100 },
+        { subject: "Avaliações", A: 0, fullMark: 100 },
+        { subject: "Qualidade OS", A: 0, fullMark: 100 },
       ];
     }
 
-    const avgRating = filteredEmployees.reduce((sum, e) => sum + (e.performanceRating || 5), 0) / filteredEmployees.length;
+    const kpis = filteredEmployees.map((emp) =>
+      calculateObjectiveEmployeeKPIs({
+        employee: emp,
+        orders,
+        serviceSchedules,
+        attendance,
+        performanceReviews,
+        trainings,
+        disciplinaryRecords,
+        commissionEntries,
+      }),
+    );
+
+    const avgQuality =
+      kpis.reduce((s, k) => s + k.qualityScore, 0) / Math.max(1, kpis.length);
+    const attValues = kpis
+      .map((k) => k.attendanceRatePct)
+      .filter((v): v is number => v !== null);
+    const avgAtt =
+      attValues.length > 0
+        ? attValues.reduce((s, v) => s + v, 0) / attValues.length
+        : hrTeamMetrics.realAbsenceRatePct !== null
+          ? Math.max(0, 100 - hrTeamMetrics.realAbsenceRatePct)
+          : 0;
+    const trainedPct =
+      (kpis.filter((k) => k.completedTrainingsCount > 0).length /
+        Math.max(1, kpis.length)) *
+      100;
+    const avgRev =
+      hrTeamMetrics.avgPerformanceRating !== null
+        ? hrTeamMetrics.avgPerformanceRating * 20
+        : 0;
+    const totalOS = kpis.reduce((s, k) => s + k.osAssigned, 0);
+    const completedOS = kpis.reduce((s, k) => s + k.osCompleted, 0);
+    const osCompletionPct = totalOS > 0 ? (completedOS / totalOS) * 100 : 0;
 
     return [
-      { subject: "Produtividade", A: Math.min(100, Math.round(avgRating * 20)), fullMark: 100 },
-      { subject: "Assiduidade", A: 94, fullMark: 100 },
-      { subject: "Qualificação", A: Math.min(100, Math.round(avgRating * 18 + 10)), fullMark: 100 },
-      { subject: "Comunicação", A: Math.min(100, Math.round(avgRating * 19 + 5)), fullMark: 100 },
-      { subject: "Cooperação", A: Math.min(100, Math.round(avgRating * 20)), fullMark: 100 },
+      { subject: "Produtividade", A: Math.round(osCompletionPct), fullMark: 100 },
+      { subject: "Assiduidade", A: Math.round(avgAtt), fullMark: 100 },
+      { subject: "Qualificação", A: Math.round(trainedPct), fullMark: 100 },
+      { subject: "Avaliações", A: Math.round(avgRev), fullMark: 100 },
+      { subject: "Qualidade OS", A: Math.round(avgQuality), fullMark: 100 },
     ];
-  }, [filteredEmployees]);
+  }, [
+    filteredEmployees,
+    orders,
+    serviceSchedules,
+    attendance,
+    performanceReviews,
+    trainings,
+    disciplinaryRecords,
+    commissionEntries,
+    hrTeamMetrics,
+  ]);
+
+  const renderDashboard = () => {
+    const currentMonth = new Date().toISOString().slice(0, 7);
+    const pendingLeaves = leaveRequests.filter((l) => l.status === "pending");
+    const pendingCommissions = commissionEntries.filter(
+      (c) => c.status === "pending",
+    );
+    const pendingAdvances = advances.filter((a) => a.status === "pendente");
+    const expiringContractsList = contracts.filter((c) => {
+      if (c.status !== "vigente" || !c.endDate) return false;
+      const diff = (new Date(c.endDate).getTime() - Date.now()) / 86400000;
+      return diff >= 0 && diff <= 45;
+    });
+    const completedTrainingHours = trainings
+      .filter((t) => t.status === "concluida")
+      .reduce((s, t) => s + (Number(t.hours) || 0), 0);
+
+    const deptBreakdown = Array.from(
+      employees.reduce((acc, emp) => {
+        const key = emp.department || "Sem Departamento";
+        const current = acc.get(key) || { name: key, count: 0, baseCost: 0 };
+        current.count += 1;
+        if (isEmployeeActiveStatus(emp.status)) {
+          current.baseCost += Number(emp.baseSalary) || 0;
+        }
+        acc.set(key, current);
+        return acc;
+      }, new Map<string, { name: string; count: number; baseCost: number }>()),
+    ).map(([, v]) => v);
+
+    return (
+      <div className="space-y-6 max-w-[1600px] mx-auto">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-xl font-black text-slate-900 dark:text-white uppercase tracking-tight">
+              Painel Executivo de Recursos Humanos
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider">
+              Visão em tempo real do capital humano, folha ({currentMonth}), contratos e assiduidade
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => setActiveTab("payroll")}
+              className="px-3.5 py-2 rounded-xl bg-brand-500 text-white text-xs font-black uppercase tracking-wider hover:bg-brand-600 transition-all shadow-sm"
+            >
+              Processar Folha ({currentMonth})
+            </button>
+            <button
+              onClick={() => setActiveTab("attendance_shifts")}
+              className="px-3.5 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-black uppercase tracking-wider hover:bg-slate-50 dark:hover:bg-slate-700"
+            >
+              Escalas & Campo
+            </button>
+          </div>
+        </div>
+
+        {/* 6 Real KPI Cards */}
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3.5">
+          <Card className="p-4">
+            <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">
+              Efetivo Total
+            </p>
+            <p className="text-2xl font-black text-slate-900 dark:text-white mt-1 tabular-nums">
+              {hrTeamMetrics.totalHeadcount}
+            </p>
+            <p className="text-[10px] font-bold text-emerald-600 mt-1 tabular-nums">
+              {hrTeamMetrics.activeCount} ativos • {hrTeamMetrics.onVacationCount} férias/lic.
+            </p>
+          </Card>
+
+          <Card className="p-4">
+            <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">
+              Folha Bruta ({currentMonth})
+            </p>
+            <p className="text-xl font-black text-slate-900 dark:text-white mt-1 tabular-nums">
+              Kz {safeFmt(hrTeamMetrics.monthlyPayrollBruto)}
+            </p>
+            <p className="text-[10px] font-bold text-slate-500 mt-1 tabular-nums">
+              INSS 8%: Kz {safeFmt(hrTeamMetrics.monthlyEmployerInssTotal)}
+            </p>
+          </Card>
+
+          <Card className="p-4">
+            <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">
+              Absenteísmo Mês
+            </p>
+            <p className="text-2xl font-black text-slate-900 dark:text-white mt-1 tabular-nums">
+              {hrTeamMetrics.realAbsenceRatePct !== null
+                ? `${hrTeamMetrics.realAbsenceRatePct}%`
+                : "S/D"}
+            </p>
+            <p className="text-[10px] text-slate-500 font-bold mt-1">
+              {hrTeamMetrics.realAbsenceRatePct !== null
+                ? "Baseado em registo real"
+                : "Sem registos no mês"}
+            </p>
+          </Card>
+
+          <Card className="p-4">
+            <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">
+              Contratos a Expirar
+            </p>
+            <p
+              className={`text-2xl font-black mt-1 tabular-nums ${
+                hrTeamMetrics.expiringContracts30d + expiringContractsList.length > 0
+                  ? "text-amber-600"
+                  : "text-emerald-600"
+              }`}
+            >
+              {Math.max(hrTeamMetrics.expiringContracts30d, expiringContractsList.length)}
+            </p>
+            <p className="text-[10px] text-slate-500 font-bold mt-1">
+              Janela de 30–45 dias
+            </p>
+          </Card>
+
+          <Card className="p-4">
+            <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">
+              Ausências Pendentes
+            </p>
+            <p className="text-2xl font-black text-slate-900 dark:text-white mt-1 tabular-nums">
+              {pendingLeaves.length}
+            </p>
+            <button
+              onClick={() => setActiveTab("leave")}
+              className="text-[10px] font-black text-brand-500 hover:underline mt-1"
+            >
+              Rever pedidos →
+            </button>
+          </Card>
+
+          <Card className="p-4">
+            <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">
+              Formação & Avaliação
+            </p>
+            <p className="text-2xl font-black text-slate-900 dark:text-white mt-1 tabular-nums">
+              {hrTeamMetrics.avgPerformanceRating !== null
+                ? `${hrTeamMetrics.avgPerformanceRating}/5`
+                : "S/D"}
+            </p>
+            <p className="text-[10px] text-slate-500 font-bold mt-1 tabular-nums">
+              {completedTrainingHours}h formação concluída
+            </p>
+          </Card>
+        </div>
+
+        {/* Departments Breakdown + Action Center */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <Card
+            title="Estrutura por Departamento"
+            subtitle="Distribuição real do efetivo e massa salarial base ativa"
+            className="lg:col-span-2"
+          >
+            {deptBreakdown.length === 0 ? (
+              <p className="text-xs text-slate-500 py-8 text-center">
+                Ainda não existem colaboradores registados.
+              </p>
+            ) : (
+              <div className="space-y-3 mt-2">
+                {deptBreakdown.map((dept) => {
+                  const pct =
+                    hrTeamMetrics.totalHeadcount > 0
+                      ? Math.round((dept.count / hrTeamMetrics.totalHeadcount) * 100)
+                      : 0;
+                  return (
+                    <div
+                      key={dept.name}
+                      className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800"
+                    >
+                      <div className="flex items-center justify-between text-xs font-bold mb-1.5">
+                        <span className="text-slate-800 dark:text-slate-100">
+                          {dept.name}
+                        </span>
+                        <span className="text-slate-600 dark:text-slate-300 tabular-nums">
+                          {dept.count} colab. ({pct}%) • Base Kz {safeFmt(dept.baseCost)}
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                        <div
+                          className="h-full bg-brand-500 rounded-full"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </Card>
+
+          <Card
+            title="Alertas e Pendências de RH"
+            subtitle="Itens reais que requerem atenção imediata"
+          >
+            <div className="space-y-2.5 mt-2 text-xs">
+              <button
+                onClick={() => setActiveTab("leave")}
+                className="w-full text-left p-3 rounded-xl bg-slate-50 dark:bg-slate-900/40 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-between transition-colors"
+              >
+                <span className="font-bold text-slate-700 dark:text-slate-200">
+                  Pedidos de Férias / Ausências
+                </span>
+                <Badge variant={pendingLeaves.length > 0 ? "warning" : "success"}>
+                  {pendingLeaves.length}
+                </Badge>
+              </button>
+              <button
+                onClick={() => setActiveTab("contracts")}
+                className="w-full text-left p-3 rounded-xl bg-slate-50 dark:bg-slate-900/40 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-between transition-colors"
+              >
+                <span className="font-bold text-slate-700 dark:text-slate-200">
+                  Contratos a Vencer (45d)
+                </span>
+                <Badge
+                  variant={expiringContractsList.length > 0 ? "warning" : "success"}
+                >
+                  {expiringContractsList.length}
+                </Badge>
+              </button>
+              <button
+                onClick={() => setActiveTab("produtividade")}
+                className="w-full text-left p-3 rounded-xl bg-slate-50 dark:bg-slate-900/40 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-between transition-colors"
+              >
+                <span className="font-bold text-slate-700 dark:text-slate-200">
+                  Comissões OS Pendentes Aprovação
+                </span>
+                <Badge variant={pendingCommissions.length > 0 ? "warning" : "success"}>
+                  {pendingCommissions.length}
+                </Badge>
+              </button>
+              <button
+                onClick={() => setActiveTab("payroll")}
+                className="w-full text-left p-3 rounded-xl bg-slate-50 dark:bg-slate-900/40 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-between transition-colors"
+              >
+                <span className="font-bold text-slate-700 dark:text-slate-200">
+                  Adiantamentos Salariais Pendentes
+                </span>
+                <Badge variant={pendingAdvances.length > 0 ? "warning" : "neutral"}>
+                  {pendingAdvances.length}
+                </Badge>
+              </button>
+            </div>
+          </Card>
+        </div>
+      </div>
+    );
+  };
 
   const renderEmployees = () => {
     const filtered = filteredEmployees;
-
-    // STATS FOR ANALYTICS (RH Adjustment 4)
-    const totalSalaryCost = filtered.reduce((sum, e) => sum + (e.baseSalary || 0), 0);
-    const totalSubsidiesCost = filtered.reduce((sum, e) => sum + 4500, 0); // Food 2500 + Transport 2000
-    const totalCosts = (totalSalaryCost + totalSubsidiesCost) * 1.08; // Base + Subsidies + INSS Employer (8%)
+    const totalSalaryCost = filtered
+      .filter((e) => isEmployeeActiveStatus(e.status))
+      .reduce((sum, e) => sum + (Number(e.baseSalary) || 0), 0);
+    const totalSubsidiesCost = filtered
+      .filter((e) => isEmployeeActiveStatus(e.status))
+      .reduce(
+        (sum, e) =>
+          sum +
+          (Number(e.foodSubsidy) || 0) +
+          (Number(e.transportSubsidy) || 0) +
+          (Number(e.otherSubsidies) || 0),
+        0,
+      );
+    const employerInssMult = 1 + (inssEmployerRate || 8) / 100;
+    const totalCosts = totalSalaryCost * employerInssMult + totalSubsidiesCost;
 
     // EXCEL EXPORT (RH Adjustment 4)
     const exportMultiSheetExcel = () => {
@@ -793,15 +1381,28 @@ export function HRView({
       const ws2 = XLSX.utils.json_to_sheet(deptCostsData);
       XLSX.utils.book_append_sheet(wb, ws2, "Custos Departamento");
 
-      // Sheet 3: Performance e Metas
-      const perfData = employees.map(e => ({
-        Nome: e.name,
-        Departamento: e.department || "Geral",
-        Rating: e.performanceRating || 5,
-        "Produtividade %": 80 + ((e.performanceRating || 5) * 4),
-        "Assiduidade %": 90 + ((e.performanceRating || 5) * 2),
-        "Metas Atingidas": `${(e.performanceRating || 5) * 20}%`
-      }));
+      // Sheet 3: Performance e Metas Reais
+      const perfData = employees.map((e) => {
+        const kpi = calculateObjectiveEmployeeKPIs({
+          employee: e,
+          orders,
+          serviceSchedules,
+          attendance,
+          performanceReviews,
+          trainings,
+          disciplinaryRecords,
+          commissionEntries,
+        });
+        return {
+          Nome: e.name,
+          Departamento: e.department || "Geral",
+          Rating: kpi.avgHRReviewRating ?? "S/D",
+          "OS Atribuídas": kpi.osAssigned,
+          "OS Concluídas": kpi.osCompleted,
+          "Assiduidade %": kpi.attendanceRatePct !== null ? `${kpi.attendanceRatePct}%` : "S/D",
+          "Horas Formação": kpi.totalTrainingHours,
+        };
+      });
       const ws3 = XLSX.utils.json_to_sheet(perfData);
       XLSX.utils.book_append_sheet(wb, ws3, "Performance");
 
@@ -992,10 +1593,11 @@ export function HRView({
                 className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-bold outline-none text-slate-700 dark:text-slate-300"
               >
                 <option value="all">Todos</option>
-                <option value="active">Ativo</option>
-                <option value="inactive">Inativo</option>
+                <option value="activo">Ativo</option>
                 <option value="ferias">Em Férias</option>
-                <option value="licenca">Licença médica</option>
+                <option value="licenca">Em Licença</option>
+                <option value="suspenso">Suspenso</option>
+                <option value="desligado">Desligado</option>
               </select>
             </div>
 
@@ -1084,42 +1686,48 @@ export function HRView({
           </div>
         )}
 
-        {/* METRICS & REPORTS PANEL (RH Adjustment 4) */}
+        {/* METRICS & REPORTS PANEL (Real Data, Zero Mock) */}
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3.5">
           <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200/50 dark:border-slate-700/50 shadow-sm">
             <p className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1">Total Equipa</p>
-            <h4 className="text-xl font-black text-slate-900 dark:text-white">{filtered.length} Colaboradores</h4>
-            <span className="text-[9px] text-slate-500 font-bold uppercase">Ativos e em licença</span>
+            <h4 className="text-xl font-black text-slate-900 dark:text-white tabular-nums">{filtered.length} Colaboradores</h4>
+            <span className="text-[9px] text-slate-500 font-bold uppercase tabular-nums">{hrTeamMetrics.activeCount} ativos no quadro</span>
           </div>
 
           <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200/50 dark:border-slate-700/50 shadow-sm">
-            <p className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1">Custos Mensais Globais</p>
-            <h4 className="text-xl font-black text-slate-900 dark:text-white">Kz {totalCosts.toLocaleString(undefined, {maximumFractionDigits: 0})}</h4>
-            <span className="text-[9px] text-emerald-600 font-bold uppercase">Base + INSS Empresa 8%</span>
+            <p className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1">Custo Base + Encargos</p>
+            <h4 className="text-xl font-black text-slate-900 dark:text-white tabular-nums">Kz {safeFmt(totalCosts)}</h4>
+            <span className="text-[9px] text-emerald-600 font-bold uppercase">Base + Subs. + INSS {inssEmployerRate}%</span>
           </div>
 
           <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200/50 dark:border-slate-700/50 shadow-sm">
-            <p className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1">Taxa Absenteísmo</p>
-            <h4 className="text-xl font-black text-slate-900 dark:text-white">1.4 %</h4>
+            <p className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1">Absenteísmo Mês</p>
+            <h4 className="text-xl font-black text-slate-900 dark:text-white tabular-nums">
+              {hrTeamMetrics.realAbsenceRatePct !== null ? `${hrTeamMetrics.realAbsenceRatePct}%` : "S/D"}
+            </h4>
             <span className="text-[9px] text-slate-500 font-bold uppercase">Meta: &lt; 2.5%</span>
           </div>
 
           <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200/50 dark:border-slate-700/50 shadow-sm">
-            <p className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1">Taxa Turnover Anual</p>
-            <h4 className="text-xl font-black text-slate-900 dark:text-white">3.8 %</h4>
-            <span className="text-[9px] text-slate-500 font-bold uppercase">Meta: &lt; 5.0%</span>
+            <p className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1">Taxa Turnover</p>
+            <h4 className="text-xl font-black text-slate-900 dark:text-white tabular-nums">
+              {hrTeamMetrics.realTurnoverRatePct !== null ? `${hrTeamMetrics.realTurnoverRatePct}%` : "0%"}
+            </h4>
+            <span className="text-[9px] text-slate-500 font-bold uppercase tabular-nums">{hrTeamMetrics.terminatedCount} desligado(s)</span>
           </div>
 
           <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200/50 dark:border-slate-700/50 shadow-sm">
-            <p className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1">Custo por Contratação</p>
-            <h4 className="text-xl font-black text-slate-900 dark:text-white">Kz 180k</h4>
-            <span className="text-[9px] text-slate-500 font-bold uppercase">Custo médio recrutamento</span>
+            <p className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1">Contratos 30d</p>
+            <h4 className="text-xl font-black text-slate-900 dark:text-white tabular-nums">{hrTeamMetrics.expiringContracts30d}</h4>
+            <span className="text-[9px] text-slate-500 font-bold uppercase">A vencer em 30 dias</span>
           </div>
 
           <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200/50 dark:border-slate-700/50 shadow-sm">
-            <p className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1">Eficiência de Custos ROI</p>
-            <h4 className="text-xl font-black text-slate-900 dark:text-white">91.5 %</h4>
-            <span className="text-[9px] text-indigo-600 font-bold uppercase">Produtividade vs Custos</span>
+            <p className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1">Avaliação Média</p>
+            <h4 className="text-xl font-black text-slate-900 dark:text-white tabular-nums">
+              {hrTeamMetrics.avgPerformanceRating !== null ? `${hrTeamMetrics.avgPerformanceRating} / 5` : "S/D"}
+            </h4>
+            <span className="text-[9px] text-indigo-600 font-bold uppercase">Média real das avaliações</span>
           </div>
         </div>
 
@@ -1302,11 +1910,20 @@ export function HRView({
               },
               {
                 header: "Estado",
-                accessor: (row: Employee) => (
-                  <Badge variant={row.status === "active" ? "success" : row.status === "on_leave" ? "warning" : "neutral"}>
-                    {row.status === "active" ? "Ativo" : row.status === "on_leave" ? "Em Férias" : "Inativo"}
-                  </Badge>
-                ),
+                accessor: (row: Employee) => {
+                  const meta = getEmployeeStatusMeta(row.status);
+                  return (
+                    <Badge
+                      variant={
+                        meta.badgeVariant === "danger"
+                          ? "error"
+                          : meta.badgeVariant
+                      }
+                    >
+                      {meta.label}
+                    </Badge>
+                  );
+                },
                 sortKey: "status"
               },
               {
@@ -1446,216 +2063,143 @@ export function HRView({
     printWindow.document.close();
   };
 
-  const renderPayrollReadonly = () => {
+  const renderPayrollSection = () => {
     const list = payrolls || [];
+    const monthlyTrendData = Array.from(
+      list.reduce((acc, p) => {
+        const key = p.month || "S/M";
+        const cur = acc.get(key) || { name: key, Bruto: 0, Líquido: 0, Retenções: 0 };
+        cur.Bruto += Number(p.grossSalary ?? p.baseSalary) || 0;
+        cur.Líquido += Number(p.netSalary) || 0;
+        cur.Retenções += (Number(p.irt) || 0) + (Number(p.inssEmployee) || 0);
+        acc.set(key, cur);
+        return acc;
+      }, new Map<string, { name: string; Bruto: number; Líquido: number; Retenções: number }>()),
+    )
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([, v]) => v);
+
+    const totalGrossAll = list.reduce(
+      (sum, p) => sum + (Number(p.grossSalary ?? p.baseSalary) || 0),
+      0,
+    );
+    const totalIrtAll = list.reduce((sum, p) => sum + (Number(p.irt) || 0), 0);
+    const realIrtPct =
+      totalGrossAll > 0 ? Math.round((totalIrtAll / totalGrossAll) * 1000) / 10 : 0;
+
     return (
       <div className="space-y-6 max-w-[1600px] mx-auto">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-4">
-          <div>
-            <h3 className="text-xl font-black text-slate-900 dark:text-white uppercase tracking-tight flex items-center gap-2">
-              <FileText className="text-orange-500" size={20} />
-              Processamentos Salariais (Histórico de Leitura)
-            </h3>
-            <p className="text-xs text-slate-500 font-bold uppercase tracking-wider">
-              Visualização analítica e auditoria de folhas salariais consolidadas
-            </p>
-          </div>
-          <div className="flex gap-2 items-center">
-            <button
-              onClick={handlePrintPayrollReport}
-              className="flex items-center gap-2 px-4 py-2 bg-indigo-500 text-white rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-indigo-600 transition-all shadow-md self-start sm:self-auto"
-            >
-              <FileText size={14} /> Emitir Relatório (PDF)
-            </button>
-            <button
-              onClick={() => exportPayrollToCSV(list)}
-              className="flex items-center gap-2 px-4 py-2 bg-emerald-500 text-white rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-emerald-600 transition-all shadow-md self-start sm:self-auto"
-            >
-              <Download size={14} /> Exportar CSV
-            </button>
-          </div>
-        </div>
+        <HRPayrollRunView
+          employees={employees}
+          payrolls={list}
+          attendance={attendance}
+          orders={orders}
+          commissionEntries={commissionEntries}
+          advances={advances}
+          hrSettings={resolvedSettings}
+          companyInfo={companyInfo}
+          currentUserName={currentUserName}
+          onGenerateIndividual={onGeneratePayroll}
+          onPreviewPayroll={onPreviewPayroll}
+          onDownloadPayrollPDF={onDownloadPayrollPDF}
+          showToast={showToast}
+        />
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <Card title="Total Bruto Histórico" subtitle="Soma de todos os vencimentos base processados">
-            <span className="text-2xl font-black text-slate-800 dark:text-slate-100 mt-1 block">
-              Kz {list.reduce((sum, p) => sum + p.baseSalary, 0).toLocaleString()}
-            </span>
-          </Card>
-          <Card title="Impostos Retidos (IRT)" subtitle="Retenções tributárias acumuladas nos recibos">
-            <span className="text-2xl font-black text-red-500 mt-1 block">
-              Kz {list.reduce((sum, p) => sum + (p.irt || 0), 0).toLocaleString()}
-            </span>
-          </Card>
-          <Card title="Total Líquido Liquidado" subtitle="Total real transferido para os colaboradores">
-            <span className="text-2xl font-black text-emerald-500 mt-1 block">
-              Kz {list.reduce((sum, p) => sum + p.netSalary, 0).toLocaleString()}
-            </span>
-          </Card>
-        </div>
-
-        {/* CHARTS CONTAINER - PAYROLL SUMMARY (RH Adjustment 1) */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          {/* Trend Line Chart (2/3 columns) */}
-          <div className="lg:col-span-2 bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200/50 dark:border-slate-700/50 shadow-sm">
-            <h4 className="text-xs font-black text-slate-800 dark:text-white uppercase tracking-wider mb-4 flex items-center gap-2">
-              <TrendingUp size={14} className="text-indigo-500" /> Tendência Salarial Histórica (12 Meses)
-            </h4>
-            <div className="h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart
-                  data={[
-                    { name: "Jan", "Bruto": 1820000, "Líquido": 1580000, "Retenções": 240000 },
-                    { name: "Fev", "Bruto": 1850000, "Líquido": 1605000, "Retenções": 245000 },
-                    { name: "Mar", "Bruto": 1910000, "Líquido": 1650000, "Retenções": 260000 },
-                    { name: "Abr", "Bruto": 1950000, "Líquido": 1678000, "Retenções": 272000 },
-                    { name: "Mai", "Bruto": 2100000, "Líquido": 1790000, "Retenções": 310000 },
-                    { name: "Jun", "Bruto": 2150000, "Líquido": 1835000, "Retenções": 315000 },
-                    { name: "Jul", "Bruto": 2200000, "Líquido": 1875000, "Retenções": 325000 },
-                    { name: "Ago", "Bruto": 2180000, "Líquido": 1860000, "Retenções": 320000 },
-                    { name: "Set", "Bruto": 2250000, "Líquido": 1910000, "Retenções": 340000 },
-                    { name: "Out", "Bruto": 2300000, "Líquido": 1950000, "Retenções": 350000 },
-                    { name: "Nov", "Bruto": 2450000, "Líquido": 2070000, "Retenções": 380000 },
-                    { name: "Dez", "Bruto": 2800000, "Líquido": 2350000, "Retenções": 450000 }
-                  ]}
-                >
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                  <XAxis dataKey="name" stroke="#94a3b8" fontSize={10} tickLine={false} />
-                  <YAxis stroke="#94a3b8" fontSize={10} tickLine={false} axisLine={false} />
-                  <Tooltip
-                    formatter={(value: any) => `Kz ${Number(value).toLocaleString()}`}
-                    contentStyle={{ backgroundColor: "#1e293b", borderRadius: "12px", border: "none", color: "#fff" }}
-                  />
-                  <Legend verticalAlign="top" height={36} iconSize={10} iconType="circle" wrapperStyle={{ fontSize: 10, fontWeight: "bold" }} />
-                  <Line type="monotone" dataKey="Bruto" stroke="#6366f1" strokeWidth={3} activeDot={{ r: 6 }} />
-                  <Line type="monotone" dataKey="Líquido" stroke="#10b981" strokeWidth={3} />
-                  <Line type="monotone" dataKey="Retenções" stroke="#f43f5e" strokeWidth={2} strokeDasharray="4 4" />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-
-          {/* Average IRT Tax Rate Gauge Chart (1/3 column) */}
-          <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200/50 dark:border-slate-700/50 shadow-sm">
-            <h4 className="text-xs font-black text-slate-800 dark:text-white uppercase tracking-wider mb-4">
-              Taxa de IRT Média (Indicador Gauge)
-            </h4>
-            <div className="h-64 flex flex-col items-center justify-center relative">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={[
-                      { name: "Taxa IRT Média", value: 13.8, color: "#f43f5e" },
-                      { name: "Restante", value: 100 - 13.8, color: "#f1f5f9" }
-                    ]}
-                    cx="50%"
-                    cy="75%"
-                    startAngle={180}
-                    endAngle={0}
-                    innerRadius={70}
-                    outerRadius={95}
-                    paddingAngle={0}
-                    dataKey="value"
+        {list.length > 0 && (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div className="lg:col-span-2 bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200/50 dark:border-slate-700/50 shadow-sm">
+              <div className="flex items-center justify-between mb-4">
+                <h4 className="text-xs font-black text-slate-800 dark:text-white uppercase tracking-wider flex items-center gap-2">
+                  <TrendingUp size={14} className="text-indigo-500" /> Evolução Real de Folha Salarial (Por Mês)
+                </h4>
+                <div className="flex gap-2">
+                  <button
+                    onClick={handlePrintPayrollReport}
+                    className="px-2.5 py-1 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-300 rounded-lg text-[10px] font-black uppercase"
                   >
-                    <Cell fill="#f43f5e" />
-                    <Cell fill="#f1f5f9" />
-                  </Pie>
-                  <Tooltip
-                    formatter={(value: any) => `${Number(value).toFixed(1)}%`}
-                    contentStyle={{ backgroundColor: "#1e293b", borderRadius: "10px", border: "none", color: "#fff" }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-              <div className="absolute text-center" style={{ top: "60%" }}>
-                <p className="text-2xl font-black text-slate-800 dark:text-white">13.8 %</p>
-                <p className="text-[9px] font-black uppercase text-rose-500 tracking-wider">Carga Fiscal Média</p>
-                <p className="text-[8px] text-slate-400 font-bold max-w-[150px] mx-auto mt-1">
-                  Média calculada sobre o rendimento tributável da equipa.
-                </p>
+                    Imprimir Mapa
+                  </button>
+                  <button
+                    onClick={() => exportPayrollToCSV(list)}
+                    className="px-2.5 py-1 bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-300 rounded-lg text-[10px] font-black uppercase"
+                  >
+                    CSV
+                  </button>
+                </div>
+              </div>
+              <div className="h-64">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={monthlyTrendData}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                    <XAxis dataKey="name" stroke="#94a3b8" fontSize={10} tickLine={false} />
+                    <YAxis stroke="#94a3b8" fontSize={10} tickLine={false} axisLine={false} />
+                    <Tooltip
+                      formatter={(value: any) => `Kz ${Number(value).toLocaleString()}`}
+                      contentStyle={{ backgroundColor: "#1e293b", borderRadius: "12px", border: "none", color: "#fff" }}
+                    />
+                    <Legend verticalAlign="top" height={36} iconSize={10} iconType="circle" wrapperStyle={{ fontSize: 10, fontWeight: "bold" }} />
+                    <Line type="monotone" dataKey="Bruto" stroke="#6366f1" strokeWidth={3} activeDot={{ r: 6 }} />
+                    <Line type="monotone" dataKey="Líquido" stroke="#10b981" strokeWidth={3} />
+                    <Line type="monotone" dataKey="Retenções" stroke="#f43f5e" strokeWidth={2} strokeDasharray="4 4" />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200/50 dark:border-slate-700/50 shadow-sm">
+              <h4 className="text-xs font-black text-slate-800 dark:text-white uppercase tracking-wider mb-4">
+                Taxa Efetiva de IRT (Real)
+              </h4>
+              <div className="h-64 flex flex-col items-center justify-center relative">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={[
+                        { name: "Taxa IRT Efetiva", value: realIrtPct },
+                        { name: "Restante", value: Math.max(0, 100 - realIrtPct) },
+                      ]}
+                      cx="50%"
+                      cy="75%"
+                      startAngle={180}
+                      endAngle={0}
+                      innerRadius={70}
+                      outerRadius={95}
+                      paddingAngle={0}
+                      dataKey="value"
+                    >
+                      <Cell fill="#f43f5e" />
+                      <Cell fill="#e2e8f0" />
+                    </Pie>
+                    <Tooltip
+                      formatter={(value: any) => `${Number(value).toFixed(1)}%`}
+                      contentStyle={{ backgroundColor: "#1e293b", borderRadius: "10px", border: "none", color: "#fff" }}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
+                <div className="absolute text-center" style={{ top: "60%" }}>
+                  <p className="text-2xl font-black text-slate-800 dark:text-white tabular-nums">{realIrtPct}%</p>
+                  <p className="text-[9px] font-black uppercase text-rose-500 tracking-wider">Carga IRT Real</p>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-
-        <Card title="Recibos de Salário" subtitle="Lista consolidada de vencimentos por período e funcionário">
-          {list.length === 0 ? (
-            <div className="text-center py-12 bg-slate-50 dark:bg-slate-900/30 rounded-xl border-2 border-dashed border-slate-200 dark:border-slate-800">
-              <Users className="mx-auto text-slate-300 dark:text-slate-600 mb-3" size={32} />
-              <p className="font-bold text-slate-600 dark:text-slate-400">Nenhum registo de folha salarial disponível.</p>
-              <p className="text-slate-400 dark:text-slate-500 text-xs mt-1">Os salários devem ser gerados através do módulo financeiro.</p>
-            </div>
-          ) : (
-            <DenseTable
-              data={list}
-              columns={[
-                {
-                  header: "Colaborador",
-                  accessor: (row: Payroll) => (
-                    <div>
-                      <p className="font-bold text-slate-800 dark:text-slate-100">{row.employeeName}</p>
-                      <p className="text-[10px] text-slate-400 font-bold uppercase">{row.month}</p>
-                    </div>
-                  ),
-                  sortKey: "employeeName"
-                },
-                {
-                  header: "Salário Base",
-                  accessor: (row: Payroll) => `Kz ${safeFmt(row.baseSalary)}`,
-                  sortKey: "baseSalary"
-                },
-                {
-                  header: "Subsídios",
-                  accessor: (row: Payroll) => `Kz ${safeFmt((row.foodSubsidy || 0) + (row.transportSubsidy || 0) + (row.otherSubsidies || 0))}`,
-                  sortKey: "baseSalary"
-                },
-                {
-                  header: "IRT Retido",
-                  accessor: (row: Payroll) => <span className="text-red-500 font-bold">Kz {safeFmt(row.irt)}</span>,
-                  sortKey: "irt"
-                },
-                {
-                  header: "INSS (3%)",
-                  accessor: (row: Payroll) => <span className="text-amber-500 font-bold">Kz {safeFmt(row.inssEmployee)}</span>,
-                  sortKey: "inssEmployee"
-                },
-                {
-                  header: "Líquido Recebido",
-                  accessor: (row: Payroll) => <span className="text-emerald-500 font-black">Kz {safeFmt(row.netSalary)}</span>,
-                  sortKey: "netSalary"
-                },
-                {
-                  header: "Estado",
-                  accessor: (row: Payroll) => (
-                    <Badge variant={row.transactionId ? "success" : "warning"}>
-                      {row.transactionId ? "Pago" : "Pendente"}
-                    </Badge>
-                  ),
-                  sortKey: "transactionId"
-                }
-              ]}
-            />
-          )}
-        </Card>
+        )}
       </div>
     );
   };
 
   const renderBenefits = () => {
-    // Math simulations with detailed allowances
+    // Math simulations with detailed allowances using configurable exemption ceilings
     const grossIncome = simulatedBaseSalary + simulatedFoodAllowance + simulatedTransportAllowance + simulatedHousingAllowance;
     const inssEmployee = simulatedBaseSalary * (inssEmployeeRate / 100);
     const inssEmployer = simulatedBaseSalary * (inssEmployerRate / 100);
-    
-    // Food and Transport subsidy exemption up to 30,000 Kz each (standard Angola labor law)
-    const taxableFood = Math.max(0, simulatedFoodAllowance - 30000);
-    const taxableTransport = Math.max(0, simulatedTransportAllowance - 30000);
-    const taxableHousing = simulatedHousingAllowance; // Housing subsidy is fully taxable
+
+    const taxableFood = Math.max(0, simulatedFoodAllowance - foodExemptionLimit);
+    const taxableTransport = Math.max(0, simulatedTransportAllowance - transportExemptionLimit);
+    const taxableHousing = simulatedHousingAllowance;
 
     const taxableIncome = Math.max(0, (simulatedBaseSalary - inssEmployee) + taxableFood + taxableTransport + taxableHousing);
-
-    // Fonte única: mesma tabela usada na folha real (constants/payrollRules.ts)
     const irtCalculated = calculateIrt(taxableIncome);
-
     const netSalarySimulated = grossIncome - inssEmployee - irtCalculated;
 
     return (
@@ -1665,40 +2209,38 @@ export function HRView({
           <div>
             <h3 className="text-xl font-black text-slate-900 dark:text-white uppercase tracking-tight flex items-center gap-2">
               <Settings className="text-teal-500" size={20} />
-              Configuração de Descontos, Impostos & Benefícios
+              Parâmetros Fiscais (Angola) & Simulador de Vencimento
             </h3>
             <p className="text-xs text-slate-500 font-bold uppercase tracking-wider">
-              Parametrizar taxas tributárias oficiais de Angola e subsídios diários
+              Taxas INSS, isenções IRT, horas extras, LGT e subsídios persistidos no Firestore
             </p>
           </div>
+          <button
+            onClick={handleSaveHRSettings}
+            disabled={savingSettings}
+            className="flex items-center justify-center gap-2 px-4 py-2.5 bg-brand-500 hover:bg-brand-600 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all shadow-md disabled:opacity-50"
+          >
+            <Save size={14} />
+            {savingSettings ? "A guardar..." : "Guardar Parâmetros"}
+          </button>
+        </div>
+
+        <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2.5">
+          <AlertCircle size={16} className="shrink-0 mt-0.5" />
+          <span>
+            <strong>Nota de Conformidade Angola:</strong> Parâmetros padrão baseados no OGE 2026 (Lei n.º 14/25) e LGT (22 dias úteis de férias). Confirme alterações fiscais periódicas com a contabilidade antes de aprovar a folha mensal.
+          </span>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Form Side - 5 columns */}
           <div className="lg:col-span-5 space-y-6">
-            <Card title="Impostos e Contribuições" subtitle="Taxas aplicadas na folha salarial">
+            <Card title="Impostos, Segurança Social e Isenções" subtitle="Aplicados automaticamente no motor salarial">
               <div className="space-y-4 mt-2">
                 <div>
                   <div className="flex justify-between text-xs font-bold uppercase text-slate-500 mb-1">
-                    <span>Taxa IRT (Escalão Superior)</span>
-                    <span className="text-brand-500">{irtRate}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min="5"
-                    max="25"
-                    step="1"
-                    value={irtRate}
-                    onChange={(e) => setIrtRate(Number(e.target.value))}
-                    className="w-full accent-brand-500"
-                  />
-                  <p className="text-[9px] text-slate-400 font-semibold mt-0.5">Define a taxa aplicável ao excedente do escalão tributário máximo.</p>
-                </div>
-
-                <div>
-                  <div className="flex justify-between text-xs font-bold uppercase text-slate-500 mb-1">
                     <span>INSS - Colaborador (Retenção)</span>
-                    <span className="text-amber-500">{inssEmployeeRate}%</span>
+                    <span className="text-amber-500 tabular-nums">{inssEmployeeRate}%</span>
                   </div>
                   <input
                     type="range"
@@ -1709,13 +2251,13 @@ export function HRView({
                     onChange={(e) => setInssEmployeeRate(Number(e.target.value))}
                     className="w-full accent-amber-500"
                   />
-                  <p className="text-[9px] text-slate-400 font-semibold mt-0.5">Segurança Social retida na fonte do empregado (Padrão: 3%).</p>
+                  <p className="text-[9px] text-slate-400 font-semibold mt-0.5">Segurança Social retida na fonte do trabalhador (Padrão: 3%).</p>
                 </div>
 
                 <div>
                   <div className="flex justify-between text-xs font-bold uppercase text-slate-500 mb-1">
                     <span>INSS - Entidade Patronal</span>
-                    <span className="text-slate-600 dark:text-slate-300">{inssEmployerRate}%</span>
+                    <span className="text-slate-600 dark:text-slate-300 tabular-nums">{inssEmployerRate}%</span>
                   </div>
                   <input
                     type="range"
@@ -1726,39 +2268,107 @@ export function HRView({
                     onChange={(e) => setInssEmployerRate(Number(e.target.value))}
                     className="w-full accent-slate-600"
                   />
-                  <p className="text-[9px] text-slate-400 font-semibold mt-0.5">Encargo social suportado pela empresa por colaborador (Padrão: 8%).</p>
+                  <p className="text-[9px] text-slate-400 font-semibold mt-0.5">Encargo patronal suportado pela empresa (Padrão: 8%).</p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                      Teto Isenção Alimentação (Kz)
+                    </label>
+                    <input
+                      type="number"
+                      value={foodExemptionLimit}
+                      onChange={(e) => setFoodExemptionLimit(Number(e.target.value))}
+                      className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                      Teto Isenção Transporte (Kz)
+                    </label>
+                    <input
+                      type="number"
+                      value={transportExemptionLimit}
+                      onChange={(e) => setTransportExemptionLimit(Number(e.target.value))}
+                      className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold tabular-nums"
+                    />
+                  </div>
                 </div>
               </div>
             </Card>
 
-            <Card title="Benefícios & Subsídios Diários" subtitle="Montantes de benefícios de assiduidade padrão">
+            <Card title="Subsídios, Horas Extras & LGT" subtitle="Valores padrão para novos contratos e cálculo de assiduidade">
               <div className="space-y-4 mt-2">
-                <div>
-                  <label className="block text-xs font-bold uppercase text-slate-500 mb-1">Subsídio Alimentação (por dia trabalhado)</label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-bold">Kz</span>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                      Subs. Alimentação Padrão/Mês
+                    </label>
                     <input
                       type="number"
                       value={defaultFoodSubsidy}
                       onChange={(e) => setDefaultFoodSubsidy(Number(e.target.value))}
-                      className="w-full pl-10 pr-4 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-200 outline-none focus:border-teal-500"
+                      className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold tabular-nums"
                     />
                   </div>
-                  <p className="text-[9px] text-slate-400 font-semibold mt-1">Multiplicado por 22 dias úteis mensais: Kz {(defaultFoodSubsidy * 22).toLocaleString()}/mês.</p>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold uppercase text-slate-500 mb-1">Subsídio Transporte (por dia trabalhado)</label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-bold">Kz</span>
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                      Subs. Transporte Padrão/Mês
+                    </label>
                     <input
                       type="number"
                       value={defaultTransportSubsidy}
                       onChange={(e) => setDefaultTransportSubsidy(Number(e.target.value))}
-                      className="w-full pl-10 pr-4 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-200 outline-none focus:border-teal-500"
+                      className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold tabular-nums"
                     />
                   </div>
-                  <p className="text-[9px] text-slate-400 font-semibold mt-1">Multiplicado por 22 dias úteis mensais: Kz {(defaultTransportSubsidy * 22).toLocaleString()}/mês.</p>
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                      Mult. Hora Extra Normal
+                    </label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={overtimeWeekdayMult}
+                      onChange={(e) => setOvertimeWeekdayMult(Number(e.target.value))}
+                      className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                      Mult. Hora Extra Feriado/FDS
+                    </label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={overtimeHolidayMult}
+                      onChange={(e) => setOvertimeHolidayMult(Number(e.target.value))}
+                      className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                      Dias Férias/Ano (LGT)
+                    </label>
+                    <input
+                      type="number"
+                      value={defaultVacationDays}
+                      onChange={(e) => setDefaultVacationDays(Number(e.target.value))}
+                      className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                      Tolerância Atraso (min)
+                    </label>
+                    <input
+                      type="number"
+                      value={lateToleranceMins}
+                      onChange={(e) => setLateToleranceMins(Number(e.target.value))}
+                      className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold tabular-nums"
+                    />
+                  </div>
                 </div>
               </div>
             </Card>
@@ -2478,51 +3088,74 @@ export function HRView({
           </div>
 
           <div className="space-y-4">
-            <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-              Estatísticas de Ausência
-            </p>
-            <div className="bg-white dark:bg-slate-800 p-8 rounded-2xl border border-slate-200/60 dark:border-slate-700/60 shadow-sm space-y-6">
+            <div className="flex items-center justify-between">
+              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                Saldos LGT & Estatísticas
+              </p>
+              <button
+                onClick={() => {
+                  exportMAPTSSVacationMapExcel(
+                    employees,
+                    leaveRequests,
+                    new Date().getFullYear(),
+                    resolvedSettings,
+                  );
+                  showToast?.("Mapa de Férias MAPTSS exportado com sucesso!", "success");
+                }}
+                className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 text-[10px] font-black uppercase border border-emerald-200 dark:border-emerald-800/50 hover:bg-emerald-100"
+              >
+                Exportar Mapa MAPTSS
+              </button>
+            </div>
+            <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-200/60 dark:border-slate-700/60 shadow-sm space-y-5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-600 dark:text-slate-400">
                   Férias Ativas
                 </span>
-                <span className="text-2xl font-black text-brand-600">
-                  {employees.filter((e) => e.status === "on_leave").length}
+                <span className="text-2xl font-black text-brand-600 tabular-nums">
+                  {employees.filter((e) => normalizeEmployeeStatus(e.status) === "ferias").length}
                 </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-600 dark:text-slate-400">
                   Pedidos Pendentes
                 </span>
-                <span className="text-2xl font-black text-amber-500">
+                <span className="text-2xl font-black text-amber-500 tabular-nums">
                   {leaveRequests.filter((r) => r.status === "pending").length}
                 </span>
               </div>
-              <div className="pt-6 border-t border-slate-100 dark:border-slate-700/50">
-                <p className="text-[9px] text-slate-400 font-black uppercase tracking-widest mb-4">
-                  Próximas Férias
+              <div className="pt-4 border-t border-slate-100 dark:border-slate-700/50">
+                <p className="text-[9px] text-slate-400 font-black uppercase tracking-widest mb-3">
+                  Saldo de Férias ({new Date().getFullYear()})
                 </p>
-                <div className="space-y-2">
-                  {leaveRequests
-                    .filter(
-                      (r) =>
-                        r.status === "approved" &&
-                        new Date(r.startDate) > new Date(),
-                    )
-                    .slice(0, 2)
-                    .map((r) => (
-                      <div
-                        key={r.id}
-                        className="flex items-center justify-between text-[10px]"
-                      >
-                        <span className="font-bold text-slate-700 dark:text-slate-300">
-                          {r.employeeName}
-                        </span>
-                        <span className="text-slate-400">
-                          {new Date(r.startDate).toLocaleDateString("pt-PT")}
-                        </span>
-                      </div>
-                    ))}
+                <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                  {employees
+                    .filter((e) => isEmployeeActiveStatus(e.status))
+                    .slice(0, 8)
+                    .map((emp) => {
+                      const bal = calculateVacationBalance(
+                        emp,
+                        leaveRequests,
+                        new Date().getFullYear(),
+                        resolvedSettings,
+                      );
+                      return (
+                        <div
+                          key={emp.id}
+                          className="flex items-center justify-between text-[11px]"
+                        >
+                          <span className="font-bold text-slate-700 dark:text-slate-300 truncate max-w-[140px]">
+                            {emp.name}
+                          </span>
+                          <span className="text-slate-500 tabular-nums">
+                            {bal.usedDays}d usados /{" "}
+                            <strong className="text-emerald-600">
+                              {bal.remainingDays}d rest.
+                            </strong>
+                          </span>
+                        </div>
+                      );
+                    })}
                 </div>
               </div>
             </div>
@@ -2617,11 +3250,28 @@ export function HRView({
   };
 
   const renderPerformance = () => {
+    const totalReviews = performanceReviews.length;
+    const avgScore =
+      totalReviews > 0
+        ? Math.round(
+            (performanceReviews.reduce((s, r) => s + (Number(r.rating) || 0), 0) /
+              totalReviews) *
+              10,
+          ) / 10
+        : hrTeamMetrics.avgPerformanceRating;
+
+    const totalOSAll = orders.filter((o) => o.technician).length;
+    const completedOSAll = orders.filter(
+      (o) => o.technician && ["concluido", "entregue", "completed"].includes(o.status),
+    ).length;
+    const osRatePct =
+      totalOSAll > 0 ? Math.round((completedOSAll / totalOSAll) * 100) : null;
+
     return (
       <div className="space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight">
-            Avaliação de Desempenho
+            Avaliação de Desempenho & Indicadores Objetivos
           </h3>
           <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
             {onAiAnalysis && (
@@ -2629,7 +3279,7 @@ export function HRView({
                 onClick={onAiAnalysis}
                 className="w-full sm:w-auto justify-center flex items-center gap-2 px-4 py-2 bg-purple-50 hover:bg-purple-100 dark:bg-purple-900/30 dark:hover:bg-purple-900/50 text-purple-600 dark:text-purple-400 rounded-xl font-bold text-[10px] uppercase tracking-wider transition-all border border-purple-200 dark:border-purple-800 shadow-sm"
               >
-                <BrainCircuit size={14} /> Análise IA
+                <BrainCircuit size={14} /> Análise IA Consultiva
               </button>
             )}
             <button
@@ -2641,18 +3291,19 @@ export function HRView({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-slate-200/60 dark:border-slate-700/60 shadow-sm">
             <div className="flex items-center gap-3 mb-4">
               <div className="p-2.5 bg-gradient-to-br from-amber-400 to-amber-600 text-white rounded-xl shadow-inner">
                 <Award size={20} />
               </div>
               <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-                Média Geral
+                Média Real
               </p>
             </div>
-            <p className="text-3xl font-display font-black text-slate-900 dark:text-white">
-              4.2 <span className="text-sm font-bold opacity-70">/ 5.0</span>
+            <p className="text-3xl font-display font-black text-slate-900 dark:text-white tabular-nums">
+              {avgScore !== null ? avgScore : "S/D"}{" "}
+              {avgScore !== null && <span className="text-sm font-bold opacity-70">/ 5.0</span>}
             </p>
           </div>
           <div className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-slate-200/60 dark:border-slate-700/60 shadow-sm">
@@ -2661,83 +3312,140 @@ export function HRView({
                 <TrendingUp size={20} />
               </div>
               <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-                Produtividade
+                Taxa Conclusão OS
               </p>
             </div>
-            <p className="text-3xl font-display font-black text-slate-900 dark:text-white">
-              +12%{" "}
-              <span className="text-sm font-bold opacity-70">vs mês ant.</span>
+            <p className="text-3xl font-display font-black text-slate-900 dark:text-white tabular-nums">
+              {osRatePct !== null ? `${osRatePct}%` : "S/D"}{" "}
+              <span className="text-sm font-bold opacity-70">({completedOSAll}/{totalOSAll} OS)</span>
+            </p>
+          </div>
+          <div className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-slate-200/60 dark:border-slate-700/60 shadow-sm">
+            <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">
+              Assiduidade da Equipa
+            </p>
+            <p className="text-3xl font-display font-black text-slate-900 dark:text-white tabular-nums">
+              {hrTeamMetrics.realAbsenceRatePct !== null
+                ? `${Math.max(0, 100 - hrTeamMetrics.realAbsenceRatePct).toFixed(1)}%`
+                : "S/D"}
+            </p>
+          </div>
+          <div className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-slate-200/60 dark:border-slate-700/60 shadow-sm">
+            <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">
+              Avaliações Registadas
+            </p>
+            <p className="text-3xl font-display font-black text-slate-900 dark:text-white tabular-nums">
+              {totalReviews}
             </p>
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-800 p-2 sm:p-4 rounded-2xl border border-slate-200/60 dark:border-slate-700/60 shadow-sm overflow-hidden">
+        <div className="bg-white dark:bg-slate-800 p-2 sm:p-4 rounded-2xl border border-slate-200/60 dark:border-slate-700/60 shadow-sm overflow-x-auto">
           <table className="w-full text-left border-collapse erp-table-dense">
             <thead>
               <tr>
                 <th>Funcionário</th>
                 <th>Data</th>
                 <th>Avaliação</th>
+                <th>Indicadores Objetivos (OS / Assid. / Form.)</th>
                 <th>Comentários</th>
                 <th className="text-right">Ações</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-50 dark:divide-slate-700/50">
-              {performanceReviews.map((review) => {
-                const emp = employees.find((e) => e.id === review.employeeId);
-                return (
-                  <tr
-                    key={review.id}
-                    className="hover:bg-slate-50/50 dark:hover:bg-slate-700/20 transition-colors"
-                  >
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-lg bg-brand-accent/10 flex items-center justify-center text-brand-accent text-xs font-bold">
-                          {emp?.name.charAt(0)}
+              {performanceReviews.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-6 py-10 text-center text-xs text-slate-500">
+                    Nenhuma avaliação de desempenho registada. Clique em "Nova Avaliação" para iniciar.
+                  </td>
+                </tr>
+              ) : (
+                performanceReviews.map((review) => {
+                  const emp = employees.find((e) => e.id === review.employeeId);
+                  const kpi = emp
+                    ? calculateObjectiveEmployeeKPIs({
+                        employee: emp,
+                        orders,
+                        serviceSchedules,
+                        attendance,
+                        performanceReviews,
+                        trainings,
+                        disciplinaryRecords,
+                        commissionEntries,
+                      })
+                    : null;
+
+                  return (
+                    <tr
+                      key={review.id}
+                      className="hover:bg-slate-50/50 dark:hover:bg-slate-700/20 transition-colors"
+                    >
+                      <td className="px-6 py-4">
+                        <div className="flex items-center gap-3">
+                          <div className="w-8 h-8 rounded-lg bg-brand-accent/10 flex items-center justify-center text-brand-accent text-xs font-bold">
+                            {(emp?.name || review.employeeName || "C").charAt(0)}
+                          </div>
+                          <span className="text-xs font-bold text-slate-900 dark:text-white">
+                            {emp?.name || review.employeeName || "Colaborador"}
+                          </span>
                         </div>
-                        <span className="text-xs font-bold text-slate-900 dark:text-white">
-                          {emp?.name}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 text-xs text-slate-500">
-                      {new Date(review.date).toLocaleDateString("pt-PT")}
-                    </td>
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-0.5">
-                        {[1, 2, 3, 4, 5].map((star) => (
-                          <Star
-                            key={star}
-                            size={10}
-                            className={
-                              star <= review.rating
-                                ? "fill-amber-400 text-amber-400"
-                                : "text-slate-200"
-                            }
-                          />
-                        ))}
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 text-xs text-slate-500 max-w-xs truncate">
-                      {review.comments}
-                    </td>
-                    <td className="px-6 py-4 text-right flex items-center justify-end gap-2">
-                      <button
-                        onClick={() => onEditReview(review.id)}
-                        className="text-[10px] text-slate-400 hover:text-brand-accent font-bold px-2 py-1 bg-slate-50 dark:bg-slate-800 rounded"
-                      >
-                        Editar
-                      </button>
-                      <button
-                        onClick={() => onDeleteReview(review.id)}
-                        className="text-[10px] text-red-400 hover:text-red-500 font-bold px-2 py-1 bg-slate-50 dark:bg-slate-800 rounded"
-                      >
-                        Excluir
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
+                      </td>
+                      <td className="px-6 py-4 text-xs text-slate-500 tabular-nums">
+                        {new Date(review.date).toLocaleDateString("pt-PT")}
+                      </td>
+                      <td className="px-6 py-4">
+                        <div className="flex items-center gap-0.5">
+                          {[1, 2, 3, 4, 5].map((star) => (
+                            <Star
+                              key={star}
+                              size={10}
+                              className={
+                                star <= review.rating
+                                  ? "fill-amber-400 text-amber-400"
+                                  : "text-slate-200"
+                              }
+                            />
+                          ))}
+                        </div>
+                      </td>
+                      <td className="px-6 py-4 text-[11px] text-slate-600 dark:text-slate-300 tabular-nums">
+                        {kpi ? (
+                          <div className="flex flex-wrap gap-1.5">
+                            <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-700 font-semibold">
+                              {kpi.osCompleted}/{kpi.osAssigned} OS
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-700 font-semibold">
+                              Assid: {kpi.attendanceRatePct !== null ? `${kpi.attendanceRatePct}%` : "S/D"}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-700 font-semibold">
+                              {kpi.totalTrainingHours}h Form.
+                            </span>
+                          </div>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td className="px-6 py-4 text-xs text-slate-500 max-w-xs truncate">
+                        {review.comments}
+                      </td>
+                      <td className="px-6 py-4 text-right flex items-center justify-end gap-2">
+                        <button
+                          onClick={() => onEditReview(review.id)}
+                          className="text-[10px] text-slate-400 hover:text-brand-accent font-bold px-2 py-1 bg-slate-50 dark:bg-slate-800 rounded"
+                        >
+                          Editar
+                        </button>
+                        <button
+                          onClick={() => onDeleteReview(review.id)}
+                          className="text-[10px] text-red-400 hover:text-red-500 font-bold px-2 py-1 bg-slate-50 dark:bg-slate-800 rounded"
+                        >
+                          Excluir
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
@@ -2747,107 +3455,30 @@ export function HRView({
 
   const renderRecruitment = () => {
     return (
-      <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight">
-            Recrutamento e Seleção
-          </h3>
-          <button
-            onClick={onAddCandidate}
-            className="w-full sm:w-auto justify-center flex items-center gap-2 px-4 py-2 bg-indigo-500 text-white rounded-xl text-[10px] font-black uppercase tracking-widest hover:brightness-110 transition-all shadow-lg shadow-indigo-500/20"
-          >
-            <UserPlus size={14} /> Novo Candidato
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-          {(["applied", "interviewing", "offered", "rejected"] as const).map(
-            (status) => (
-              <div key={status} className="space-y-4">
-                <div className="flex items-center justify-between px-2">
-                  <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-                    {status === "applied"
-                      ? "Candidaturas"
-                      : status === "interviewing"
-                        ? "Entrevistas"
-                        : status === "offered"
-                          ? "Proposta"
-                          : "Rejeitados"}
-                  </h4>
-                  <span className="text-[10px] font-black text-slate-400 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-full">
-                    {candidates.filter((c) => c.status === status).length}
-                  </span>
-                </div>
-                <div className="space-y-3">
-                  {candidates
-                    .filter((c) => c.status === status)
-                    .map((cand) => (
-                      <div
-                        key={cand.id}
-                        className="relative bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200/60 dark:border-slate-700/60 shadow-sm hover:-translate-y-1 hover:shadow-sm transition-all cursor-pointer group"
-                      >
-                        <div
-                          className={`absolute top-0 left-0 w-1 h-full ${
-                            status === "applied"
-                              ? "bg-slate-300 dark:bg-slate-600"
-                              : status === "interviewing"
-                                ? "bg-amber-400"
-                                : status === "offered"
-                                  ? "bg-emerald-400"
-                                  : "bg-red-400"
-                          }`}
-                        ></div>
-                        <div className="flex items-start justify-between mb-3">
-                          <h5 className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-brand-500 transition-colors line-clamp-1">
-                            {cand.name}
-                          </h5>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onEditCandidate(cand.id);
-                              }}
-                              className="text-[10px] text-slate-400 hover:text-brand-500 font-bold px-2 py-1 bg-slate-50 dark:bg-slate-800 rounded-lg"
-                            >
-                              Editar
-                            </button>
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onDeleteCandidate(cand.id);
-                              }}
-                              className="text-[10px] text-red-400 hover:text-red-500 font-bold px-2 py-1 bg-slate-50 dark:bg-slate-800 rounded-lg"
-                            >
-                              Excluir
-                            </button>
-                          </div>
-                        </div>
-                        <p className="text-[10px] font-black uppercase tracking-wider text-slate-500 mb-4">
-                          {cand.position}
-                        </p>
-                        <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-700/50 mt-auto">
-                          <div className="flex items-center gap-1.5">
-                            <Clock size={12} className="text-slate-300" />
-                            <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">
-                              {new Date(cand.createdAt).toLocaleDateString(
-                                "pt-PT",
-                              )}
-                            </span>
-                          </div>
-                          {cand.resumeUrl && (
-                            <div className="p-1.5 bg-brand-50 dark:bg-brand-900/30 rounded-lg text-brand-500 hover:bg-brand-100 dark:hover:bg-brand-900/50 transition-colors">
-                              <FileText size={12} />
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                </div>
-              </div>
-            ),
-          )}
-        </div>
-      </div>
+      <HRRecruitmentModule
+        jobPostings={jobPostings}
+        candidates={candidates}
+        jobApplications={jobApplications}
+        interviews={interviews}
+        technicalTestTemplates={technicalTestTemplates}
+        technicalAssessments={technicalAssessments}
+        internships={internships}
+        recruitmentCampaigns={recruitmentCampaigns}
+        socialPublications={socialPublications}
+        notificationTemplates={recruitmentNotificationTemplates}
+        communications={recruitmentCommunications}
+        departments={departments}
+        jobRoles={jobRoles}
+        workSchedules={workSchedules}
+        employees={employees}
+        users={users}
+        companyInfo={companyInfo}
+        branchId={branchId}
+        currentUserId={user?.uid || user?.id || "system"}
+        currentUserName={currentUserName}
+        currentUserRole={user?.role}
+        showToast={showToast}
+      />
     );
   };
 
@@ -2886,19 +3517,35 @@ export function HRView({
               Conformidade Legal (MAPTSS, INSS, AGT)
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
-              onClick={onAiAnalysis}
+              onClick={() => {
+                exportMAPTSSVacationMapExcel(
+                  employees,
+                  leaveRequests,
+                  new Date().getFullYear(),
+                  resolvedSettings,
+                );
+                showToast?.("Mapa de Férias MAPTSS exportado com sucesso!", "success");
+              }}
               className="flex items-center gap-2 px-4 py-2 bg-brand-primary text-white rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-brand-accent transition-all shadow-lg shadow-brand-primary/20"
             >
               <FileText size={14} /> Gerar Mapa Férias (MAPTSS)
             </button>
             <button
-              onClick={onAiAnalysis}
+              onClick={() => setActiveTab("payroll")}
               className="flex items-center gap-2 px-4 py-2 bg-emerald-500 text-white rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-emerald-600 transition-all shadow-lg shadow-emerald-500/20"
             >
-              <TrendingUp size={14} /> Simular Folha INSS
+              <TrendingUp size={14} /> Folha Salarial & INSS
             </button>
+            {onAiAnalysis && (
+              <button
+                onClick={onAiAnalysis}
+                className="flex items-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-purple-700 transition-all shadow-lg shadow-purple-500/20"
+              >
+                <BrainCircuit size={14} /> Auditoria IA Consultiva
+              </button>
+            )}
           </div>
         </div>
 
@@ -3118,23 +3765,45 @@ export function HRView({
               </div>
             </div>
 
-            {/* Display Logs */}
-            <div className="bg-slate-900 text-slate-100 rounded-xl p-4 font-mono text-[10px] space-y-2 max-h-48 overflow-y-auto">
-              <p className="text-slate-400 border-b border-slate-800 pb-1 uppercase text-[8px] font-bold tracking-wider">Histórico de Disparos em Tempo Real (Simulador)</p>
-              {hrNotificationLogs.length === 0 ? (
-                <p className="text-slate-500 italic py-2">Sem disparos efetuados na sessão atual.</p>
+            {/* Display Real Notifications & Dispatches */}
+            <div className="bg-slate-900 text-slate-100 rounded-xl p-4 font-mono text-[10px] space-y-2 max-h-56 overflow-y-auto">
+              <p className="text-slate-400 border-b border-slate-800 pb-1 uppercase text-[8px] font-bold tracking-wider">
+                Registo Real de Notificações e Disparos de RH
+              </p>
+              {hrNotificationLogs.length === 0 && notifications.filter((n) => n.type === "hr_alert" || n.type === "leave_request" || n.type === "leave_response").length === 0 ? (
+                <p className="text-slate-500 italic py-2">Sem alertas de RH registados até ao momento.</p>
               ) : (
-                hrNotificationLogs.map((notif, idx) => (
-                  <div key={idx} className="flex justify-between items-start gap-4 border-b border-slate-800/50 pb-1.5 last:border-0 last:pb-0">
-                    <div>
-                      <span className="text-blue-400">[{notif.time}]</span>{" "}
-                      <span className="text-amber-400 uppercase font-black text-[8px] bg-slate-800 px-1 py-0.5 rounded mr-1">[{notif.channel}]</span>{" "}
-                      <span className="text-slate-400 font-bold">[{notif.target}]</span>:{" "}
-                      <span className="text-slate-200">{notif.message}</span>
+                <>
+                  {hrNotificationLogs.map((notif) => (
+                    <div key={notif.id} className="flex justify-between items-start gap-4 border-b border-slate-800/50 pb-1.5">
+                      <div>
+                        <span className="text-blue-400">[{notif.time}]</span>{" "}
+                        <span className="text-amber-400 uppercase font-black text-[8px] bg-slate-800 px-1 py-0.5 rounded mr-1">[{notif.channel}]</span>{" "}
+                        <span className="text-slate-400 font-bold">[{notif.target}]</span>:{" "}
+                        <span className="text-slate-200">{notif.message}</span>
+                      </div>
+                      <span className="text-emerald-500 font-bold shrink-0">✔ REGISTADO</span>
                     </div>
-                    <span className="text-emerald-500 font-bold shrink-0">✔ DISPARADO</span>
-                  </div>
-                ))
+                  ))}
+                  {notifications
+                    .filter((n) => n.type === "hr_alert" || n.type === "leave_request" || n.type === "leave_response")
+                    .slice(0, 12)
+                    .map((n) => (
+                      <div key={n.id} className="flex justify-between items-start gap-4 border-b border-slate-800/50 pb-1.5 last:border-0 last:pb-0">
+                        <div>
+                          <span className="text-blue-400">
+                            [{n.createdAt ? new Date(n.createdAt).toLocaleDateString("pt-PT") : "-"}]
+                          </span>{" "}
+                          <span className="text-amber-400 uppercase font-black text-[8px] bg-slate-800 px-1 py-0.5 rounded mr-1">
+                            [{n.type}]
+                          </span>{" "}
+                          <span className="text-slate-300 font-bold">{n.title}:</span>{" "}
+                          <span className="text-slate-200">{n.message}</span>
+                        </div>
+                        <span className="text-emerald-500 font-bold shrink-0">FIRESTORE</span>
+                      </div>
+                    ))}
+                </>
               )}
             </div>
           </div>
@@ -3351,25 +4020,30 @@ export function HRView({
         <div className="w-full md:w-auto overflow-x-auto custom-scrollbar pb-2 md:pb-0 -mx-4 px-4 md:mx-0 md:px-0">
           <div className="flex bg-white dark:bg-slate-800 p-1.5 rounded-2xl gap-1 border border-slate-200/50 dark:border-slate-700/50 w-max shrink-0 mt-2 md:mt-0">
             {[
+              { id: "dashboard", label: "Painel RH", icon: LayoutDashboard },
               { id: "employees", label: "Colaboradores", icon: Users },
+              { id: "structure", label: "Dept. & Cargos", icon: Building2 },
+              { id: "attendance_shifts", label: "Assiduidade & Escalas", icon: Clock },
+              { id: "payroll", label: "Folha Salarial", icon: Wallet },
               { id: "produtividade", label: "Produtividade & Comissões", icon: Activity },
-              { id: "payroll", label: "Folha Salarial", icon: FileText },
-              { id: "benefits", label: "Descontos & Benefícios", icon: Settings },
               {
                 id: "leave",
                 label: "Ausências",
                 icon: Calendar,
                 badge: leaveRequests.filter((r) => r.status === "pending").length,
               },
+              { id: "contracts", label: "Contratos", icon: FileCheck2 },
               { id: "performance", label: "Desempenho", icon: Star },
+              { id: "development", label: "Formação & Disciplina", icon: GraduationCap },
               { id: "recruitment", label: "Recrutamento", icon: Briefcase },
+              { id: "benefits", label: "Parâmetros & Simulador", icon: Settings },
               { id: "compliance", label: "Conformidade", icon: ShieldCheck },
               { id: "documents", label: "Doc. Oficiais", icon: FileBadge },
             ].map((tab) => (
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id as any)}
-                className={`px-5 py-2.5 rounded-xl text-[11px] font-black uppercase tracking-wider transition-all whitespace-nowrap outline-none flex items-center gap-2 ${
+                className={`px-4 py-2.5 rounded-xl text-[11px] font-black uppercase tracking-wider transition-all whitespace-nowrap outline-none flex items-center gap-2 ${
                   activeTab === tab.id
                     ? "bg-white dark:bg-slate-700 text-brand-500 shadow-sm scale-100 border-none"
                     : "text-slate-500 dark:text-slate-400 border-none hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-200/50 dark:hover:bg-slate-700/50"
@@ -3391,7 +4065,32 @@ export function HRView({
       </div>
 
       <div className="mt-4">
+        {activeTab === "dashboard" && renderDashboard()}
         {activeTab === "employees" && renderEmployees()}
+        {activeTab === "structure" && (
+          <HRDepartmentsRolesView
+            departments={departments}
+            jobRoles={jobRoles}
+            employees={employees}
+            branchId={branchId}
+            showToast={showToast}
+          />
+        )}
+        {activeTab === "attendance_shifts" && (
+          <HRWorkSchedulesView
+            workSchedules={workSchedules}
+            employees={employees}
+            attendance={attendance}
+            geoLogs={geoLogs}
+            leaveRequests={leaveRequests}
+            serviceSchedules={serviceSchedules}
+            serviceOrders={orders}
+            trainings={trainings}
+            hrSettings={resolvedSettings}
+            branchId={branchId}
+            showToast={showToast}
+          />
+        )}
         {activeTab === "produtividade" && (
           <TechnicianProductivityView
             orders={orders}
@@ -3411,10 +4110,27 @@ export function HRView({
             branchId={branchId}
           />
         )}
-        {activeTab === "payroll" && renderPayrollReadonly()}
+        {activeTab === "payroll" && renderPayrollSection()}
         {activeTab === "benefits" && renderBenefits()}
         {activeTab === "leave" && renderLeave()}
+        {activeTab === "contracts" && (
+          <HRContractsView
+            contracts={contracts}
+            employees={employees}
+            showToast={showToast}
+          />
+        )}
         {activeTab === "performance" && renderPerformance()}
+        {activeTab === "development" && (
+          <HRTrainingDisciplineView
+            employees={employees}
+            trainings={trainings}
+            disciplinaryRecords={disciplinaryRecords}
+            currentUserName={currentUserName}
+            currentUserId={user?.uid || user?.id}
+            showToast={showToast}
+          />
+        )}
         {activeTab === "recruitment" && renderRecruitment()}
         {activeTab === "compliance" && renderCompliance()}
         {activeTab === "documents" && renderDocuments()}

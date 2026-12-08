@@ -3,7 +3,8 @@ import { toast } from 'sonner';
 import { motion } from 'motion/react';
 import { Camera, Upload, X, Save, FileText, User, Briefcase, ChevronLeft, Image as ImageIcon } from 'lucide-react';
 import { ref } from "firebase/storage";
-import { Employee, AppUser } from '../types';
+import { Employee, AppUser, Department, JobRole, WorkSchedule } from '../types';
+import { normalizeEmployeeStatus } from '../lib/hrManagement';
 
 // Helper component for standard fields in EmployeeForm
 const FormInput = ({ label, name, type = 'text', value, onChange, error, placeholder }: any) => (
@@ -30,32 +31,40 @@ const FormTextArea = ({ label, name, value, onChange, placeholder }: any) => (
     <textarea name={name} value={value} onChange={onChange} placeholder={placeholder} rows={3} className={`w-full bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-700 rounded-xl p-3 text-sm text-slate-700 dark:text-slate-300 outline-none focus:border-brand-accent/50 dark:focus:border-brand-accent/50 transition-all resize-none`} />
   </div>
 );
-import { storage } from '../firebase';
-
 import { uploadFile as uploadToStorage } from '../lib/fileStorage';
 const compressImage = (file: File, maxWidth: number): Promise<File> => {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.readAsDataURL(file);
+    reader.onerror = () => reject(new Error('Não foi possível ler a imagem selecionada.'));
     reader.onload = (event) => {
       const img = new Image();
-      img.src = event.target?.result as string;
+      img.onerror = () => reject(new Error('Formato de imagem inválido ou corrompido.'));
       img.onload = () => {
+        const maxDim = Math.max(img.width, img.height) || 1;
+        const ratio = Math.min(1, maxWidth / maxDim);
         const canvas = document.createElement('canvas');
-        const ratio = maxWidth / img.width;
-        canvas.width = maxWidth;
-        canvas.height = img.height * ratio;
+        canvas.width = Math.max(1, Math.round(img.width * ratio));
+        canvas.height = Math.max(1, Math.round(img.height * ratio));
         const ctx = canvas.getContext('2d');
-        ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
+        if (!ctx) {
+          resolve(file);
+          return;
+        }
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const baseName = (file.name || 'photo').replace(/\.[^.]+$/, '');
         canvas.toBlob((blob) => {
           if (blob) {
-            resolve(new File([blob], file.name, { type: 'image/jpeg' }));
+            resolve(new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' }));
           } else {
-            reject(new Error('Canvas to Blob failed'));
+            reject(new Error('Falha ao processar a imagem.'));
           }
-        }, 'image/jpeg', 0.7);
+        }, 'image/jpeg', 0.8);
       };
+      img.src = event.target?.result as string;
     };
+    reader.readAsDataURL(file);
   });
 };
 
@@ -63,6 +72,10 @@ interface EmployeeFormProps {
   employee?: Employee;
   employees: Employee[];
   users: AppUser[];
+  departments?: Department[];
+  jobRoles?: JobRole[];
+  workSchedules?: WorkSchedule[];
+  currentUserName?: string;
   onSave: (data: Partial<Employee>, shouldGoBack?: boolean) => Promise<void>;
   onCancel: () => void;
   onEditAfterCreate: (id: string) => void;
@@ -71,16 +84,31 @@ interface EmployeeFormProps {
 
 type TabType = 'pessoais' | 'profissionais' | 'documentos' | 'foto';
 
-export function EmployeeForm({ employee, employees, users, onSave, onCancel, onEditAfterCreate, saving = false }: EmployeeFormProps) {
+export function EmployeeForm({
+  employee,
+  employees,
+  users,
+  departments = [],
+  jobRoles = [],
+  workSchedules = [],
+  currentUserName,
+  onSave,
+  onCancel,
+  onEditAfterCreate,
+  saving = false,
+}: EmployeeFormProps) {
   const [activeTab, setActiveTab] = useState<TabType>('pessoais');
   const [isSaving, setIsSaving] = useState(false);
   const [formData, setFormData] = useState<Partial<Employee>>(() => {
     if (employee) {
       return {
         ...employee,
+        status: normalizeEmployeeStatus(employee.status),
         foodSubsidy: employee.foodSubsidy ?? 0,
         transportSubsidy: employee.transportSubsidy ?? 0,
+        housingSubsidy: employee.housingSubsidy ?? 0,
         otherSubsidies: employee.otherSubsidies ?? employee.allowances ?? 0,
+        annualVacationDays: employee.annualVacationDays ?? 22,
       };
     }
     return {
@@ -88,14 +116,16 @@ export function EmployeeForm({ employee, employees, users, onSave, onCancel, onE
       biNumber: '',
       role: 'Técnico',
       function: '',
-      status: 'active',
+      status: 'activo',
       department: '',
       contractType: 'efetivo',
       gender: 'M',
       maritalStatus: 'solteiro',
       foodSubsidy: 0,
       transportSubsidy: 0,
+      housingSubsidy: 0,
       otherSubsidies: 0,
+      annualVacationDays: 22,
     };
   });
 
@@ -105,6 +135,12 @@ export function EmployeeForm({ employee, employees, users, onSave, onCancel, onE
   
   const [biFile, setBiFile] = useState<File | null>(null);
   const [cvFile, setCvFile] = useState<File | null>(null);
+
+  useEffect(() => {
+    if (employee?.photoUrl && !photoFile) {
+      setPhotoPreview(employee.photoUrl);
+    }
+  }, [employee?.photoUrl, photoFile]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -125,20 +161,28 @@ export function EmployeeForm({ employee, employees, users, onSave, onCancel, onE
 
   const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      if (!file.type.startsWith('image/') || (file.type !== 'image/jpeg' && file.type !== 'image/png')) {
-        setErrors((prev) => ({ ...prev, photo: 'Formato inválido. Use JPG ou PNG.' }));
-        return;
-      }
+    if (!file) return;
 
-      if (file.size > 5 * 1024 * 1024) {
-        setErrors((prev) => ({ ...prev, photo: 'Imagem muito pesada. Limite de 5MB.' }));
-        return;
-      }
-      
+    const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+    if (file.type && !allowedTypes.includes(file.type.toLowerCase()) && !file.type.startsWith('image/')) {
+      setErrors((prev) => ({ ...prev, photo: 'Formato inválido. Use JPG, PNG ou WebP.' }));
+      e.target.value = '';
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setErrors((prev) => ({ ...prev, photo: 'Imagem muito pesada. Limite de 5MB.' }));
+      e.target.value = '';
+      return;
+    }
+
+    try {
       const compressedFile = await compressImage(file, 800);
       setPhotoFile(compressedFile);
-      setPhotoPreview(URL.createObjectURL(compressedFile));
+      setPhotoPreview((prev) => {
+        if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+        return URL.createObjectURL(compressedFile);
+      });
       if (errors.photo) {
         setErrors((prev) => {
           const newE = { ...prev };
@@ -146,6 +190,12 @@ export function EmployeeForm({ employee, employees, users, onSave, onCancel, onE
           return newE;
         });
       }
+    } catch (err: any) {
+      setErrors((prev) => ({
+        ...prev,
+        photo: err?.message || 'Não foi possível carregar a imagem selecionada.',
+      }));
+      e.target.value = '';
     }
   };
 
@@ -176,7 +226,7 @@ export function EmployeeForm({ employee, employees, users, onSave, onCancel, onE
     return newErrors;
   };
 
-  const internalSave = async (shouldGoBack = true) => {
+  const internalSave = async (shouldGoBack = true): Promise<boolean> => {
     const newErrors = validate();
     if (Object.keys(newErrors).length > 0) {
       if (newErrors.name || newErrors.biNumber) {
@@ -184,7 +234,8 @@ export function EmployeeForm({ employee, employees, users, onSave, onCancel, onE
       } else if (newErrors.function || newErrors.role) {
         setActiveTab('profissionais');
       }
-      return;
+      toast.error('Preencha os campos obrigatórios antes de salvar.');
+      return false;
     }
 
     setIsSaving(true);
@@ -192,28 +243,103 @@ export function EmployeeForm({ employee, employees, users, onSave, onCancel, onE
       const baseSalary = Number(formData.baseSalary) || 0;
       const foodSubsidy = Number(formData.foodSubsidy) || 0;
       const transportSubsidy = Number(formData.transportSubsidy) || 0;
+      const housingSubsidy = Number(formData.housingSubsidy) || 0;
       const otherSubsidies = Number(formData.otherSubsidies) || 0;
-      const allowances = foodSubsidy + transportSubsidy + otherSubsidies;
+      const allowances = foodSubsidy + transportSubsidy + housingSubsidy + otherSubsidies;
+      const annualVacationDays = Number(formData.annualVacationDays) || 22;
 
-      const finalData = {
+      const selectedDept = departments.find((d) => d.id === formData.departmentId);
+      const selectedSupervisor = employees.find((e) => e.id === formData.supervisorId);
+      const normalizedStatus = normalizeEmployeeStatus(formData.status);
+
+      const salaryHistory = [...(employee?.salaryHistory || [])];
+      if (employee && Number(employee.baseSalary || 0) !== baseSalary) {
+        salaryHistory.push({
+          date: new Date().toISOString(),
+          previousBaseSalary: Number(employee.baseSalary || 0),
+          newBaseSalary: baseSalary,
+          reason: 'Atualização na ficha do colaborador',
+          changedBy: currentUserName || 'RH / Admin',
+        });
+      }
+
+      const employmentHistory = [...(employee?.employmentHistory || [])];
+      if (!employee) {
+        employmentHistory.push({
+          date: formData.admissionDate || new Date().toISOString().slice(0, 10),
+          type: 'admissao',
+          title: `Admissão como ${formData.function || formData.role || 'Colaborador'}`,
+          details: selectedDept?.name || formData.department || undefined,
+          by: currentUserName || 'RH / Admin',
+        });
+      } else {
+        if (normalizeEmployeeStatus(employee.status) !== normalizedStatus) {
+          employmentHistory.push({
+            date: new Date().toISOString(),
+            type:
+              normalizedStatus === 'desligado'
+                ? 'desligamento'
+                : normalizedStatus === 'suspenso'
+                  ? 'suspensao'
+                  : 'outro',
+            title: `Estado alterado para ${normalizedStatus}`,
+            details: formData.terminationReason || undefined,
+            by: currentUserName || 'RH / Admin',
+          });
+        }
+        if ((employee.function || '') !== (formData.function || '')) {
+          employmentHistory.push({
+            date: new Date().toISOString(),
+            type: 'promocao',
+            title: `Mudança de cargo: ${employee.function || '-'} → ${formData.function || '-'}`,
+            by: currentUserName || 'RH / Admin',
+          });
+        }
+      }
+
+      const finalData: Partial<Employee> = {
         ...formData,
+        status: normalizedStatus,
+        department: selectedDept?.name || formData.department || '',
+        supervisorName: selectedSupervisor?.name || formData.supervisorName || '',
         baseSalary,
         foodSubsidy,
         transportSubsidy,
+        housingSubsidy,
         otherSubsidies,
         allowances,
-        nif: formData.biNumber,
+        annualVacationDays,
+        nif: formData.nif?.trim() || formData.biNumber,
+        salaryHistory,
+        employmentHistory,
+        updatedAt: new Date().toISOString(),
       };
       const empId = employee?.id || `EMP_${Date.now()}`;
-      
-      if (photoFile) finalData.photoUrl = await uploadFile(photoFile, `employees/${empId}/photo`);
-      if (biFile) finalData.biUrl = await uploadFile(biFile, `employees/${empId}/bi`);
-      if (cvFile) finalData.cvUrl = await uploadFile(cvFile, `employees/${empId}/cv`);
+
+      if (photoFile) {
+        finalData.photoUrl = await uploadFile(photoFile, `employees/${empId}/photo_${Date.now()}.jpg`);
+      }
+      if (biFile) {
+        const biExt = (biFile.name.split('.').pop() || 'pdf').replace(/[^a-zA-Z0-9]/g, '');
+        finalData.biUrl = await uploadFile(biFile, `employees/${empId}/bi_${Date.now()}.${biExt}`);
+      }
+      if (cvFile) {
+        const cvExt = (cvFile.name.split('.').pop() || 'pdf').replace(/[^a-zA-Z0-9]/g, '');
+        finalData.cvUrl = await uploadFile(cvFile, `employees/${empId}/cv_${Date.now()}.${cvExt}`);
+      }
 
       await onSave(finalData, shouldGoBack);
+      setPhotoFile(null);
+      setBiFile(null);
+      setCvFile(null);
+      if (finalData.photoUrl) {
+        setPhotoPreview(finalData.photoUrl);
+      }
+      return true;
     } catch (err: any) {
       console.error(err);
       toast.error(err?.message || 'Não foi possível guardar o colaborador. Tente novamente.');
+      return false;
     } finally {
       setIsSaving(false);
     }
@@ -260,8 +386,10 @@ export function EmployeeForm({ employee, employees, users, onSave, onCancel, onE
             </button>
             <button
               onClick={async () => {
-                await internalSave(false);
-                toast.success(employee ? "Alterações guardadas com sucesso." : "Registo salvo! Pode continuar a editar a ficha do funcionário.");
+                const ok = await internalSave(false);
+                if (ok) {
+                  toast.success(employee ? "Alterações guardadas com sucesso." : "Registo salvo! Pode continuar a editar a ficha do funcionário.");
+                }
               }}
               disabled={isSaving || saving}
               className="px-6 py-3 bg-indigo-500 text-white font-bold rounded-xl flex items-center gap-2 hover:bg-indigo-600 transition-colors disabled:opacity-50"
@@ -394,24 +522,113 @@ export function EmployeeForm({ employee, employees, users, onSave, onCancel, onE
                   <h3 className="text-lg font-black uppercase text-slate-800 dark:text-white mb-6 border-b border-slate-100 dark:border-slate-700 pb-4">Dados Profissionais (RH)</h3>
                   
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <FormInput
-                      label="Cargo / Função *"
-                      name="function"
-                      value={formData.function || ''}
-                      onChange={handleChange}
-                      error={errors.function}
-                      placeholder="Ex: Engenheiro de Software"
-                    />
-                    <FormInput
-                      label="Departamento"
-                      name="department"
-                      value={formData.department || ''}
-                      onChange={handleChange}
-                      placeholder="Ex: Informática"
-                    />
+                    {jobRoles.length > 0 ? (
+                      <div className="space-y-1">
+                        <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase">
+                          Cargo / Função Estruturado *
+                        </label>
+                        <select
+                          value={formData.jobRoleId || ''}
+                          onChange={(e) => {
+                            const roleObj = jobRoles.find((r) => r.id === e.target.value);
+                            setFormData((prev) => ({
+                              ...prev,
+                              jobRoleId: e.target.value,
+                              function: roleObj?.title || prev.function || '',
+                              departmentId: roleObj?.departmentId || prev.departmentId,
+                              department: roleObj?.departmentName || prev.department,
+                              baseSalary:
+                                !prev.baseSalary && roleObj?.suggestedBaseSalary
+                                  ? roleObj.suggestedBaseSalary
+                                  : prev.baseSalary,
+                            }));
+                          }}
+                          className="w-full bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-700 rounded-xl p-3 text-sm text-slate-700 dark:text-slate-300 outline-none"
+                        >
+                          <option value="">-- Personalizado / Escrever abaixo --</option>
+                          {jobRoles.map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {r.title} {r.departmentName ? `(${r.departmentName})` : ''}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          name="function"
+                          value={formData.function || ''}
+                          onChange={handleChange}
+                          placeholder="Título da função *"
+                          className={`w-full mt-1.5 bg-slate-50 dark:bg-slate-900/50 border ${errors.function ? 'border-red-500' : 'border-slate-100 dark:border-slate-700'} rounded-xl p-2.5 text-sm text-slate-700 dark:text-slate-300 outline-none`}
+                        />
+                        {errors.function && <p className="text-[10px] text-red-500 font-bold">{errors.function}</p>}
+                      </div>
+                    ) : (
+                      <FormInput
+                        label="Cargo / Função *"
+                        name="function"
+                        value={formData.function || ''}
+                        onChange={handleChange}
+                        error={errors.function}
+                        placeholder="Ex: Técnico de Refrigeração"
+                      />
+                    )}
+
+                    {departments.length > 0 ? (
+                      <div className="space-y-1">
+                        <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase">
+                          Departamento
+                        </label>
+                        <select
+                          value={formData.departmentId || ''}
+                          onChange={(e) => {
+                            const deptObj = departments.find((d) => d.id === e.target.value);
+                            setFormData((prev) => ({
+                              ...prev,
+                              departmentId: e.target.value,
+                              department: deptObj?.name || prev.department || '',
+                            }));
+                          }}
+                          className="w-full bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-700 rounded-xl p-3 text-sm text-slate-700 dark:text-slate-300 outline-none"
+                        >
+                          <option value="">-- Selecionar Departamento --</option>
+                          {departments.map((d) => (
+                            <option key={d.id} value={d.id}>
+                              {d.name}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          name="department"
+                          value={formData.department || ''}
+                          onChange={handleChange}
+                          placeholder="Ou escreva o departamento..."
+                          className="w-full mt-1.5 bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-700 rounded-xl p-2.5 text-sm text-slate-700 dark:text-slate-300 outline-none"
+                        />
+                      </div>
+                    ) : (
+                      <FormInput
+                        label="Departamento"
+                        name="department"
+                        value={formData.department || ''}
+                        onChange={handleChange}
+                        placeholder="Ex: Assistência Técnica"
+                      />
+                    )}
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <FormSelect
+                      label="Estado Laboral"
+                      name="status"
+                      value={normalizeEmployeeStatus(formData.status)}
+                      onChange={handleChange}
+                      options={[
+                        { value: 'activo', label: 'Ativo' },
+                        { value: 'ferias', label: 'Em Férias' },
+                        { value: 'licenca', label: 'Em Licença' },
+                        { value: 'suspenso', label: 'Suspenso' },
+                        { value: 'desligado', label: 'Desligado' },
+                      ]}
+                    />
                     <FormSelect
                       label="Tipo de Contrato"
                       name="contractType"
@@ -431,14 +648,17 @@ export function EmployeeForm({ employee, employees, users, onSave, onCancel, onE
                       onChange={handleChange}
                       error={errors.role}
                       options={[
-                        { value: 'Técnico', label: 'Sem Acesso / Técnico' },
+                        { value: 'Técnico', label: 'Técnico' },
+                        { value: 'Atendente', label: 'Atendente' },
+                        { value: 'Financeiro', label: 'Financeiro' },
                         { value: 'RH', label: 'Recursos Humanos' },
-                        { value: 'Admin', label: 'Administrador' }
+                        { value: 'Gerente', label: 'Gerente' },
+                        { value: 'Admin', label: 'Administrador' },
                       ]}
                     />
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <FormInput
                       label="Data de Admissão"
                       name="admissionDate"
@@ -446,6 +666,23 @@ export function EmployeeForm({ employee, employees, users, onSave, onCancel, onE
                       value={formData.admissionDate || ''}
                       onChange={handleChange}
                     />
+                    <FormInput
+                      label="Fim Previsto do Contrato"
+                      name="contractExpirationDate"
+                      type="date"
+                      value={formData.contractExpirationDate || ''}
+                      onChange={handleChange}
+                    />
+                    <FormInput
+                      label="Dias de Férias / Ano (LGT)"
+                      name="annualVacationDays"
+                      type="number"
+                      value={formData.annualVacationDays ?? 22}
+                      onChange={handleChange}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <FormSelect
                       label="Supervisor Direto"
                       name="supervisorId"
@@ -456,9 +693,53 @@ export function EmployeeForm({ employee, employees, users, onSave, onCancel, onE
                         ...employees.filter(e => e.id !== employee?.id).map((e) => ({ value: e.id, label: e.name }))
                       ]}
                     />
+                    <FormSelect
+                      label="Horário / Escala de Trabalho"
+                      name="workScheduleId"
+                      value={formData.workScheduleId || ''}
+                      onChange={handleChange}
+                      options={[
+                        { value: '', label: '-- Escala Padrão --' },
+                        ...workSchedules.map((w) => ({ value: w.id, label: `${w.name} (${w.startTime}-${w.endTime})` }))
+                      ]}
+                    />
+                    <FormSelect
+                      label="Conta de Utilizador (Portal)"
+                      name="userId"
+                      value={formData.userId || ''}
+                      onChange={handleChange}
+                      options={[
+                        { value: '', label: '-- Vincular por E-mail --' },
+                        ...users.map((u) => ({ value: u.uid, label: `${u.name || u.email} (${u.role})` }))
+                      ]}
+                    />
                   </div>
 
-                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <FormInput
+                      label="NIF"
+                      name="nif"
+                      value={formData.nif || ''}
+                      onChange={handleChange}
+                      placeholder="NIF pessoal"
+                    />
+                    <FormInput
+                      label="Nº INSS"
+                      name="inssNumber"
+                      value={formData.inssNumber || ''}
+                      onChange={handleChange}
+                      placeholder="Nº Segurança Social"
+                    />
+                    <FormInput
+                      label="Banco / IBAN"
+                      name="iban"
+                      value={formData.iban || ''}
+                      onChange={handleChange}
+                      placeholder="AO06 0000 ..."
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                     <FormInput
                       label="Salário Base (Kz)"
                       name="baseSalary"
@@ -468,18 +749,15 @@ export function EmployeeForm({ employee, employees, users, onSave, onCancel, onE
                       placeholder="Ex: 500000"
                     />
                     <FormInput
-                      label="Subsídio de Alimentação (Kz)"
+                      label="Subsídio Alimentação (Kz)"
                       name="foodSubsidy"
                       type="number"
                       value={formData.foodSubsidy || ''}
                       onChange={handleChange}
                       placeholder="Ex: 30000"
                     />
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <FormInput
-                      label="Subsídio de Transporte (Kz)"
+                      label="Subsídio Transporte (Kz)"
                       name="transportSubsidy"
                       type="number"
                       value={formData.transportSubsidy || ''}
@@ -487,7 +765,7 @@ export function EmployeeForm({ employee, employees, users, onSave, onCancel, onE
                       placeholder="Ex: 20000"
                     />
                     <FormInput
-                      label="Outros Subsídios (Kz)"
+                      label="Habitação / Outros Subsídios (Kz)"
                       name="otherSubsidies"
                       type="number"
                       value={formData.otherSubsidies || ''}
@@ -495,6 +773,25 @@ export function EmployeeForm({ employee, employees, users, onSave, onCancel, onE
                       placeholder="Ex: 10000"
                     />
                   </div>
+
+                  {(normalizeEmployeeStatus(formData.status) === 'desligado' || normalizeEmployeeStatus(formData.status) === 'suspenso') && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 rounded-xl bg-red-500/5 border border-red-500/20">
+                      <FormInput
+                        label="Data de Desligamento / Suspensão"
+                        name="terminationDate"
+                        type="date"
+                        value={formData.terminationDate || ''}
+                        onChange={handleChange}
+                      />
+                      <FormInput
+                        label="Motivo / Enquadramento"
+                        name="terminationReason"
+                        value={formData.terminationReason || ''}
+                        onChange={handleChange}
+                        placeholder="Ex: Fim de contrato, rescisão mútua..."
+                      />
+                    </div>
+                  )}
                </motion.div>
              )}
 

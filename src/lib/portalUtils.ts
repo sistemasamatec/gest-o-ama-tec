@@ -88,15 +88,19 @@ export function generatePortalSearchVariants(term: string): string[] {
   const raw = (term || "").trim();
   if (!raw) return [];
 
+  const stripped = raw.replace(/^(?:#|N[º°]\.?)\s*/i, "").trim() || raw;
   const variants = new Set<string>();
   variants.add(raw);
+  variants.add(stripped);
   variants.add(raw.toUpperCase());
+  variants.add(stripped.toUpperCase());
   variants.add(raw.toLowerCase());
+  variants.add(stripped.toLowerCase());
 
-  const cleanNoSlash = raw.replace(/\//g, "-");
-  const cleanSlash = raw.replace(/-/g, "/");
-  const cleanNoSpace = raw.replace(/\s+/g, "");
-  const cleanAlphanumeric = raw.replace(/[^a-zA-Z0-9]/g, "");
+  const cleanNoSlash = stripped.replace(/\//g, "-");
+  const cleanSlash = stripped.replace(/-/g, "/");
+  const cleanNoSpace = stripped.replace(/\s+/g, "");
+  const cleanAlphanumeric = stripped.replace(/[^a-zA-Z0-9]/g, "");
 
   variants.add(cleanNoSlash);
   variants.add(cleanSlash);
@@ -108,14 +112,14 @@ export function generatePortalSearchVariants(term: string): string[] {
   variants.add(cleanAlphanumeric.toUpperCase());
 
   // Extract trailing sequence number (only when the term has a valid suffix, e.g. OS-ATPS2026/0030, 0030)
-  const numMatch = raw.match(/(\d+)$/);
+  const numMatch = stripped.match(/(\d+)$/);
   if (numMatch) {
     const rawNum = parseInt(numMatch[1], 10);
     if (!isNaN(rawNum)) {
       const padded4 = rawNum.toString().padStart(4, "0");
       const padded5 = rawNum.toString().padStart(5, "0");
       const unpadded = rawNum.toString();
-      const yearMatch = raw.match(/(20\d\d)/);
+      const yearMatch = stripped.match(/(20\d\d)/);
       const currentYear = yearMatch ? yearMatch[1] : new Date().getFullYear().toString();
 
       const prefixes = ["", "ATPS", "ATPS-", "ATPS/", "ATPS "];
@@ -132,6 +136,13 @@ export function generatePortalSearchVariants(term: string): string[] {
         variants.add(`${p}${currentYear}/${unpadded}`);
         variants.add(`${p}${currentYear}-${padded4}`);
         variants.add(`${p}${currentYear}-${unpadded}`);
+      }
+
+      for (const extraPrefix of ["AT", "AT-", "AMAT", "AMA", "ATPC"]) {
+        variants.add(`OS-${extraPrefix}${currentYear}/${padded4}`);
+        variants.add(`OS-${extraPrefix}${currentYear}-${padded4}`);
+        variants.add(`${extraPrefix}${currentYear}/${padded4}`);
+        variants.add(`${extraPrefix}-${currentYear}/${padded4}`);
       }
 
       variants.add(`OS-${currentYear}/${padded4}`);

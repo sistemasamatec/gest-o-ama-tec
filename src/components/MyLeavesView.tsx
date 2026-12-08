@@ -226,6 +226,8 @@ export function MyLeavesView({
       const companyId = user?.companyId || 'amatec';
       const newLeavePayload = {
         employeeId: currentUserId,
+        employeeUserId: currentUserId,
+        userId: currentUserId,
         employeeName: currentUserName,
         companyId,
         type: leaveType,

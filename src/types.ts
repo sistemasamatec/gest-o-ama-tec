@@ -290,6 +290,8 @@ export interface ServiceOrder {
   solution?: string;
   observations?: string;
   priority?: string;
+  serviceType?: string;
+  serviceLocation?: 'sede' | 'externo' | 'domicilio';
   serviceCategory?: 'diagnostico' | 'reparacao' | 'manutencao' | 'instalacao' | 'garantia' | 'outro';
   partsUsed: {
     partId: string;
@@ -763,9 +765,37 @@ export interface Invoice {
   isSimulated?: boolean;
 }
 
+export type EmployeeStatus =
+  | 'active'
+  | 'inactive'
+  | 'on_leave'
+  | 'activo'
+  | 'suspenso'
+  | 'ferias'
+  | 'licenca'
+  | 'desligado';
+
+export interface EmployeeSalaryChange {
+  date: string;
+  previousBaseSalary: number;
+  newBaseSalary: number;
+  reason?: string;
+  changedBy?: string;
+}
+
+export interface EmploymentHistoryEvent {
+  date: string;
+  type: 'admissao' | 'promocao' | 'transferencia' | 'renovacao' | 'suspensao' | 'desligamento' | 'outro';
+  title: string;
+  details?: string;
+  by?: string;
+}
+
 export interface Employee {
   id: string;
+  companyId?: string;
   branchId?: string;
+  userId?: string;
   name: string;
   role: string;
   function: string;
@@ -779,30 +809,43 @@ export interface Employee {
   gender?: string;
   maritalStatus?: string;
   department?: string;
+  departmentId?: string;
+  jobRoleId?: string;
+  workScheduleId?: string;
   specialty?: string;
   specialties?: string[];
   contractType?: string;
   allowances?: number;
   supervisorId?: string;
+  supervisorName?: string;
   biUrl?: string;
   cvUrl?: string;
   otherDocuments?: string[];
+  bankName?: string;
   bankAccount?: string;
+  iban?: string;
   admissionDate?: string;
   contractExpirationDate?: string;
   contractUrl?: string;
-  status: 'active' | 'inactive' | 'on_leave';
+  terminationDate?: string;
+  terminationReason?: string;
+  status: EmployeeStatus;
   photoUrl?: string;
   createdAt: string;
+  updatedAt?: string;
   baseSalary?: number;
   foodSubsidy?: number;
   transportSubsidy?: number;
+  housingSubsidy?: number;
   otherSubsidies?: number;
-  commissionRate?: number; // % sobre a mão de obra faturada
+  commissionRate?: number; // % sobre a mão de obra faturada (fallback legado)
   workDays?: number; // Expected work days per month
+  annualVacationDays?: number; // Dias úteis anuais (LGT padrão: 22)
   performanceRating?: number; // 1-5
-  documents?: { name: string; url: string; type: string }[];
+  documents?: { name: string; url: string; type: string; uploadedAt?: string }[];
   training?: { name: string; date: string; status: 'completed' | 'in_progress' }[];
+  salaryHistory?: EmployeeSalaryChange[];
+  employmentHistory?: EmploymentHistoryEvent[];
 }
 
 export type LeaveNegotiationState =
@@ -828,6 +871,7 @@ export interface LeaveNegotiationHistoryEntry {
 
 export interface LeaveRequest {
   id: string;
+  companyId?: string;
   employeeId: string;
   employeeName: string;
   startDate: string;
@@ -836,6 +880,7 @@ export interface LeaveRequest {
   status: 'pending' | 'approved' | 'rejected';
   reason?: string;
   createdAt: string;
+  updatedAt?: string;
   createdBy?: 'rh' | 'employee';
   negotiationState?: LeaveNegotiationState;
   negotiationHistory?: LeaveNegotiationHistoryEntry[];
@@ -843,54 +888,225 @@ export interface LeaveRequest {
 
 export interface PerformanceReview {
   id: string;
+  companyId?: string;
   employeeId: string;
+  employeeName?: string;
   reviewerId: string;
+  reviewerName?: string;
+  period?: string;
   date: string;
   rating: number; // 1-5
+  technicalQualityScore?: number;
+  punctualityScore?: number;
+  slaScore?: number;
+  customerCareScore?: number;
+  teamworkScore?: number;
+  objectiveMetricsSnapshot?: {
+    osCompleted?: number;
+    firstTimeFixRatePct?: number;
+    punctualityRatePct?: number | null;
+    avgClientRating?: number | null;
+    attendanceRatePct?: number | null;
+  };
   comments: string;
   strengths: string[];
   improvements: string[];
+  actionPlan?: string;
+  employeeAcknowledged?: boolean;
   createdAt: string;
+}
+
+export type RecruitmentSource =
+  | 'amatec_carreiras'
+  | 'whatsapp'
+  | 'facebook'
+  | 'instagram'
+  | 'linkedin'
+  | 'tiktok'
+  | 'telegram'
+  | 'indicacao'
+  | 'espontanea'
+  | 'manual';
+
+export interface CandidateDocument {
+  id: string;
+  type: 'cv' | 'bi' | 'certificado' | 'portfolio' | 'carta_recomendacao' | 'outro';
+  name: string;
+  storagePath?: string;
+  url?: string;
+  contentType?: string;
+  sizeBytes?: number;
+  uploadedAt: string;
+}
+
+export interface CandidateAIAnalysis {
+  summary: string;
+  compatibilityScore: number; // 0-100 orientativo
+  strengths: string[];
+  gaps: string[];
+  suggestedQuestions: string[];
+  humanDisclaimer: string;
+  analyzedAt: string;
+  model?: string;
 }
 
 export interface Candidate {
   id: string;
+  companyId?: string;
+  branchId?: string;
+  code?: string;
   name: string;
   email: string;
+  emailNormalized?: string;
   phone: string;
+  phoneNormalized?: string;
+  biNumber?: string;
+  biNormalized?: string;
+  nif?: string;
+  location?: string;
+  province?: string;
+  address?: string;
   position: string;
+  department?: string;
   status: 'applied' | 'interviewing' | 'offered' | 'hired' | 'rejected';
+  educationLevel?: string;
+  educationDetails?: string;
+  experienceYears?: number;
+  experienceSummary?: string;
+  skills?: string[];
+  areasOfInterest?: string[];
   resumeUrl?: string;
+  resumePath?: string;
+  documents?: CandidateDocument[];
+  source?: RecruitmentSource;
   notes?: string;
+  internalNotes?: string;
+  talentPool?: {
+    active: boolean;
+    addedAt?: string;
+    addedBy?: string;
+    category?: string;
+    availability?: string;
+    notes?: string;
+  };
+  consent?: {
+    accepted: boolean;
+    acceptedAt?: string;
+    retentionUntil?: string;
+    policyVersion?: string;
+  };
+  aiProfileSummary?: CandidateAIAnalysis;
+  convertedEmployeeId?: string;
+  convertedInternshipId?: string;
   createdAt: string;
+  updatedAt?: string;
+  isTestData?: boolean;
 }
+
+export type AttendanceWorkMode =
+  | 'sede'
+  | 'campo_os'
+  | 'externo'
+  | 'justificada'
+  | 'ferias'
+  | 'formacao'
+  | 'folga';
 
 export interface Attendance {
   id: string;
+  companyId?: string;
+  branchId?: string;
   employeeId: string;
   employeeName: string;
+  userId?: string;
   date: string; // ISO date string (YYYY-MM-DD)
   status: 'present' | 'absent' | 'late' | 'half_day';
+  workMode?: AttendanceWorkMode;
+  source?: 'manual' | 'geo' | 'auto_os';
+  serviceOrderId?: string;
+  osNumber?: string;
+  scheduleId?: string;
+  checkIn?: string;
+  checkOut?: string;
+  workedMinutes?: number;
+  overtimeMinutes?: number;
+  lateMinutes?: number;
+  isJustified?: boolean;
+  justificationDocUrl?: string;
   notes?: string;
   createdAt: string;
+  updatedAt?: string;
+}
+
+export type PayrollStatus = 'rascunho' | 'revisao' | 'aprovado' | 'pago' | 'paid';
+
+export interface PayrollCalculationBreakdown {
+  baseSalary: number;
+  dailyRate: number;
+  hourlyRate: number;
+  foodSubsidyTotal: number;
+  foodSubsidyExempt: number;
+  foodSubsidyTaxable: number;
+  transportSubsidyTotal: number;
+  transportSubsidyExempt: number;
+  transportSubsidyTaxable: number;
+  otherSubsidies: number;
+  overtimeHours: number;
+  overtimeAmount: number;
+  bonusPercentage: number;
+  bonusAmount: number;
+  commissionAmount: number;
+  otherBonuses: number;
+  grossSalary: number;
+  inssBase: number;
+  inssEmployeeRate: number;
+  inssEmployee: number;
+  inssEmployerRate: number;
+  inssEmployer: number;
+  taxableSalary: number;
+  irt: number;
+  absenceDeduction: number;
+  lateDeduction: number;
+  advanceDeduction: number;
+  otherDiscounts: number;
+  totalDiscounts: number;
+  netSalary: number;
+  totalEmployerCost: number;
+  formulaSummary: string;
 }
 
 export interface Payroll {
   id: string;
+  companyId?: string;
+  branchId?: string;
   employeeId: string;
   employeeName: string;
+  employeeNif?: string;
+  employeeInssNumber?: string;
+  employeeIban?: string;
+  department?: string;
+  jobTitle?: string;
   baseSalary: number;
   foodSubsidy: number;
   transportSubsidy: number;
+  housingSubsidy?: number;
   otherSubsidies: number;
   revenueGenerated: number;
+  workedDays?: number;
   absences: number;
+  justifiedAbsences?: number;
+  unjustifiedAbsences?: number;
+  lateMinutes?: number;
+  overtimeHours?: number;
+  overtimeAmount?: number;
+  otherBonuses?: number;
   isPunctual: boolean;
   isParticipative: boolean;
   reportQuality: number; // 1-5%
   bonusPercentage: number;
   grossSalary: number;
   commissionAmount?: number;
+  commissionEntryIds?: string[];
   inssEmployee: number;
   taxableSalary: number;
   irt: number;
@@ -898,10 +1114,21 @@ export interface Payroll {
   inssEmployer: number;
   otherDiscounts?: number;
   absenceDeduction?: number;
+  lateDeduction?: number;
+  advanceDeduction?: number;
+  advanceIds?: string[];
+  calculationBreakdown?: PayrollCalculationBreakdown;
+  status?: PayrollStatus;
   month: string; // e.g. "2023-10"
   transactionId?: string;
   feeTransactionId?: string;
+  paymentMethod?: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  paidAt?: string;
+  notes?: string;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export type DashboardWidget = 'motivational' | 'stats' | 'chart' | 'annual_chart' | 'alerts' | 'health';
@@ -1025,10 +1252,20 @@ export interface CompanyInfo {
     syncClients?: boolean;
     syncTransactions?: boolean;
   };
+  careersIntegration?: {
+    enabled?: boolean;
+    websiteBaseUrl?: string;
+    autoPublishApprovedJobs?: boolean;
+    allowSpontaneousApplications?: boolean;
+    requireConsentCheckbox?: boolean;
+    retentionMonths?: number;
+    notifyRolesOnNewApplication?: string[];
+    whatsappPublicNumber?: string;
+  };
 }
 
 // Remove superadmin
-export type Tab = 'dashboard' | 'clients' | 'equipment' | 'maintenance' | 'os' | 'stock' | 'internal_inventory' | 'finance' | 'invoices' | 'technicalReports' | 'users' | 'employees' | 'payroll' | 'attendance' | 'geo_attendance' | 'zone_intelligence' | 'online_purchases' | 'procurement' | 'suppliers' | 'audit' | 'analytics' | 'notifications' | 'settings' | 'hr' | 'schedules' | 'crm' | 'sync' | 'pos' | 'official_documents' | 'bookings' | 'occupational_health' | 'my_leaves' | 'portal_management' | 'connect' | 'internal_documents';
+export type Tab = 'dashboard' | 'clients' | 'equipment' | 'maintenance' | 'os' | 'stock' | 'internal_inventory' | 'finance' | 'invoices' | 'technicalReports' | 'users' | 'employees' | 'payroll' | 'attendance' | 'geo_attendance' | 'zone_intelligence' | 'online_purchases' | 'procurement' | 'suppliers' | 'audit' | 'analytics' | 'notifications' | 'settings' | 'hr' | 'schedules' | 'crm' | 'sync' | 'pos' | 'official_documents' | 'bookings' | 'occupational_health' | 'my_leaves' | 'portal_management' | 'connect' | 'internal_documents' | 'employee_portal';
 
 export type MaintenanceFrequency = 'monthly' | 'quarterly' | 'semiannual' | 'annual' | 'custom';
 export type MaintenanceContractStatus = 'active' | 'pending' | 'suspended' | 'expired' | 'cancelled';
@@ -2371,11 +2608,573 @@ export interface CommissionEntry {
   baseAmount: number;
   commissionAmount: number;
   status: 'pending' | 'approved' | 'paid' | 'cancelled';
+  payrollId?: string;
   isTestData?: boolean;
   isSimulated?: boolean;
   createdAt: string;
   approvedBy?: string;
   approvedAt?: string;
 }
+
+export interface HRSettings {
+  id: string;
+  companyId?: string;
+  inssEmployeeRate: number;
+  inssEmployerRate: number;
+  foodSubsidyExemption: number;
+  transportSubsidyExemption: number;
+  defaultFoodSubsidyDaily: number;
+  defaultTransportSubsidyDaily: number;
+  defaultFoodSubsidy?: number;
+  defaultTransportSubsidy?: number;
+  standardMonthlyWorkDays: number;
+  standardDailyWorkHours: number;
+  overtimeMultiplierWeekday: number;
+  overtimeMultiplierHoliday: number;
+  lateToleranceMinutes: number;
+  defaultAnnualVacationDays: number;
+  enableAutoFieldPresenceFromOS: boolean;
+  fiscalDisclaimerNote?: string;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+export interface Department {
+  id: string;
+  companyId?: string;
+  branchId?: string;
+  name: string;
+  code?: string;
+  managerId?: string;
+  managerName?: string;
+  costCenter?: string;
+  description?: string;
+  active: boolean;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface JobRole {
+  id: string;
+  companyId?: string;
+  departmentId?: string;
+  departmentName?: string;
+  title: string;
+  code?: string;
+  level?: 'junior' | 'pleno' | 'senior' | 'coordenacao' | 'direcao' | 'apoio';
+  suggestedBaseSalary?: number;
+  minSalary?: number;
+  maxSalary?: number;
+  responsibilities?: string;
+  requirements?: string;
+  active: boolean;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface WorkSchedule {
+  id: string;
+  companyId?: string;
+  branchId?: string;
+  name: string;
+  type: 'fixo' | 'turnos' | 'campo' | 'flexivel';
+  startTime: string;
+  endTime: string;
+  breakMinutes: number;
+  dailyHours: number;
+  weeklyDays: number[];
+  toleranceMinutes: number;
+  isDefault?: boolean;
+  active: boolean;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface EmployeeContract {
+  id: string;
+  companyId?: string;
+  employeeId: string;
+  employeeName: string;
+  contractType: 'efetivo' | 'temporario' | 'prestacao' | 'estagio';
+  startDate: string;
+  endDate?: string;
+  baseSalary: number;
+  department?: string;
+  jobTitle?: string;
+  status: 'vigente' | 'renovado' | 'expirado' | 'rescindido';
+  documentUrl?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface HRTraining {
+  id: string;
+  companyId?: string;
+  employeeId: string;
+  employeeName: string;
+  title: string;
+  category: 'tecnica' | 'seguranca' | 'atendimento' | 'gestao' | 'certificacao';
+  provider?: string;
+  hours: number;
+  completionDate?: string;
+  expiryDate?: string;
+  status: 'planeada' | 'em_curso' | 'concluida' | 'expirada';
+  score?: number;
+  certificateUrl?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface HRDisciplinaryRecord {
+  id: string;
+  companyId?: string;
+  employeeId: string;
+  employeeName: string;
+  type: 'elogio' | 'advertencia_verbal' | 'advertencia_escrita' | 'suspensao' | 'inquerito' | 'ocorrencia';
+  severity: 'baixa' | 'media' | 'alta';
+  date: string;
+  title: string;
+  description: string;
+  actionTaken?: string;
+  witnesses?: string;
+  documentUrl?: string;
+  employeeAcknowledged?: boolean;
+  employeeAcknowledgedAt?: string;
+  issuedBy?: string;
+  issuedByName?: string;
+  createdAt: string;
+}
+
+export interface PayrollAdvance {
+  id: string;
+  companyId?: string;
+  employeeId: string;
+  employeeName: string;
+  month: string;
+  amount: number;
+  reason?: string;
+  status: 'pendente' | 'aprovado' | 'descontado' | 'rejeitado';
+  payrollId?: string;
+  transactionId?: string;
+  approvedBy?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+// ============================================================================
+// MÓDULO DE RECRUTAMENTO & SELEÇÃO ESTRATÉGICA (AMA TEC 365)
+// ============================================================================
+
+export type JobPostingStatus =
+  | 'rascunho'
+  | 'em_aprovacao'
+  | 'aprovada'
+  | 'publicada'
+  | 'suspensa'
+  | 'encerrada'
+  | 'arquivada';
+
+export type JobContractMode =
+  | 'efetivo'
+  | 'tempo_determinado'
+  | 'estagio_academico'
+  | 'estagio_profissional'
+  | 'prestacao_servicos';
+
+export type TechnicalTestArea =
+  | 'eletronica'
+  | 'informatica'
+  | 'administracao'
+  | 'atendimento'
+  | 'logistica';
+
+export type SocialPlatform =
+  | 'facebook'
+  | 'instagram'
+  | 'linkedin'
+  | 'tiktok'
+  | 'whatsapp'
+  | 'telegram'
+  | 'website';
+
+export interface JobPosting {
+  id: string;
+  companyId?: string;
+  branchId?: string;
+  code: string; // Ex: VAG-2026/0001
+  title: string;
+  slug?: string;
+  departmentId?: string;
+  departmentName: string;
+  jobRoleId?: string;
+  jobRoleTitle?: string;
+  area: TechnicalTestArea | 'outro';
+  workMode: 'presencial' | 'hibrido' | 'campo_externo';
+  location: string;
+  contractType: JobContractMode;
+  positionsCount: number;
+  filledPositionsCount?: number;
+  salaryMin?: number;
+  salaryMax?: number;
+  stipendAmount?: number; // Bolsa de estágio
+  salaryVisible?: boolean;
+  deadline?: string;
+  description: string;
+  requirementsMandatory: string[];
+  requirementsDesirable: string[];
+  benefits: string[];
+  status: JobPostingStatus;
+  careersSiteSync?: {
+    published: boolean;
+    publishedAt?: string;
+    slug?: string;
+    externalUrl?: string;
+    lastSyncedAt?: string;
+    syncError?: string;
+  };
+  approval?: {
+    requestedBy?: string;
+    requestedByName?: string;
+    approvedBy?: string;
+    approvedByName?: string;
+    approvedAt?: string;
+    notes?: string;
+  };
+  createdBy: string;
+  createdByName?: string;
+  createdAt: string;
+  updatedAt?: string;
+  isTestData?: boolean;
+}
+
+export type ApplicationStage =
+  | 'recebida'
+  | 'em_triagem'
+  | 'pre_selecionada'
+  | 'entrevista'
+  | 'avaliacao_tecnica'
+  | 'proposta'
+  | 'contratada'
+  | 'nao_selecionada'
+  | 'banco_talentos';
+
+export interface ApplicationHistoryEntry {
+  id: string;
+  fromStage?: ApplicationStage;
+  toStage: ApplicationStage;
+  changedAt: string;
+  changedById: string;
+  changedByName: string;
+  reason?: string;
+  notes?: string;
+}
+
+export interface JobApplication {
+  id: string;
+  companyId?: string;
+  branchId?: string;
+  code: string; // Ex: CAND-2026/0001
+  candidateId: string;
+  candidateName: string;
+  candidateEmail: string;
+  candidatePhone: string;
+  jobPostingId?: string;
+  jobTitle: string;
+  departmentId?: string;
+  departmentName?: string;
+  stage: ApplicationStage;
+  source: RecruitmentSource;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  campaignId?: string;
+  referrerName?: string;
+  assignedToId?: string;
+  assignedToName?: string;
+  resumePath?: string;
+  resumeUrl?: string;
+  documentPaths?: string[];
+  coverLetter?: string;
+  history: ApplicationHistoryEntry[];
+  rejectionReason?: string;
+  proposalDetails?: {
+    salaryOffered?: number;
+    stipendOffered?: number;
+    startDate?: string;
+    contractType?: JobContractMode;
+    sentAt?: string;
+    status?: 'pendente' | 'aceite' | 'recusada';
+    notes?: string;
+  };
+  aiAnalysis?: CandidateAIAnalysis;
+  convertedEmployeeId?: string;
+  convertedInternshipId?: string;
+  consentAccepted?: boolean;
+  isLegacyCandidate?: boolean;
+  createdAt: string;
+  updatedAt?: string;
+  closedAt?: string;
+  isTestData?: boolean;
+}
+
+export interface InterviewEvaluation {
+  technicalKnowledge: number; // 1-5
+  experience: number;
+  communication: number;
+  problemSolving: number;
+  responsibility: number;
+  organization: number;
+  learningAbility: number;
+  jobFit: number;
+  averageScore: number;
+  recommendation: 'recomendar' | 'reserva' | 'nao_recomendar';
+  decisionById: string;
+  decisionByName: string;
+  decisionAt: string;
+  justification: string;
+  strengths?: string;
+  concerns?: string;
+}
+
+export interface InterviewRecord {
+  id: string;
+  companyId?: string;
+  branchId?: string;
+  applicationId: string;
+  candidateId: string;
+  candidateName: string;
+  jobPostingId?: string;
+  jobTitle: string;
+  departmentName?: string;
+  scheduledAt: string; // ISO datetime
+  durationMinutes: number;
+  modality: 'presencial' | 'online' | 'telefonica';
+  locationOrLink?: string;
+  interviewerId: string;
+  interviewerName: string;
+  status: 'agendada' | 'confirmada' | 'reagendada' | 'realizada' | 'cancelada' | 'falta_candidato';
+  notes?: string;
+  rescheduleHistory?: {
+    previousAt: string;
+    newAt: string;
+    reason: string;
+    by: string;
+    at: string;
+  }[];
+  cancelReason?: string;
+  evaluation?: InterviewEvaluation;
+  createdBy: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface TechnicalTestCriterion {
+  id: string;
+  label: string;
+  description?: string;
+  maxScore: number; // e.g., 20 or 10
+  weight: number;
+}
+
+export interface TechnicalTestTemplate {
+  id: string;
+  companyId?: string;
+  name: string;
+  area: TechnicalTestArea;
+  description: string;
+  durationMinutes: number;
+  passingPercentage: number;
+  criteria: TechnicalTestCriterion[];
+  isDefault?: boolean;
+  active: boolean;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface TechnicalAssessment {
+  id: string;
+  companyId?: string;
+  applicationId: string;
+  candidateId: string;
+  candidateName: string;
+  jobPostingId?: string;
+  jobTitle: string;
+  templateId: string;
+  templateName: string;
+  area: TechnicalTestArea;
+  evaluatorId: string;
+  evaluatorName: string;
+  appliedAt: string;
+  status: 'pendente' | 'em_curso' | 'avaliado';
+  scores: {
+    criterionId: string;
+    label: string;
+    score: number;
+    maxScore: number;
+    notes?: string;
+  }[];
+  totalScore: number;
+  maxPossibleScore: number;
+  percentage: number;
+  passed: boolean;
+  practicalObservations?: string;
+  safetyCompliance?: boolean;
+  decisionJustification: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface InternshipEvaluationEntry {
+  id: string;
+  date: string;
+  evaluatorId?: string;
+  evaluatorName: string;
+  punctuality: number; // 1-5
+  technicalProgress: number; // 1-5
+  posture: number; // 1-5
+  comments: string;
+}
+
+export interface InternshipRecord {
+  id: string;
+  companyId?: string;
+  branchId?: string;
+  code: string; // Ex: EST-2026/0001
+  candidateId?: string;
+  applicationId?: string;
+  convertedEmployeeId?: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  biNumber?: string;
+  photoUrl?: string;
+  internshipType: 'academico' | 'profissional';
+  institutionName?: string;
+  courseName?: string;
+  departmentId?: string;
+  departmentName: string;
+  supervisorId?: string;
+  supervisorName?: string;
+  startDate: string;
+  endDate: string;
+  activityPlan: string;
+  stipendAmount?: number;
+  status: 'ativo' | 'concluido' | 'convertido' | 'interrompido';
+  evaluations: InternshipEvaluationEntry[];
+  attendanceNotes?: string;
+  certificateIssuedAt?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface RecruitmentCampaign {
+  id: string;
+  companyId?: string;
+  name: string;
+  jobPostingId?: string;
+  jobTitle?: string;
+  channel: SocialPlatform;
+  utmSource: string;
+  utmMedium: string;
+  utmCampaign: string;
+  trackingUrl: string;
+  budgetAmount?: number;
+  clicksCount: number;
+  applicationsCount: number;
+  hiresCount: number;
+  status: 'ativa' | 'pausada' | 'encerrada';
+  notes?: string;
+  createdBy?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface SocialPublication {
+  id: string;
+  companyId?: string;
+  jobPostingId: string;
+  jobTitle: string;
+  campaignId?: string;
+  platform: SocialPlatform;
+  caption: string;
+  ctaText: string;
+  trackingUrl: string;
+  mode: 'api_oficial' | 'assistida';
+  status: 'rascunho' | 'publicada' | 'aguardando_acao' | 'erro';
+  externalPostId?: string;
+  externalPostUrl?: string;
+  errorMessage?: string;
+  publishedBy?: string;
+  publishedByName?: string;
+  publishedAt?: string;
+  createdAt: string;
+}
+
+export type RecruitmentNotificationEventKey =
+  | 'candidatura_recebida'
+  | 'convite_entrevista'
+  | 'confirmacao_entrevista'
+  | 'teste_tecnico'
+  | 'proposta_emprego'
+  | 'nao_selecao'
+  | 'banco_talentos'
+  | 'boas_vindas_admissao';
+
+export interface RecruitmentNotificationTemplate {
+  id: string;
+  companyId?: string;
+  eventKey: RecruitmentNotificationEventKey;
+  name: string;
+  channel: 'email' | 'whatsapp' | 'ambos';
+  subject: string;
+  bodyTemplate: string;
+  active: boolean;
+  updatedAt?: string;
+}
+
+export interface RecruitmentCommunication {
+  id: string;
+  companyId?: string;
+  applicationId?: string;
+  candidateId?: string;
+  candidateName: string;
+  eventKey: RecruitmentNotificationEventKey;
+  channel: 'email' | 'whatsapp' | 'ambos';
+  recipientEmail?: string;
+  recipientPhone?: string;
+  subject: string;
+  message: string;
+  status: 'enviada' | 'parcial' | 'nao_configurado' | 'falha';
+  details?: string;
+  sentById?: string;
+  sentByName?: string;
+  createdAt: string;
+}
+
+export interface RecruitmentAuditLog {
+  id: string;
+  companyId?: string;
+  entityType:
+    | 'job_posting'
+    | 'candidate'
+    | 'job_application'
+    | 'interview'
+    | 'technical_assessment'
+    | 'internship'
+    | 'social_publication'
+    | 'communication'
+    | 'careers_sync';
+  entityId: string;
+  action: string;
+  actorId: string;
+  actorName: string;
+  actorRole: string;
+  details?: string;
+  timestamp: string;
+}
+
 
 
