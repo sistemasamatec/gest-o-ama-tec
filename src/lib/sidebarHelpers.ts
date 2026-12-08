@@ -35,6 +35,7 @@ export const MODULE_SUBMENUS: Record<string, SidebarSubItem[]> = {
   ],
   settings: [
     { id: "settings-geral", label: "Empresa & Geral", subTab: "geral" },
+    { id: "settings-theme", label: "Tema do Sistema", subTab: "theme" },
     { id: "settings-notif", label: "Notificações", subTab: "notifications" },
     { id: "settings-saft", label: "SAF-T AGT", subTab: "saft" },
     { id: "settings-audit", label: "Auditoria", subTab: "audit" },

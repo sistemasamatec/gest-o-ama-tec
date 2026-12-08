@@ -22,6 +22,8 @@ import {
   sendPasswordResetEmail,
 } from "firebase/auth";
 import { doc, setDoc, serverTimestamp } from "firebase/firestore";
+import { useSystemTheme } from "../lib/systemTheme";
+import { SystemThemeBackdrop } from "./SystemThemeBackdrop";
 
 interface LoginViewProps {
   onBackToClientHub?: () => void;
@@ -29,6 +31,7 @@ interface LoginViewProps {
 
 export function LoginView({ onBackToClientHub }: LoginViewProps) {
   const { authError } = useAuth();
+  const systemTheme = useSystemTheme();
   const [error, setError] = useState("");
   const [infoMessage, setInfoMessage] = useState("");
   const [loading, setLoading] = useState(false);
@@ -242,13 +245,12 @@ export function LoginView({ onBackToClientHub }: LoginViewProps) {
   return (
     <div
       id="staff-login-view"
-      className={`glass-workspace min-h-screen flex items-center justify-center p-4 sm:p-6 transition-colors duration-300 relative overflow-hidden ${
+      className={`min-h-screen flex items-center justify-center p-4 sm:p-6 transition-colors duration-300 relative overflow-hidden bg-slate-950 ${
         darkMode ? "dark text-slate-100" : "text-slate-900"
       }`}
     >
-      {/* Background gradients */}
-      <div className="absolute top-[-10%] left-[-10%] w-[45%] h-[45%] bg-sky-500/18 rounded-full blur-[130px] pointer-events-none" />
-      <div className="absolute bottom-[-10%] right-[-10%] w-[45%] h-[45%] bg-indigo-500/18 rounded-full blur-[130px] pointer-events-none" />
+      {/* Configurável: Fundo de Tema do Sistema (Padrão: Deserto do Namibe, Angola) */}
+      <SystemThemeBackdrop theme={systemTheme} darkMode={darkMode} variant="login" />
 
       {/* Top Bar Actions */}
       <div className="absolute top-6 left-6 z-20">
@@ -258,8 +260,8 @@ export function LoginView({ onBackToClientHub }: LoginViewProps) {
           onClick={handleBack}
           className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold backdrop-blur-xl transition-all ${
             darkMode
-              ? "bg-white/[0.06] text-slate-200 hover:bg-white/[0.12] border border-white/12"
-              : "bg-white/75 text-slate-700 hover:bg-white border border-white/85 shadow-xs"
+              ? "bg-slate-950/65 text-slate-100 hover:bg-slate-900/85 border border-white/15"
+              : "bg-white/85 text-slate-800 hover:bg-white border border-white/90 shadow-md"
           }`}
         >
           <ArrowLeft size={14} />
@@ -275,8 +277,8 @@ export function LoginView({ onBackToClientHub }: LoginViewProps) {
           aria-label="Alternar tema"
           className={`p-2.5 rounded-xl backdrop-blur-xl transition-colors ${
             darkMode
-              ? "bg-white/[0.06] text-yellow-400 border border-white/12 hover:bg-white/[0.12]"
-              : "bg-white/75 text-slate-600 border border-white/85 shadow-xs hover:bg-white"
+              ? "bg-slate-950/65 text-yellow-400 border border-white/15 hover:bg-slate-900/85"
+              : "bg-white/85 text-slate-700 border border-white/90 shadow-md hover:bg-white"
           }`}
         >
           {darkMode ? <Sun size={18} /> : <Moon size={18} />}
@@ -286,7 +288,11 @@ export function LoginView({ onBackToClientHub }: LoginViewProps) {
       <motion.div
         initial={{ opacity: 0, y: 15 }}
         animate={{ opacity: 1, y: 0 }}
-        className="w-full max-w-md glass-panel bg-white/85 dark:bg-[#0f172a]/82 p-6 sm:p-8 rounded-3xl relative z-10"
+        className={`w-full max-w-md p-6 sm:p-8 rounded-3xl relative z-10 shadow-2xl ${
+          systemTheme.surfaceStyle === "solid"
+            ? "bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800"
+            : "glass-panel bg-white/88 dark:bg-[#0f172a]/84 border border-white/75 dark:border-white/15"
+        }`}
       >
         <div className="flex flex-col items-center mb-6">
           <Logo size="large" className="shadow-xl shadow-cyan-500/20" />

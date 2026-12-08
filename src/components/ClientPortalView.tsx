@@ -32,6 +32,9 @@ import {
   getScheduleStatusMeta,
   LOCATION_TYPE_LABELS,
 } from "../lib/schedulingUtils";
+import { useSystemTheme } from "../lib/systemTheme";
+import { SystemThemeBackdrop } from "./SystemThemeBackdrop";
+import { AnimatedFooterDock } from "./AnimatedFooterDock";
 
 /** Estados de OS em que o cliente pode avaliar (espelha COMPLETED_OS_STATUSES no servidor). */
 const REVIEWABLE_OS_STATUSES = ["concluido", "pronto", "entrega", "entregue"];
@@ -112,6 +115,7 @@ export function ClientPortalSkeleton({ onBack }: { onBack?: () => void }) {
 export const PortalSkeleton = ClientPortalSkeleton;
 
 export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: propsLoading }: ClientPortalViewProps) {
+  const systemTheme = useSystemTheme();
   const { currentUserData, authLoading, isClientPortalSession } = useAuth();
   const hasStaffRole = Boolean(
     !isClientPortalSession &&
@@ -1706,10 +1710,18 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
       ? scheduleData.status 
       : (orderData?.status || 'desconhecido');
 
+  const showThemedPortalAccessBg =
+    systemTheme.applyToPortalHub &&
+    ((!orderData && !scheduleData && !pendingPinVerification) ||
+      Boolean(pendingPinVerification || (!isPhoneVerified && !hasStaffRole)));
+
   return (
-    <div className={`min-h-screen ${darkMode ? "bg-slate-950" : "bg-slate-50"} transition-colors pb-20`}>
+    <div className={`min-h-screen relative ${darkMode ? "bg-slate-950" : "bg-slate-50"} transition-colors pb-20`}>
+      {showThemedPortalAccessBg && (
+        <SystemThemeBackdrop theme={systemTheme} darkMode={darkMode} variant="portal" />
+      )}
       {/* Header */}
-      <div className="bg-white dark:bg-[#161c28] border-b border-slate-100 dark:border-slate-800 shadow-sm sticky top-0 z-50">
+      <div className="bg-white/90 dark:bg-[#161c28]/90 backdrop-blur-xl border-b border-slate-100 dark:border-slate-800 shadow-sm sticky top-0 z-50">
         <div className="max-w-4xl mx-auto px-4 py-4 flex items-center justify-between">
           <div className="flex items-center gap-4">
             <button
@@ -1729,7 +1741,7 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
         </div>
       </div>
 
-      <div className="max-w-4xl mx-auto px-4 mt-6">
+      <div className="max-w-4xl mx-auto px-4 mt-6 relative z-10">
         {/* Main Content Router */}
         {(!orderData && !scheduleData && !pendingPinVerification) ? (
           <div>
@@ -3096,109 +3108,89 @@ export function ClientPortalView({ onBack, darkMode, onToggleDarkMode, loading: 
         )}
       </AnimatePresence>
 
-      {/* Fixed Bottom Navigation Bar */}
-      <div className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 py-2 px-3 shadow-lg flex justify-around items-center">
-        <button
-          onClick={() => {
-            setOrderData(null);
-            setScheduleData(null);
-            setPendingPinVerification(null);
-            setActiveTab("dashboard");
-          }}
-          className={`flex flex-col items-center gap-1 text-[11px] font-bold px-3 py-1 rounded-xl transition-all ${
-            activeTab === "dashboard" && !orderData && !scheduleData && !pendingPinVerification
-              ? "text-cyan-600 dark:text-cyan-400 bg-cyan-50 dark:bg-cyan-950/50"
-              : "text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-          }`}
-        >
-          <Home size={20} />
-          <span>Início</span>
-        </button>
-
-        <button
-          onClick={() => {
-            setOrderData(null);
-            setScheduleData(null);
-            setPendingPinVerification(null);
-            setActiveTab("pedidos_servico");
-          }}
-          className={`flex flex-col items-center gap-1 text-[11px] font-bold px-3 py-1 rounded-xl transition-all ${
-            activeTab === "pedidos_servico"
-              ? "text-cyan-600 dark:text-cyan-400 bg-cyan-50 dark:bg-cyan-950/50"
-              : "text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-          }`}
-        >
-          <Wrench size={20} />
-          <span>Pedidos</span>
-        </button>
-
-        <button
-          onClick={() => {
-            setOrderData(null);
-            setScheduleData(null);
-            setPendingPinVerification(null);
-            setActiveTab("catalogo");
-          }}
-          className={`flex flex-col items-center gap-1 text-[11px] font-bold px-3 py-1 rounded-xl transition-all ${
-            activeTab === "catalogo"
-              ? "text-cyan-600 dark:text-cyan-400 bg-cyan-50 dark:bg-cyan-950/50"
-              : "text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-          }`}
-        >
-          <Layers size={20} />
-          <span>Catálogo</span>
-        </button>
-
-        <button
-          onClick={() => {
-            setOrderData(null);
-            setScheduleData(null);
-            setPendingPinVerification(null);
-            setActiveTab("comprar_equipamento");
-          }}
-          className={`flex flex-col items-center gap-1 text-[11px] font-bold px-3 py-1 rounded-xl transition-all ${
-            activeTab === "comprar_equipamento"
-              ? "text-cyan-600 dark:text-cyan-400 bg-cyan-50 dark:bg-cyan-950/50"
-              : "text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-          }`}
-        >
-          <ShoppingBag size={20} />
-          <span>Comprar</span>
-        </button>
-
-        <button
-          onClick={() => {
-            setOrderData(null);
-            setScheduleData(null);
-            setPendingPinVerification(null);
-            setActiveTab("meus_servicos");
-          }}
-          className={`flex flex-col items-center gap-1 text-[11px] font-bold px-3 py-1 rounded-xl transition-all ${
-            activeTab === "meus_servicos"
-              ? "text-cyan-600 dark:text-cyan-400 bg-cyan-50 dark:bg-cyan-950/50"
-              : "text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-          }`}
-        >
-          <Package size={20} />
-          <span>Serviços</span>
-        </button>
-
-        <button
-          onClick={() => {
-            setOrderData(null);
-            setScheduleData(null);
-            setPendingPinVerification(null);
-            setActiveTab("ajuda");
-          }}
-          className={`flex flex-col items-center gap-1 text-[11px] font-bold px-3 py-1 rounded-xl transition-all ${
-            activeTab === "ajuda"
-              ? "text-cyan-600 dark:text-cyan-400 bg-cyan-50 dark:bg-cyan-950/50"
-              : "text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-          }`}
-        >
-          <MessageSquare size={20} />
-          <span>Ajuda</span>
-        </button>
+      {/* Fixed Animated Bottom Navigation Dock */}
+      <div className="fixed bottom-0 left-0 right-0 z-40 pointer-events-none pb-[calc(0.5rem+env(safe-area-inset-bottom,8px))]">
+        <div className="pointer-events-auto">
+          <AnimatedFooterDock
+            layoutScope="client-portal-dock"
+            effect={systemTheme.portalFooterEffect || systemTheme.footerEffect || "liquid-glass"}
+            accentColor={systemTheme.accentColor}
+            darkMode={darkMode}
+            activeId={
+              activeTab === "dashboard" && !orderData && !scheduleData && !pendingPinVerification
+                ? "dashboard"
+                : activeTab
+            }
+            items={[
+              {
+                id: "dashboard",
+                label: "Início",
+                icon: <Home size={20} />,
+                onClick: () => {
+                  setOrderData(null);
+                  setScheduleData(null);
+                  setPendingPinVerification(null);
+                  setActiveTab("dashboard");
+                },
+              },
+              {
+                id: "pedidos_servico",
+                label: "Pedidos",
+                icon: <Wrench size={20} />,
+                onClick: () => {
+                  setOrderData(null);
+                  setScheduleData(null);
+                  setPendingPinVerification(null);
+                  setActiveTab("pedidos_servico");
+                },
+              },
+              {
+                id: "catalogo",
+                label: "Catálogo",
+                icon: <Layers size={20} />,
+                onClick: () => {
+                  setOrderData(null);
+                  setScheduleData(null);
+                  setPendingPinVerification(null);
+                  setActiveTab("catalogo");
+                },
+              },
+              {
+                id: "comprar_equipamento",
+                label: "Comprar",
+                icon: <ShoppingBag size={20} />,
+                onClick: () => {
+                  setOrderData(null);
+                  setScheduleData(null);
+                  setPendingPinVerification(null);
+                  setActiveTab("comprar_equipamento");
+                },
+              },
+              {
+                id: "meus_servicos",
+                label: "Serviços",
+                icon: <Package size={20} />,
+                onClick: () => {
+                  setOrderData(null);
+                  setScheduleData(null);
+                  setPendingPinVerification(null);
+                  setActiveTab("meus_servicos");
+                },
+              },
+              {
+                id: "ajuda",
+                label: "Ajuda",
+                icon: <MessageSquare size={20} />,
+                onClick: () => {
+                  setOrderData(null);
+                  setScheduleData(null);
+                  setPendingPinVerification(null);
+                  setActiveTab("ajuda");
+                },
+              },
+            ]}
+          />
+        </div>
       </div>
     </div>
   );

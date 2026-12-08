@@ -1598,7 +1598,7 @@ export interface AuditLog {
   userId: string;
   userName: string;
   action: string; // e.g., 'CREATE_INVOICE', 'UPDATE_OS_STATUS'
-  module: 'finance' | 'inventory' | 'sales' | 'technical' | 'rh' | 'auth' | 'procurement' | 'suppliers' | 'users' | 'employees' | 'payroll' | 'attendance' | 'online_purchases' | 'notifications' | 'os' | 'clients' | 'equipment' | 'stock' | 'invoices' | 'bookings' | 'schedules';
+  module: 'finance' | 'inventory' | 'sales' | 'technical' | 'rh' | 'auth' | 'procurement' | 'suppliers' | 'users' | 'employees' | 'payroll' | 'attendance' | 'online_purchases' | 'notifications' | 'os' | 'clients' | 'equipment' | 'stock' | 'invoices' | 'bookings' | 'schedules' | 'settings';
   details: string;
   oldValue?: any;
   newValue?: any;
@@ -3176,5 +3176,35 @@ export interface RecruitmentAuditLog {
   timestamp: string;
 }
 
+export type SystemAppearanceMode = 'light' | 'dark' | 'system';
 
+export type SystemAccentColor = 'blue' | 'cyan' | 'emerald' | 'amber' | 'slate';
 
+export type SystemSurfaceStyle = 'glass' | 'solid';
+
+export type SystemFooterEffect =
+  | 'liquid-glass'
+  | 'dark-neon-lens'
+  | 'bounce'
+  | 'neon-wave'
+  | 'spotlight'
+  | 'floating-button'
+  | 'classic';
+
+export interface SystemThemeConfig {
+  loginBackgroundUrl: string;
+  loginBackgroundPresetId: string;
+  overlayOpacity: number;
+  backdropBlur: number;
+  appearanceMode: SystemAppearanceMode;
+  accentColor: SystemAccentColor;
+  surfaceStyle: SystemSurfaceStyle;
+  applyToPortalHub: boolean;
+  applyToWorkspace: boolean;
+  animateBackground?: boolean;
+  footerEffect?: SystemFooterEffect;
+  portalFooterEffect?: SystemFooterEffect;
+  showDesktopFooterDock?: boolean;
+  updatedAt?: string;
+  updatedBy?: string;
+}

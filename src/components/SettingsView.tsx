@@ -20,6 +20,7 @@ import {
   Database,
   Globe,
   Sliders,
+  Palette,
 } from "lucide-react";
 import { motion } from "motion/react";
 import { CompanyInfo } from "../types";
@@ -51,16 +52,18 @@ import { BackupManager } from "./BackupManager";
 import { WebIntegrationSettings } from "./WebIntegrationSettings";
 import { SaftExportPanel } from "./SaftExportPanel";
 import { AgtSubmissionsPanel } from "./AgtSubmissionsPanel";
+import { SystemThemeSettings } from "./SystemThemeSettings";
 
 interface SettingsViewProps {
   darkMode: boolean;
+  onSetDarkMode?: (dark: boolean) => void;
   showToast: (message: string, type?: "success" | "error") => void;
   notificationConfigs?: any[]; // Array of NotificationConfig
   onUpdateNotification?: (config: any) => void;
   onDeleteNotification?: (id: string) => void;
   onAddNotification?: () => void;
   auditLogs?: any[]; // Array of AuditLog
-  initialTab?: "geral" | "notifications" | "sync" | "audit" | "negotiation" | "backup" | "web" | "saft";
+  initialTab?: "geral" | "theme" | "notifications" | "sync" | "audit" | "negotiation" | "backup" | "web" | "saft";
   onRestoreLog?: (log: any) => void;
   loading?: boolean;
 }
@@ -128,6 +131,7 @@ export const DefinicoesSkeleton = SettingsSkeleton;
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   darkMode,
+  onSetDarkMode,
   showToast,
   notificationConfigs = [],
   onUpdateNotification,
@@ -146,7 +150,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     authEmail === "josuefranciscojaime@gmail.com" && auth.currentUser?.emailVerified === true;
   const isSuperAdmin = currentUserData?.isSuperAdmin === true || isMasterAdmin;
   const [wipeConfirmText, setWipeConfirmText] = useState("");
-  const [activeTab, setActiveTab] = useState<"geral" | "notifications" | "sync" | "audit" | "negotiation" | "backup" | "web" | "saft">(initialTab as any);
+  const [activeTab, setActiveTab] = useState<"geral" | "theme" | "notifications" | "sync" | "audit" | "negotiation" | "backup" | "web" | "saft">(initialTab as any);
 
   useEffect(() => {
     if (initialTab) {
@@ -338,6 +342,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       group: "Empresa & Perfil",
       items: [
         { id: "geral", label: "Identidade & Geral", desc: "Empresa, NIF, filiais e IVA", icon: Building2 },
+        { id: "theme", label: "Tema do Sistema", desc: "Fundo de login e aparência", icon: Palette },
         { id: "negotiation", label: "Negociação", desc: "Regras de descontos e portal", icon: Sliders },
       ],
     },
@@ -1215,6 +1220,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       {activeTab === "backup" && (
         <BackupManager darkMode={darkMode} showToast={showToast} />
+      )}
+
+      {activeTab === "theme" && (
+        <SystemThemeSettings
+          darkMode={darkMode}
+          onSetDarkMode={onSetDarkMode}
+          showToast={showToast}
+        />
       )}
 
       {activeTab === "web" && (

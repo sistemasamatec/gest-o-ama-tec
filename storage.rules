@@ -206,6 +206,16 @@ service firebase.storage {
         && (request.method == 'delete' || request.resource.size <= 20 * 1024 * 1024);
     }
 
+    // Imagens de fundo do tema do sistema (públicas para ecrãs de login/acesso, escrita só gestão)
+    match /system_themes/{allPaths=**} {
+      allow read: if true;
+      allow create, update: if request.auth != null
+        && userRole() in ['admin', 'gerente']
+        && request.resource.contentType.matches('image/(jpeg|jpg|png|webp)')
+        && request.resource.size <= 5 * 1024 * 1024;
+      allow delete: if request.auth != null && userRole() in ['admin', 'gerente'];
+    }
+
     // Pedidos do Portal do Cliente: upload permitido (tipo/tamanho limitados), leitura só autenticada
     match /client_requests/{filename} {
       allow read: if request.auth != null;

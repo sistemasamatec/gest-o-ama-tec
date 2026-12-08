@@ -13,9 +13,14 @@ import {
   Lock,
   Tv,
   ExternalLink,
+  Home,
+  Building2,
 } from "lucide-react";
 import { Logo } from "./Logo";
 import { FEATURED_REPAIRED_EQUIPMENT } from "../data/equipmentCategories";
+import { useSystemTheme } from "../lib/systemTheme";
+import { SystemThemeBackdrop } from "./SystemThemeBackdrop";
+import { AnimatedFooterDock } from "./AnimatedFooterDock";
 
 interface ClientWelcomeHubProps {
   darkMode?: boolean;
@@ -26,6 +31,8 @@ export function ClientWelcomeHub({
   darkMode: externalDarkMode,
   onToggleDarkMode,
 }: ClientWelcomeHubProps) {
+  const systemTheme = useSystemTheme();
+  const [activeDockTab, setActiveDockTab] = useState<string>("hub");
   const [internalDarkMode, setInternalDarkMode] = useState(() => {
     try {
       const saved = localStorage.getItem("darkMode");
@@ -80,21 +87,24 @@ export function ClientWelcomeHub({
         paddingBottom: "env(safe-area-inset-bottom, 0px)",
       }}
     >
-      {/* Ambient background glows */}
-      <div
-        className="fixed inset-0 pointer-events-none -z-20"
-        style={{
-          background: `
-            radial-gradient(1100px 700px at 18% -10%, rgba(76, 124, 255, 0.20), transparent 60%),
-            radial-gradient(900px 620px at 88% 8%, rgba(57, 231, 255, 0.14), transparent 55%),
-            linear-gradient(180deg, #0A1120 0%, #050810 40%)
-          `,
-        }}
-      />
+      {systemTheme.applyToPortalHub ? (
+        <SystemThemeBackdrop theme={systemTheme} darkMode={true} variant="hub" />
+      ) : (
+        <div
+          className="fixed inset-0 pointer-events-none z-0"
+          style={{
+            background: `
+              radial-gradient(1100px 700px at 18% -10%, rgba(76, 124, 255, 0.20), transparent 60%),
+              radial-gradient(900px 620px at 88% 8%, rgba(57, 231, 255, 0.14), transparent 55%),
+              linear-gradient(180deg, #0A1120 0%, #050810 40%)
+            `,
+          }}
+        />
+      )}
 
       {/* Grid veil subtle overlay */}
       <div
-        className="fixed inset-0 pointer-events-none -z-10 opacity-30"
+        className={`fixed inset-0 pointer-events-none z-0 ${systemTheme.applyToPortalHub ? "opacity-[0.06]" : "opacity-20"}`}
         style={{
           backgroundImage: `
             linear-gradient(rgba(148, 168, 204, 0.14) 1px, transparent 1px),
@@ -272,7 +282,7 @@ export function ClientWelcomeHub({
             transition={{ duration: 0.25, delay: 0.14, ease: [0.16, 1, 0.3, 1] }}
             onMouseMove={handleCardMouseMove}
             onClick={() => navigateTo("#/portal")}
-            className="group cursor-pointer relative overflow-hidden rounded-2xl p-6 sm:p-7 border border-[rgba(148,168,204,0.14)] bg-gradient-to-b from-[#121D33] to-[#0E1729] hover:border-[#39E7FF]/45 hover:-translate-y-1.5 hover:shadow-[0_22px_44px_-22px_rgba(57,231,255,0.28)] transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] flex flex-col justify-between"
+            className="group cursor-pointer relative overflow-hidden rounded-2xl p-6 sm:p-7 border border-[rgba(148,168,204,0.22)] bg-[#0E1729]/82 backdrop-blur-xl hover:border-[#39E7FF]/45 hover:-translate-y-1.5 hover:shadow-[0_22px_44px_-22px_rgba(57,231,255,0.28)] transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] flex flex-col justify-between"
           >
             {/* Cursor spotlight layer */}
             <div
@@ -319,7 +329,7 @@ export function ClientWelcomeHub({
             transition={{ duration: 0.25, delay: 0.18, ease: [0.16, 1, 0.3, 1] }}
             onMouseMove={handleCardMouseMove}
             onClick={() => navigateTo("#/mercado")}
-            className="group cursor-pointer relative overflow-hidden rounded-2xl p-6 sm:p-7 border border-[rgba(57,231,255,0.25)] bg-gradient-to-b from-[#121D33] to-[#0E1729] hover:border-[#39E7FF]/60 hover:-translate-y-1.5 hover:shadow-[0_22px_44px_-22px_rgba(57,231,255,0.35)] transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] flex flex-col justify-between"
+            className="group cursor-pointer relative overflow-hidden rounded-2xl p-6 sm:p-7 border border-[rgba(57,231,255,0.30)] bg-[#0E1729]/82 backdrop-blur-xl hover:border-[#39E7FF]/60 hover:-translate-y-1.5 hover:shadow-[0_22px_44px_-22px_rgba(57,231,255,0.35)] transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] flex flex-col justify-between"
           >
             {/* Cursor spotlight layer */}
             <div
@@ -366,7 +376,7 @@ export function ClientWelcomeHub({
             transition={{ duration: 0.25, delay: 0.22, ease: [0.16, 1, 0.3, 1] }}
             onMouseMove={handleCardMouseMove}
             onClick={() => navigateTo("#/connect-public")}
-            className="group cursor-pointer relative overflow-hidden rounded-2xl p-6 sm:p-7 border border-[rgba(148,168,204,0.14)] bg-gradient-to-b from-[#121D33] to-[#0E1729] hover:border-[#9C8CFF]/50 hover:-translate-y-1.5 hover:shadow-[0_22px_44px_-22px_rgba(140,120,255,0.28)] transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] flex flex-col justify-between"
+            className="group cursor-pointer relative overflow-hidden rounded-2xl p-6 sm:p-7 border border-[rgba(148,168,204,0.22)] bg-[#0E1729]/82 backdrop-blur-xl hover:border-[#9C8CFF]/50 hover:-translate-y-1.5 hover:shadow-[0_22px_44px_-22px_rgba(140,120,255,0.28)] transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] flex flex-col justify-between"
           >
             {/* Cursor spotlight layer */}
             <div
@@ -411,7 +421,7 @@ export function ClientWelcomeHub({
         </div>
 
         {/* Featured Repaired Equipment Showcase */}
-        <section className="mb-10 p-5 sm:p-6 rounded-2xl bg-[#0E1729] border border-[rgba(148,168,204,0.14)]">
+        <section className="mb-10 p-5 sm:p-6 rounded-2xl bg-[#0E1729]/82 backdrop-blur-xl border border-[rgba(148,168,204,0.18)]">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-[rgba(148,168,204,0.1)]">
             <div>
               <h3 className="text-sm font-bold text-[#EEF3FB] flex items-center gap-2 font-['Space_Grotesk']">
@@ -458,7 +468,7 @@ export function ClientWelcomeHub({
         {/* Fast Contact Bar */}
         <section
           id="client-hub-contact-strip"
-          className="bg-[#0E1729] rounded-2xl p-5 border border-[rgba(148,168,204,0.14)] flex flex-col md:flex-row items-center justify-between gap-4 text-[13.5px]"
+          className="bg-[#0E1729]/82 backdrop-blur-xl rounded-2xl p-5 border border-[rgba(148,168,204,0.18)] flex flex-col md:flex-row items-center justify-between gap-4 text-[13.5px]"
         >
           <div className="flex flex-wrap items-center justify-center md:justify-start gap-4 sm:gap-6 text-[#AAB6CC]">
             <div className="flex items-center gap-2.5">
@@ -498,7 +508,9 @@ export function ClientWelcomeHub({
       {/* Footer */}
       <footer
         id="client-hub-footer"
-        className="w-full max-w-[1400px] mx-auto px-4 sm:px-6 py-6 mt-4 border-t border-[rgba(148,168,204,0.14)] relative z-10 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#6B788F]"
+        className={`w-full max-w-[1400px] mx-auto px-4 sm:px-6 pt-6 mt-4 border-t border-[rgba(148,168,204,0.14)] relative z-10 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#6B788F] ${
+          systemTheme.showDesktopFooterDock !== false ? "pb-28" : "pb-28 lg:pb-8"
+        }`}
       >
         <div>
           <p>© 2026 AMA TEC Prestação de Serviços & Comércio Geral (SU)</p>
@@ -520,6 +532,80 @@ export function ClientWelcomeHub({
           </a>
         </div>
       </footer>
+
+      {/* Animated Navigation Footer Dock */}
+      <nav
+        aria-label="Navegação rápida do portal"
+        className={`${
+          systemTheme.showDesktopFooterDock !== false ? "fixed" : "lg:hidden fixed"
+        } bottom-0 left-0 right-0 z-40 pointer-events-none pb-[calc(0.5rem+env(safe-area-inset-bottom,8px))]`}
+      >
+        <div className="pointer-events-auto">
+          <AnimatedFooterDock
+            layoutScope="welcome-hub-dock"
+            effect={systemTheme.portalFooterEffect || systemTheme.footerEffect || "liquid-glass"}
+            accentColor={systemTheme.accentColor}
+            darkMode={true}
+            activeId={activeDockTab}
+            items={[
+              {
+                id: "hub",
+                label: "Início",
+                icon: <Home size={20} />,
+                onClick: () => {
+                  setActiveDockTab("hub");
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                },
+              },
+              {
+                id: "portal",
+                label: "Portal",
+                icon: <ClipboardList size={20} />,
+                onClick: () => {
+                  setActiveDockTab("portal");
+                  navigateTo("#/portal");
+                },
+              },
+              {
+                id: "mercado",
+                label: "Pracinha",
+                icon: <ShoppingCart size={20} />,
+                onClick: () => {
+                  setActiveDockTab("mercado");
+                  navigateTo("#/mercado");
+                },
+              },
+              {
+                id: "servicos",
+                label: "Serviços",
+                icon: <Wrench size={20} />,
+                onClick: () => {
+                  setActiveDockTab("servicos");
+                  navigateTo("#/connect-public");
+                },
+              },
+              {
+                id: "parceiro",
+                label: "Parceiros",
+                icon: <Building2 size={20} />,
+                onClick: () => {
+                  setActiveDockTab("parceiro");
+                  navigateTo("#/parceiro");
+                },
+              },
+              {
+                id: "staff",
+                label: "Equipa",
+                icon: <Lock size={20} />,
+                onClick: () => {
+                  setActiveDockTab("staff");
+                  navigateTo("#/staff");
+                },
+              },
+            ]}
+          />
+        </div>
+      </nav>
     </div>
   );
 }

@@ -17,8 +17,11 @@ import {
 } from "firebase/auth";
 import { Invite } from "../types";
 import { motion } from "framer-motion";
+import { useSystemTheme } from "../lib/systemTheme";
+import { SystemThemeBackdrop } from "./SystemThemeBackdrop";
 
 export function InviteView() {
+  const systemTheme = useSystemTheme();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [invite, setInvite] = useState<Invite | null>(null);
@@ -166,19 +169,21 @@ export function InviteView() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-        <div className="w-8 h-8 border-4 border-brand-accent border-t-transparent rounded-full animate-spin mx-auto" />
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4 relative overflow-hidden">
+        <SystemThemeBackdrop theme={systemTheme} darkMode={false} variant="login" />
+        <div className="relative z-10 w-8 h-8 border-4 border-brand-accent border-t-transparent rounded-full animate-spin mx-auto" />
       </div>
     );
   }
 
   if (success) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4 relative overflow-hidden">
+        <SystemThemeBackdrop theme={systemTheme} darkMode={false} variant="login" />
         <motion.div
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
-          className="bg-white p-8 rounded-3xl shadow-xl max-w-sm w-full text-center"
+          className="relative z-10 bg-white/92 backdrop-blur-xl p-8 rounded-3xl shadow-2xl max-w-sm w-full text-center border border-white/75"
         >
           <div className="w-16 h-16 bg-emerald-100 text-emerald-500 rounded-full flex items-center justify-center mx-auto mb-4">
             <ShieldCheck size={32} />
@@ -201,11 +206,12 @@ export function InviteView() {
       error.includes("não encontrado"));
 
   return (
-    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+    <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4 relative overflow-hidden">
+      <SystemThemeBackdrop theme={systemTheme} darkMode={false} variant="login" />
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
-        className="w-full max-w-md bg-white rounded-3xl shadow-xl overflow-hidden"
+        className="relative z-10 w-full max-w-md bg-white/92 backdrop-blur-xl rounded-3xl shadow-2xl overflow-hidden border border-white/75"
       >
         <div className="bg-brand-accent p-8 text-center text-white">
           <ShieldCheck size={48} className="mx-auto mb-4 opacity-90" />

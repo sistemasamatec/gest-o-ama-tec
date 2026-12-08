@@ -670,6 +670,33 @@
         "timestamp": { "type": "string" }
       },
       "required": ["entityType", "entityId", "action", "actorId", "timestamp"]
+    },
+    "SystemTheme": {
+      "title": "System Theme",
+      "description": "Public visual theme and background configuration for login and access pages",
+      "type": "object",
+      "properties": {
+        "loginBackgroundUrl": { "type": "string" },
+        "loginBackgroundPresetId": { "type": "string" },
+        "overlayOpacity": { "type": "number" },
+        "backdropBlur": { "type": "number" },
+        "appearanceMode": { "type": "string", "enum": ["light", "dark", "system"] },
+        "accentColor": { "type": "string", "enum": ["blue", "cyan", "emerald", "amber", "slate"] },
+        "surfaceStyle": { "type": "string", "enum": ["glass", "solid"] },
+        "applyToPortalHub": { "type": "boolean" },
+        "applyToWorkspace": { "type": "boolean" },
+        "animateBackground": { "type": "boolean" },
+        "footerEffect": {
+          "type": "string",
+          "enum": ["liquid-glass", "dark-neon-lens", "bounce", "neon-wave", "spotlight", "floating-button", "classic"]
+        },
+        "portalFooterEffect": {
+          "type": "string",
+          "enum": ["liquid-glass", "dark-neon-lens", "bounce", "neon-wave", "spotlight", "floating-button", "classic"]
+        },
+        "showDesktopFooterDock": { "type": "boolean" }
+      },
+      "required": ["loginBackgroundUrl", "loginBackgroundPresetId", "appearanceMode", "accentColor"]
     }
   },
   "firestore": {
@@ -984,6 +1011,10 @@
     "recruitment_audit_logs/{id}": {
       "schema": { "$ref": "#/entities/RecruitmentAuditLog" },
       "description": "Registo de auditoria imutável de recrutamento e seleção"
+    },
+    "settings/systemTheme": {
+      "schema": { "$ref": "#/entities/SystemTheme" },
+      "description": "Configuração pública de tema visual e imagem de fundo das páginas de login e acesso"
     }
   }
 }

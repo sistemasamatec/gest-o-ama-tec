@@ -77,6 +77,9 @@ import {
 } from "../../lib/connectPartnerPayments";
 
 import { uploadFile } from "../../lib/fileStorage";
+import { useSystemTheme } from "../../lib/systemTheme";
+import { SystemThemeBackdrop } from "../SystemThemeBackdrop";
+import { AnimatedFooterDock } from "../AnimatedFooterDock";
 interface PartnerPortalViewProps {
   darkMode: boolean;
   onToggleDarkMode: () => void;
@@ -88,6 +91,7 @@ export function PartnerPortalView({
   onToggleDarkMode,
   onBack,
 }: PartnerPortalViewProps) {
+  const systemTheme = useSystemTheme();
   // Auth state
   const [currentUser, setCurrentUser] = useState<FirebaseUser | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -474,9 +478,12 @@ export function PartnerPortalView({
   // Se não estiver autenticado ou se não houver utilizador logado, mostrar ecrã de Login do Parceiro
   if (!currentUser || !partnerData) {
     return (
-      <div className={`min-h-screen flex flex-col justify-between ${darkMode ? "bg-slate-950 text-slate-100" : "bg-slate-900 text-slate-100"}`}>
+      <div className={`min-h-screen flex flex-col justify-between relative overflow-hidden ${darkMode ? "bg-slate-950 text-slate-100" : "bg-slate-900 text-slate-100"}`}>
+        {systemTheme.applyToPortalHub && (
+          <SystemThemeBackdrop theme={systemTheme} darkMode={true} variant="login" />
+        )}
         {/* Header Superior */}
-        <header className="p-4 sm:p-6 flex items-center justify-between border-b border-slate-800/80 bg-slate-950/40 backdrop-blur-md">
+        <header className="relative z-10 p-4 sm:p-6 flex items-center justify-between border-b border-slate-800/80 bg-slate-950/60 backdrop-blur-md">
           <div className="flex items-center gap-3">
             <button
               onClick={onBack}
@@ -503,11 +510,11 @@ export function PartnerPortalView({
         </header>
 
         {/* Ecrã de Login / Reset de Palavra-Passe */}
-        <main className="flex-1 flex items-center justify-center p-4 sm:p-8">
+        <main className="relative z-10 flex-1 flex items-center justify-center p-4 sm:p-8">
           <motion.div
             initial={{ opacity: 0, y: 15 }}
             animate={{ opacity: 1, y: 0 }}
-            className="w-full max-w-md bg-slate-900/90 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl backdrop-blur-xl relative overflow-hidden"
+            className="w-full max-w-md bg-slate-900/86 border border-white/15 rounded-3xl p-6 sm:p-8 shadow-2xl backdrop-blur-xl relative overflow-hidden"
           >
             {/* Brilho decorativo no topo */}
             <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-cyan-500 via-sky-400 to-indigo-500" />
@@ -699,7 +706,7 @@ export function PartnerPortalView({
         </main>
 
         {/* Rodapé Informativo */}
-        <footer className="p-4 text-center text-xs text-slate-500 border-t border-slate-800/80">
+        <footer className="relative z-10 p-4 text-center text-xs text-slate-300/80 border-t border-white/10 bg-slate-950/40 backdrop-blur-md">
           Ama Tec 365 • Rede de Parceiros Credenciados • Angola
         </footer>
       </div>
@@ -1678,6 +1685,57 @@ export function PartnerPortalView({
           </div>
         )}
       </AnimatePresence>
+
+      {/* Bottom Padding Spacer + Animated Footer Dock */}
+      <div className={systemTheme.showDesktopFooterDock !== false ? "h-24" : "h-24 lg:h-6"} />
+      <nav
+        aria-label="Navegação rápida do parceiro"
+        className={`${
+          systemTheme.showDesktopFooterDock !== false ? "fixed" : "lg:hidden fixed"
+        } bottom-0 left-0 right-0 z-40 pointer-events-none pb-[calc(0.5rem+env(safe-area-inset-bottom,8px))]`}
+      >
+        <div className="pointer-events-auto">
+          <AnimatedFooterDock
+            layoutScope="partner-portal-dock"
+            effect={systemTheme.portalFooterEffect || systemTheme.footerEffect || "liquid-glass"}
+            accentColor={systemTheme.accentColor}
+            darkMode={darkMode}
+            activeId={activeTab}
+            items={[
+              {
+                id: "dashboard",
+                label: "Painel",
+                icon: <TrendingUp size={20} />,
+                onClick: () => setActiveTab("dashboard"),
+              },
+              {
+                id: "mensalidade",
+                label: "Plano",
+                icon: <CreditCard size={20} />,
+                onClick: () => setActiveTab("mensalidade"),
+              },
+              {
+                id: "comissoes",
+                label: "Comissões",
+                icon: <DollarSign size={20} />,
+                onClick: () => setActiveTab("comissoes"),
+              },
+              {
+                id: "anuncios",
+                label: "Artigos",
+                icon: <ShoppingBag size={20} />,
+                onClick: () => setActiveTab("anuncios"),
+              },
+              {
+                id: "perfil",
+                label: "Perfil",
+                icon: <User size={20} />,
+                onClick: () => setActiveTab("perfil"),
+              },
+            ]}
+          />
+        </div>
+      </nav>
     </div>
   );
 }

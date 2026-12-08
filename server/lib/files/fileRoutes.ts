@@ -26,6 +26,7 @@ const STAFF_ROLES = ["admin", "gerente", "gestor", "financeiro", "atendente", "t
 /** Prefixos permitidos e quem os pode escrever. "authenticated" = qualquer utilizador com perfil. */
 const PREFIX_RULES: { prefix: string; roles: string[] | "authenticated" }[] = [
   { prefix: "backups/", roles: ["admin", "gerente"] },
+  { prefix: "system_themes/", roles: ["admin", "gerente"] },
   { prefix: "employees/", roles: ["admin", "gerente", "gestor", "rh"] },
   { prefix: "candidates/", roles: ["admin", "gerente", "gestor", "rh"] },
   { prefix: "recruitment/", roles: ["admin", "gerente", "gestor", "rh"] },

@@ -164,12 +164,14 @@ import { PwaUpdateToast } from "./components/PwaUpdateToast";
 import { OfflineIndicator } from "./components/OfflineIndicator";
 const SettingsView = lazyWithRetry(() => import("./components/SettingsView"), "SettingsView");
 const BookingsView = lazyWithRetry(() => import("./components/BookingsView"), "BookingsView");
-import { NavButton } from "./components/NavButton";
 import { useAudit } from "./hooks/useAudit";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { useAuth, googleSignIn, getAccessToken } from "./contexts/AuthContext";
 import { createCalendarEvent } from "./lib/googleCalendar";
 import { usePermission } from "./hooks/usePermission";
+import { useSystemTheme } from "./lib/systemTheme";
+import { SystemThemeBackdrop } from "./components/SystemThemeBackdrop";
+import { AnimatedFooterDock, type FooterDockItem } from "./components/AnimatedFooterDock";
 const POSView = lazyWithRetry(() => import("./components/POSView"), "POSView");
 const HRView = lazyWithRetry(() => import("./components/HRView"), "HRView");
 const OccupationalHealthView = lazyWithRetry(() => import("./components/OccupationalHealthView"), "OccupationalHealthView");
@@ -429,6 +431,7 @@ function App() {
     type: "success" | "error" | "warning" | "info";
   } | null>(null);
   const [error, setError] = useState<any>(null);
+  const systemTheme = useSystemTheme();
   const [darkMode, setDarkMode] = useState(() => {
     return localStorage.getItem("darkMode") === "true";
   });
@@ -6369,7 +6372,8 @@ function App() {
       case "settings":
         return (
           <SettingsView 
-            darkMode={darkMode} 
+            darkMode={darkMode}
+            onSetDarkMode={setDarkMode}
             showToast={showToast} 
             notificationConfigs={notificationConfigs}
             onUpdateNotification={(config) => handleUpdate(config.id, config, false, "notification_configs")}
@@ -6757,6 +6761,9 @@ function App() {
     <div
       className={`glass-workspace flex h-[100dvh] min-h-[360px] w-full font-sans overflow-hidden relative transition-colors duration-500 ${darkMode ? "dark text-white" : "text-slate-900"}`}
     >
+      {systemTheme.applyToWorkspace && (
+        <SystemThemeBackdrop theme={systemTheme} darkMode={darkMode} variant="workspace" />
+      )}
       <Sidebar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
@@ -6832,7 +6839,7 @@ function App() {
         }}
       />
 
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+      <div className="relative z-10 flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Header */}
         <Header
           activeTab={activeTab}
@@ -6859,7 +6866,11 @@ function App() {
 
         {/* Main Content */}
         <main className="erp-workspace-main flex-1 min-w-0 overflow-y-auto overflow-x-hidden bg-transparent">
-          <div className="max-w-[1720px] mx-auto w-full p-3 sm:p-5 lg:p-6 pb-40 md:pb-32 lg:pb-8">
+          <div
+            className={`max-w-[1720px] mx-auto w-full p-3 sm:p-5 lg:p-6 pb-40 md:pb-32 ${
+              systemTheme.showDesktopFooterDock ? "lg:pb-28" : "lg:pb-8"
+            }`}
+          >
             {quotaExceeded && (
               <div className="mb-6 p-4 rounded-2xl border border-amber-500/30 bg-amber-500/10 dark:bg-amber-500/5 backdrop-blur-md flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-slate-800 dark:text-slate-200">
                 <div className="flex gap-3 items-start">
@@ -6906,66 +6917,62 @@ function App() {
           </div>
         </main>
 
-        {/* Mobile Bottom Navigation (Customizable) */}
-        <nav
-          className={`lg:hidden fixed bottom-0 left-0 right-0 border-t backdrop-blur-2xl flex items-center justify-center gap-1 overflow-x-auto z-40 transition-colors duration-300 px-2 pt-2.5 pb-[calc(1rem+env(safe-area-inset-bottom,16px))] custom-scrollbar ${
-            darkMode
-              ? "bg-[#0f172a]/84 border-white/12 shadow-[0_-14px_38px_rgba(2,6,23,0.6)]"
-              : "bg-white/82 border-white/85 shadow-[0_-12px_34px_rgba(15,23,42,0.08)]"
-          }`}
-        >
-          {pinnedTabs.map((tabId) => {
-            const tabInfo = ALL_TABS.find((t) => t.id === tabId);
-            if (!tabInfo) return null;
+        {/* Animated Footer Dock (Customizable & System Theme Effect) */}
+        {(() => {
+          const effectiveMobileRole = (role || "tecnico").trim().toLowerCase();
+          const dockItems: FooterDockItem[] = pinnedTabs
+            .map((tabId) => {
+              const tabInfo = ALL_TABS.find((t) => t.id === tabId);
+              if (!tabInfo) return null;
+              if (effectiveMobileRole === "tecnico") {
+                const allowed = ["dashboard", "geo_attendance", "os", "schedules", "equipment", "stock", "internal_inventory", "clients", "my_leaves", "internal_documents", "official_documents", "occupational_health"];
+                if (!allowed.includes(tabId)) return null;
+              }
+              if (tabId === "finance" && !can("manage_finance")) return null;
+              if (tabId === "hr" && !(effectiveMobileRole === "admin" || effectiveMobileRole === "gerente" || effectiveMobileRole === "rh")) return null;
+              if (tabId === "settings" && !(effectiveMobileRole === "admin" || effectiveMobileRole === "gerente")) return null;
+              if (tabId === "users" && !can("manage_team")) return null;
+              if (!tabInfo.roles.includes(effectiveMobileRole)) return null;
 
-            // Apply permission/role filtering
-            const effectiveMobileRole = (role || "tecnico").trim().toLowerCase();
-            if (effectiveMobileRole === "tecnico") {
-              const allowed = ["dashboard", "geo_attendance", "os", "schedules", "equipment", "stock", "internal_inventory", "clients", "my_leaves", "internal_documents", "official_documents", "occupational_health"];
-              if (!allowed.includes(tabId)) return null;
-            }
+              return {
+                id: tabId,
+                label: tabInfo.label,
+                icon: tabInfo.icon,
+                onClick: () => {
+                  setActiveTab(tabId as Tab);
+                  setViewState({ type: "list" });
+                },
+              } as FooterDockItem;
+            })
+            .filter((item): item is FooterDockItem => item !== null);
 
-            if (tabId === "finance" && !can("manage_finance")) return null;
-            if (tabId === "hr" && !(effectiveMobileRole === "admin" || effectiveMobileRole === "gerente" || effectiveMobileRole === "rh")) return null;
-            if (tabId === "settings" && !(effectiveMobileRole === "admin" || effectiveMobileRole === "gerente")) return null;
-            if (tabId === "users" && !can("manage_team")) return null;
-            if (!tabInfo.roles.includes(effectiveMobileRole)) return null;
+          dockItems.push({
+            id: "__menu__",
+            label: "Menu",
+            icon: <Menu size={20} />,
+            onClick: () => setSidebarOpen(true),
+          });
 
-            return (
-              <div
-                key={tabId}
-                className="relative group shrink-0"
-                style={{ minWidth: "70px" }}
-              >
-                <NavButton
-                  active={activeTab === tabId}
+          return (
+            <nav
+              aria-label="Navegação rápida do rodapé"
+              className={`${
+                systemTheme.showDesktopFooterDock ? "fixed" : "lg:hidden fixed"
+              } bottom-0 left-0 right-0 z-40 pointer-events-none pb-[calc(0.5rem+env(safe-area-inset-bottom,8px))]`}
+            >
+              <div className="pointer-events-auto">
+                <AnimatedFooterDock
+                  items={dockItems}
+                  activeId={dockItems.some((item) => item.id === activeTab) ? activeTab : "__menu__"}
+                  effect={systemTheme.footerEffect || "liquid-glass"}
+                  accentColor={systemTheme.accentColor}
                   darkMode={darkMode}
-                  onClick={() => {
-                    setActiveTab(tabId as Tab);
-                    setViewState({ type: "list" });
-                  }}
-                  icon={tabInfo.icon}
-                  label={tabInfo.label}
+                  layoutScope="erp-footer-dock"
                 />
               </div>
-            );
-          })}
-
-          <div
-            className="shrink-0 flex items-center justify-center pl-1 pr-2"
-            style={{ minWidth: "60px" }}
-          >
-            <button
-              onClick={() => setSidebarOpen(true)}
-              className={`flex flex-col items-center gap-1.5 transition-all relative py-1 px-3 rounded-2xl ${darkMode ? "text-slate-500 hover:text-slate-300" : "text-slate-400 hover:text-slate-600"}`}
-            >
-              <Menu size={20} />
-              <span className="text-[9px] font-black uppercase tracking-[0.1em] opacity-60">
-                Menu
-              </span>
-            </button>
-          </div>
-        </nav>
+            </nav>
+          );
+        })()}
       </div>
 
       {/* Payroll Preview Modal */}

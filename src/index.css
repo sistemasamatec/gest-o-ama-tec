@@ -241,9 +241,29 @@
   will-change: transform, opacity;
 }
 
+@keyframes amatec-bg-pan {
+  0% {
+    transform: translate3d(-4%, 0, 0) scale(1.11);
+  }
+  50% {
+    transform: translate3d(4%, 0, 0) scale(1.11);
+  }
+  100% {
+    transform: translate3d(-4%, 0, 0) scale(1.11);
+  }
+}
+
+.animate-system-bg-pan {
+  animation: amatec-bg-pan 32s ease-in-out infinite;
+  will-change: transform;
+  backface-visibility: hidden;
+  transform-origin: center center;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .skeleton-shimmer::after,
-  .hero-ambient-glow {
+  .hero-ambient-glow,
+  .animate-system-bg-pan {
     animation: none !important;
   }
 }
