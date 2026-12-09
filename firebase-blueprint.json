@@ -697,6 +697,108 @@
         "showDesktopFooterDock": { "type": "boolean" }
       },
       "required": ["loginBackgroundUrl", "loginBackgroundPresetId", "appearanceMode", "accentColor"]
+    },
+    "SupplierInvoice": {
+      "title": "Supplier Invoice",
+      "description": "Structured supplier invoice for accounts payable (Conta 32), deductible VAT (35.2), and 6.5% withholding tax (35.4)",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "branchId": { "type": "string" },
+        "supplierId": { "type": "string" },
+        "supplierName": { "type": "string" },
+        "supplierNif": { "type": "string" },
+        "invoiceNumber": { "type": "string" },
+        "issueDate": { "type": "string" },
+        "dueDate": { "type": "string" },
+        "category": { "type": "string" },
+        "costCenter": { "type": "string" },
+        "expenseNature": { "type": "string", "enum": ["servico", "mercadoria", "imobilizado"] },
+        "baseAmount": { "type": "number" },
+        "vatRate": { "type": "number" },
+        "vatDeductibleAmount": { "type": "number" },
+        "isVatDeductible": { "type": "boolean" },
+        "hasRetention": { "type": "boolean" },
+        "retentionRate": { "type": "number" },
+        "retentionAmount": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "netPayableToSupplier": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "remainingBalance": { "type": "number" },
+        "status": { "type": "string", "enum": ["pendente", "pago_parcial", "pago", "anulado"] }
+      },
+      "required": ["supplierName", "invoiceNumber", "issueDate", "dueDate", "baseAmount", "totalAmount", "netPayableToSupplier", "paidAmount", "remainingBalance", "status"]
+    },
+    "AccountingPeriodLock": {
+      "title": "Accounting Period Lock",
+      "description": "Monthly accounting period close/reopen status (YYYY-MM) preventing retroactive mutations",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "branchId": { "type": "string" },
+        "period": { "type": "string" },
+        "status": { "type": "string", "enum": ["open", "closed"] },
+        "agtSubmitted": { "type": "boolean" },
+        "closedAt": { "type": "string" },
+        "closedBy": { "type": "string" },
+        "reopenReason": { "type": "string" }
+      },
+      "required": ["period", "status"]
+    },
+    "PGCAccount": {
+      "title": "PGC Account",
+      "description": "Plano Geral de Contas Angolano custom or overridden account (Classes 1-8)",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "code": { "type": "string" },
+        "name": { "type": "string" },
+        "classNumber": { "type": "number" },
+        "nature": { "type": "string", "enum": ["activo", "passivo", "capital_proprio", "gasto", "rendimento", "resultado"] },
+        "balanceType": { "type": "string", "enum": ["devedor", "credor"] },
+        "parentCode": { "type": "string" },
+        "isSystem": { "type": "boolean" },
+        "active": { "type": "boolean" }
+      },
+      "required": ["code", "name", "classNumber", "nature", "balanceType", "active"]
+    },
+    "JournalEntry": {
+      "title": "Journal Entry",
+      "description": "Double-entry accounting journal posting (Livro Diário) with strict Debit=Credit balance and storno auditability",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "branchId": { "type": "string" },
+        "entryNumber": { "type": "string" },
+        "date": { "type": "string" },
+        "period": { "type": "string" },
+        "description": { "type": "string" },
+        "sourceType": { "type": "string", "enum": ["manual", "invoice", "supplier_invoice", "transaction", "payroll", "year_end_closing", "reversal"] },
+        "status": { "type": "string", "enum": ["posted", "anulado"] },
+        "lines": { "type": "array" },
+        "totalDebit": { "type": "number" },
+        "totalCredit": { "type": "number" }
+      },
+      "required": ["entryNumber", "date", "period", "description", "sourceType", "status", "lines", "totalDebit", "totalCredit"]
+    },
+    "FiscalYearClosing": {
+      "title": "Fiscal Year Closing",
+      "description": "Annual accounting exercise closing record (Apuramento de Resultados e Bloqueio Anual)",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "branchId": { "type": "string" },
+        "year": { "type": "string" },
+        "status": { "type": "string", "enum": ["closed", "reverted"] },
+        "totalRevenue": { "type": "number" },
+        "totalExpenses": { "type": "number" },
+        "grossResult": { "type": "number" },
+        "industrialTaxRate": { "type": "number" },
+        "industrialTaxAmount": { "type": "number" },
+        "netResult": { "type": "number" },
+        "closingJournalEntryId": { "type": "string" }
+      },
+      "required": ["year", "status", "totalRevenue", "totalExpenses", "grossResult", "netResult"]
     }
   },
   "firestore": {
@@ -1015,6 +1117,26 @@
     "settings/systemTheme": {
       "schema": { "$ref": "#/entities/SystemTheme" },
       "description": "Configuração pública de tema visual e imagem de fundo das páginas de login e acesso"
+    },
+    "supplier_invoices/{id}": {
+      "schema": { "$ref": "#/entities/SupplierInvoice" },
+      "description": "Faturas de fornecedores (Contas a Pagar - Conta 32) com IVA suportado e retenção na fonte"
+    },
+    "accounting_periods/{periodId}": {
+      "schema": { "$ref": "#/entities/AccountingPeriodLock" },
+      "description": "Bloqueio e histórico de fecho mensal de períodos contabilísticos (YYYY-MM)"
+    },
+    "pgc_accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/PGCAccount" },
+      "description": "Contas e subcontas personalizadas do Plano Geral de Contas (PGC)"
+    },
+    "journal_entries/{entryId}": {
+      "schema": { "$ref": "#/entities/JournalEntry" },
+      "description": "Lançamentos contabilísticos em partida dobrada (Livro Diário) e estornos"
+    },
+    "fiscal_year_closings/{closingId}": {
+      "schema": { "$ref": "#/entities/FiscalYearClosing" },
+      "description": "Registos de encerramento anual do exercício fiscal e apuramento de resultados"
     }
   }
 }

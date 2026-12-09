@@ -126,13 +126,48 @@ export default defineConfig(({ mode }) => {
       cssCodeSplit: true,
       rollupOptions: {
         output: {
-          manualChunks: {
-            'vendor-core': ['react', 'react-dom', 'zustand', 'motion'],
-            'vendor-firebase': ['firebase/app', 'firebase/auth', 'firebase/firestore'],
-            'vendor-charts': ['recharts'],
-            'vendor-documents': ['jspdf', 'jspdf-autotable', 'xlsx', 'html2canvas', 'html2pdf.js'],
-            'vendor-icons': ['lucide-react'],
-            'vendor-maps': ['leaflet', 'react-leaflet'],
+          manualChunks(id) {
+            if (id.includes('preload-helper') || id.includes('commonjsHelpers')) {
+              return 'vendor-core';
+            }
+            if (!id.includes('node_modules')) return undefined;
+            if (
+              id.includes('/node_modules/react/') ||
+              id.includes('/node_modules/react-dom/') ||
+              id.includes('/node_modules/scheduler/') ||
+              id.includes('/node_modules/react-is/') ||
+              id.includes('/node_modules/zustand/') ||
+              id.includes('/node_modules/motion/') ||
+              id.includes('/node_modules/framer-motion/')
+            ) {
+              return 'vendor-core';
+            }
+            if (id.includes('/node_modules/firebase/') || id.includes('/node_modules/@firebase/')) {
+              return 'vendor-firebase';
+            }
+            if (
+              id.includes('/node_modules/recharts/') ||
+              id.includes('/node_modules/d3-') ||
+              id.includes('/node_modules/victory-vendor/')
+            ) {
+              return 'vendor-charts';
+            }
+            if (
+              id.includes('/node_modules/jspdf') ||
+              id.includes('/node_modules/xlsx/') ||
+              id.includes('/node_modules/html2canvas') ||
+              id.includes('/node_modules/html2pdf.js') ||
+              id.includes('/node_modules/canvg')
+            ) {
+              return 'vendor-documents';
+            }
+            if (id.includes('/node_modules/lucide-react/')) {
+              return 'vendor-icons';
+            }
+            if (id.includes('/node_modules/leaflet/') || id.includes('/node_modules/react-leaflet/')) {
+              return 'vendor-maps';
+            }
+            return undefined;
           },
         },
       },

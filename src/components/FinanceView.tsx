@@ -39,6 +39,7 @@ import {
   ArrowRightLeft,
   RefreshCw,
   Wrench,
+  Lock,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -71,6 +72,15 @@ import {
   FinancialAccount,
   CashReconciliationSession,
   ExpenseBudget,
+  Supplier,
+  SupplierInvoice,
+  SupplierExpenseNature,
+  AccountingPeriodLock,
+  PGCAccount,
+  JournalEntry,
+  JournalEntryLine,
+  FiscalYearClosing,
+  InventoryItem,
 } from "../types";
 import * as XLSX from "xlsx";
 import { exportToCSV, exportSAFT, matchesPaymentMethod, safeStringDate } from "../lib/utils";
@@ -85,6 +95,16 @@ import { OperationalAccountsView } from "./OperationalAccountsView";
 import { FinanceExecutiveHub, type ExecutiveHubSubView } from "./finance/FinanceExecutiveHub";
 import { OSProfitabilityView } from "./finance/OSProfitabilityView";
 import { TreasuryForecastView } from "./finance/TreasuryForecastView";
+import { SupplierInvoicesPanel } from "./finance/SupplierInvoicesPanel";
+import { AgingReportPanel } from "./finance/AgingReportPanel";
+import { AccountingPeriodsPanel } from "./finance/AccountingPeriodsPanel";
+import { PgcAccountsPanel } from "./finance/PgcAccountsPanel";
+import { JournalLedgerPanel } from "./finance/JournalLedgerPanel";
+import { BalanceSheetClosingPanel } from "./finance/BalanceSheetClosingPanel";
+import { IncomeStatementPgcPanel } from "./finance/IncomeStatementPgcPanel";
+import { FixedAssetsAuditPanel } from "./finance/FixedAssetsAuditPanel";
+import { findClosedPeriodLock } from "../lib/accountingFase2";
+import { computeBalanceSheet } from "../lib/accountingFase3";
 import { reconcileConvertedProformaTransactions } from "../lib/proformaConversion";
 import { db, auth } from "../firebase";
 import { useAudit } from "../hooks/useAudit";
@@ -95,6 +115,17 @@ import { KpiCard } from "../ui/KpiCard";
 import { PageHeader } from "../ui/PageHeader";
 import { StatusBadge } from "../ui/StatusBadge";
 import { getDefaultVatRate } from "../lib/taxRegime";
+import {
+  computePayrollTaxSummary,
+  computeStampDutySummary,
+  computeTrialBalance,
+  computeVatSummary,
+  computeWithholdingSummary,
+  detectPeriodRentExpenses,
+  isFiscalCancelledOrDraft,
+  isProformaDocument,
+  matchesFiscalPeriod,
+} from "../lib/accountingFase1";
 import { ChartCard } from "../ui/ChartCard";
 import { MapContainer, TileLayer, Marker, Popup, Polyline } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
@@ -157,6 +188,62 @@ interface FinanceViewProps {
   financialAccounts?: FinancialAccount[];
   cashReconciliations?: CashReconciliationSession[];
   expenseBudgets?: ExpenseBudget[];
+  suppliers?: Supplier[];
+  supplierInvoices?: SupplierInvoice[];
+  accountingPeriods?: AccountingPeriodLock[];
+  pgcAccounts?: PGCAccount[];
+  journalEntries?: JournalEntry[];
+  fiscalYearClosings?: FiscalYearClosing[];
+  inventoryItems?: InventoryItem[];
+  onCreateSupplierInvoice?: (payload: {
+    supplierId?: string;
+    supplierName: string;
+    supplierNif?: string;
+    invoiceNumber: string;
+    issueDate: string;
+    dueDate: string;
+    category: string;
+    costCenter?: string;
+    description?: string;
+    expenseNature?: SupplierExpenseNature;
+    baseAmount: number;
+    vatRate?: number;
+    isVatDeductible?: boolean;
+    hasRetention?: boolean;
+    retentionRate?: number;
+  }) => Promise<void>;
+  onPaySupplierInvoice?: (
+    invoice: SupplierInvoice,
+    payment: {
+      amount: number;
+      date: string;
+      paymentMethod: string;
+      accountId?: string;
+      notes?: string;
+    },
+  ) => Promise<void>;
+  onAnnulSupplierInvoice?: (invoice: SupplierInvoice, reason: string) => Promise<void>;
+  onToggleAccountingPeriod?: (
+    period: string,
+    nextStatus: "closed" | "open",
+    options?: { reason?: string; notes?: string; agtSubmitted?: boolean },
+  ) => Promise<void>;
+  onSavePgcAccount?: (payload: {
+    code: string;
+    name: string;
+    active: boolean;
+    description?: string;
+    balanceType?: "devedor" | "credor";
+  }) => Promise<void>;
+  onCreateJournalEntry?: (payload: {
+    date: string;
+    description: string;
+    documentRef?: string;
+    lines: JournalEntryLine[];
+  }) => Promise<void>;
+  onReverseJournalEntry?: (entry: JournalEntry, reason: string) => Promise<void>;
+  onCloseFiscalYear?: (year: string, targetEquityAccount: "88" | "59") => Promise<void>;
+  onRevertFiscalYear?: (closing: FiscalYearClosing, reason: string) => Promise<void>;
   onSelectOrder?: (orderId: string) => void;
   onOpenSettings?: () => void;
   onAddIncome?: () => void;
@@ -329,6 +416,22 @@ export function FinanceView({
   financialAccounts = [],
   cashReconciliations = [],
   expenseBudgets = [],
+  suppliers = [],
+  supplierInvoices = [],
+  accountingPeriods = [],
+  pgcAccounts = [],
+  journalEntries = [],
+  fiscalYearClosings = [],
+  inventoryItems = [],
+  onCreateSupplierInvoice,
+  onPaySupplierInvoice,
+  onAnnulSupplierInvoice,
+  onToggleAccountingPeriod,
+  onSavePgcAccount,
+  onCreateJournalEntry,
+  onReverseJournalEntry,
+  onCloseFiscalYear,
+  onRevertFiscalYear,
   onSelectOrder,
   onOpenSettings,
   onAddIncome,
@@ -871,6 +974,18 @@ export function FinanceView({
   }, [transactions]);
 
   const [submittedPeriods, setSubmittedPeriods] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    if (!accountingPeriods || accountingPeriods.length === 0) return;
+    setSubmittedPeriods((prev) => {
+      const next = { ...prev };
+      for (const p of accountingPeriods) {
+        if (p?.period && (p.agtSubmitted || p.status === "closed")) {
+          next[p.period] = true;
+        }
+      }
+      return next;
+    });
+  }, [accountingPeriods]);
 
   const fluxoData = useMemo(() => {
     const [yearStr, monthStr] = selectedFluxoPeriod.split("-");
@@ -1058,8 +1173,8 @@ export function FinanceView({
     // Sheet 2: Details
     const detailsRows = invoices
       .filter((inv) => {
-        if (accountingPeriod === "todos") return true;
-        return safeStringDate(inv.date).startsWith(accountingPeriod);
+        if (isFiscalCancelledOrDraft(inv.status) || isProformaDocument(inv)) return false;
+        return matchesFiscalPeriod(inv.date, accountingPeriod);
       })
       .map((inv) => {
         const client = clients.find((c) => c.id === inv.clientId);
@@ -1161,7 +1276,21 @@ export function FinanceView({
   }, [initialSubTab]);
 
   const [accountingTab, setAccountingTab] = useState<
-    "geral" | "iva" | "is" | "ii" | "outros" | "pgc" | "balancete"
+    | "geral"
+    | "iva"
+    | "is"
+    | "ii"
+    | "outros"
+    | "fornecedores"
+    | "aging"
+    | "fecho"
+    | "pgc"
+    | "diario"
+    | "razao"
+    | "balancete"
+    | "balanco"
+    | "dr_pgc"
+    | "auditoria"
   >("geral");
   const [reportMonth, setReportMonth] = useState(new Date().getMonth() + 1);
   const [reportYear, setReportYear] = useState(new Date().getFullYear());
@@ -1192,8 +1321,20 @@ export function FinanceView({
       }
     });
 
+    supplierInvoices.forEach(si => {
+      if (si.issueDate && typeof si.issueDate === "string" && si.issueDate.length >= 7) {
+        monthsSet.add(si.issueDate.substring(0, 7));
+      }
+    });
+
+    journalEntries.forEach(je => {
+      if (je.period && /^\d{4}-\d{2}$/.test(je.period)) {
+        monthsSet.add(je.period);
+      }
+    });
+
     return Array.from(monthsSet).sort().reverse();
-  }, [transactions, invoices]);
+  }, [transactions, invoices, supplierInvoices, journalEntries]);
 
   const [accountingPeriod, setAccountingPeriod] = useState<string>("todos");
   const [ivaPeriodType, setIvaPeriodType] = useState<"mensal" | "trimestral" | "anual">("mensal");
@@ -1225,535 +1366,67 @@ export function FinanceView({
   }, [balanceteMonths, ivaPeriodType]);
 
   const [ivaDedutivelManual, setIvaDedutivelManual] = useState<number>(0);
-
-  // b) Criar UMA única função central calcularIVA(periodo) que lê o Regime Fiscal configurado em Sistema AmaTec e aplica a lógica correta
-  const calcularIVA = (periodo: string) => {
-    const regime = companyInfo?.taxRegime || "exclusao";
-    if (regime === "exclusao") {
-      return {
-        isento: true,
-        mensagem: "Isento de IVA — Regime de Exclusão / Não Sujeito",
-        ivaLiquidado: 0,
-        ivaDedutivel: 0,
-        ivaAEntregar: 0,
-        vendas: 0,
-        compras: 0,
-        invoicesIva: 0,
-        directSalesIva: 0,
-        totalIsentoSales: 0,
-        total14PercentSales: 0,
-        receitaBruta: 0,
-        totalDespesas: 0
-      };
-    }
-
-    const taxa = regime === "simplificado" ? 0.07 : 0.14;
-
-    const matchPeriod = (dateStr?: string) => {
-      if (!dateStr) return false;
-      const cleanDate = dateStr.split("T")[0]; // YYYY-MM-DD
-      if (periodo === "todos") return true;
-      if (periodo.length === 4) { // Year e.g. "2026"
-        return cleanDate.startsWith(periodo);
-      }
-      if (periodo.includes("-Q")) { // Quarter e.g. "2026-Q1"
-        const [year, qPart] = periodo.split("-Q");
-        if (!cleanDate.startsWith(year)) return false;
-        const month = parseInt(cleanDate.substring(5, 7), 10);
-        if (qPart === "1") return month >= 1 && month <= 3;
-        if (qPart === "2") return month >= 4 && month <= 6;
-        if (qPart === "3") return month >= 7 && month <= 9;
-        if (qPart === "4") return month >= 10 && month <= 12;
-      }
-      return cleanDate.substring(0, 7) === periodo; // YYYY-MM
-    };
-
-    const periodInvoices = invoices.filter(inv => {
-      if (inv.status === "cancelado" || inv.status === "anulado" || inv.status === "rascunho") return false;
-      return matchPeriod(inv.date);
-    });
-
-    const invoicesSubtotal = periodInvoices.reduce((sum, inv) => sum + (inv.subtotal || 0), 0);
-
-    const periodIncomeTransactions = transactions.filter(t => {
-      if (t.type !== "income" && t.type !== "receita") return false;
-      return matchPeriod(t.date);
-    });
-
-    const directSalesSubtotal = periodIncomeTransactions.reduce((sum, t) => {
-      const matchesInvoice = invoices.some(inv => 
-        (inv.status !== "cancelado" && inv.status !== "anulado" && inv.status !== "rascunho") && (
-          t.description?.includes(inv.invoiceNumber || "") || 
-          t.description?.includes(inv.invoiceNo || "") ||
-          t.documentNumber === inv.invoiceNumber ||
-          t.documentNumber === inv.invoiceNo ||
-          (t.clientId === inv.clientId && Math.abs(t.amount - (inv.totalAmount || inv.netTotal || 0)) < 1)
-        )
-      );
-
-      if (!matchesInvoice) {
-        return sum + (t.amount || 0);
-      }
-      return sum;
-    }, 0);
-
-    // --- AUDITED CALCULATION REFORMS ---
-    // 1. Separate 14% vs 0% (exemption) for Invoices
-    let total14PercentSales = 0;
-    let totalIsentoSales = 0;
-    let ivaLiquidado = 0;
-
-    periodInvoices.forEach(inv => {
-      if (inv.items && inv.items.length > 0) {
-        inv.items.forEach(item => {
-          const itemRate = item.taxRate !== undefined ? item.taxRate : (regime === "geral" ? 14 : 0);
-          if (itemRate === 14 || itemRate === 0.14) {
-            total14PercentSales += item.total - (item.discount || 0);
-            ivaLiquidado += (item.total - (item.discount || 0)) * 0.14;
-          } else {
-            totalIsentoSales += item.total - (item.discount || 0);
-          }
-        });
-      } else {
-        if (inv.taxAmount > 0) {
-          total14PercentSales += inv.subtotal;
-          ivaLiquidado += inv.taxAmount;
-        } else {
-          totalIsentoSales += inv.subtotal;
-        }
-      }
-    });
-
-    // Add direct sales tax
-    if (taxa === 0.14) {
-      total14PercentSales += directSalesSubtotal;
-      ivaLiquidado += directSalesSubtotal * 0.14;
-    } else if (taxa === 0.07) {
-      total14PercentSales += directSalesSubtotal;
-      ivaLiquidado += directSalesSubtotal * 0.07;
-    } else {
-      totalIsentoSales += directSalesSubtotal;
-    }
-
-    const totalVendas = invoicesSubtotal + directSalesSubtotal;
-
-    // 2. IVA Pago (Despesas) = SUM(expenses WHERE retenção_iva > 0)
-    const periodExpenses = transactions.filter(t => {
-      if (t.type !== "expense" && t.type !== "despesa") return false;
-      return matchPeriod(t.date);
-    });
-
-    const totalCompras = periodExpenses.reduce((sum, t) => sum + (t.amount || 0), 0);
-    
-    // Audited: sum of retentionAmount (retenção_iva > 0) or isIvaDeductible
-    const ivaPago = periodExpenses
-      .filter(t => (t.retentionAmount && t.retentionAmount > 0) || t.isIvaDeductible)
-      .reduce((sum, t) => sum + (t.retentionAmount || (t.amount * taxa)), 0);
-
-    // 3. Saldo IVA = IVA Cobrado - IVA Pago
-    const ivaAEntregar = ivaLiquidado - ivaPago;
-
-    // 4. Receita Bruta = SUM(invoices WHERE status IN ['Pago', 'Pendente']) without cancelled/annulled
-    const periodRevenueInvoices = invoices.filter(inv => {
-      const statusStr = inv.status as string;
-      if (statusStr !== "pago" && statusStr !== "pendente" && statusStr !== "Pago" && statusStr !== "Pendente") return false;
-      return matchPeriod(inv.date);
-    });
-    const receitaBruta = periodRevenueInvoices.reduce((sum, inv) => sum + (inv.totalAmount || inv.netTotal || 0), 0);
-
-    // 5. Total Despesas = SUM(transactions WHERE type='expense')
-    const totalDespesas = totalCompras;
-
-    return {
-      isento: false,
-      mensagem: "",
-      ivaLiquidado, // IVA Cobrado
-      ivaDedutivel: ivaPago, // IVA Pago
-      ivaAEntregar, // Saldo IVA
-      vendas: totalVendas,
-      compras: totalCompras,
-      invoicesIva: invoicesSubtotal * taxa,
-      directSalesIva: directSalesSubtotal * taxa,
-      totalIsentoSales,
-      total14PercentSales,
-      receitaBruta,
-      totalDespesas
-    };
-  };
+  const [retencaoTerceirosManual, setRetencaoTerceirosManual] = useState<string>("");
+  const [ipuRentInput, setIpuRentInput] = useState<string>("");
+  const [ipuCalculated, setIpuCalculated] = useState<{ base: number; tax: number } | null>(null);
+  const [iacCapitalInput, setIacCapitalInput] = useState<string>("");
+  const [iacRatePct, setIacRatePct] = useState<5 | 10 | 15>(10);
+  const [iacCalculated, setIacCalculated] = useState<{ base: number; rate: number; tax: number } | null>(null);
 
   const ivaCalculations = useMemo(() => {
-    return calcularIVA(accountingPeriod);
-  }, [invoices, transactions, accountingPeriod, companyInfo?.taxRegime]);
+    return computeVatSummary(invoices, transactions, companyInfo, accountingPeriod, supplierInvoices);
+  }, [invoices, transactions, accountingPeriod, companyInfo, supplierInvoices]);
 
   useEffect(() => {
     setIvaDedutivelManual(ivaCalculations.ivaDedutivel);
   }, [ivaCalculations.ivaDedutivel]);
 
-  const selectedPeriodRetention = useMemo(() => {
-    const periodInvoices = invoices.filter(inv => {
-      if (inv.status === "cancelado" || inv.status === "anulado" || inv.status === "rascunho") return false;
-      if (accountingPeriod === "todos") return true;
-      return inv.date && typeof inv.date === "string" && inv.date.substring(0, 7) === accountingPeriod;
-    });
-    return periodInvoices.reduce((sum, inv) => sum + (inv.retentionAmount || 0), 0);
-  }, [invoices, accountingPeriod]);
+  const withholdingSummary = useMemo(() => {
+    return computeWithholdingSummary(invoices, transactions, accountingPeriod, supplierInvoices);
+  }, [invoices, transactions, accountingPeriod, supplierInvoices]);
+
+  const effectiveRetencoesATerceiros = useMemo(() => {
+    if (retencaoTerceirosManual.trim() !== "") {
+      const parsed = parseFloat(retencaoTerceirosManual);
+      return Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
+    }
+    return withholdingSummary.retencoesATerceiros;
+  }, [retencaoTerceirosManual, withholdingSummary.retencoesATerceiros]);
+
+  const payrollTaxSummary = useMemo(() => {
+    return computePayrollTaxSummary(payrolls, accountingPeriod);
+  }, [payrolls, accountingPeriod]);
+
+  const stampDutySummary = useMemo(() => {
+    return computeStampDutySummary(invoices, transactions, accountingPeriod);
+  }, [invoices, transactions, accountingPeriod]);
+
+  const detectedRentExpenses = useMemo(() => {
+    return detectPeriodRentExpenses(transactions, accountingPeriod);
+  }, [transactions, accountingPeriod]);
+
+  useEffect(() => {
+    setIpuCalculated(null);
+    setIacCalculated(null);
+  }, [accountingPeriod]);
 
   const balanceteData = useMemo(() => {
-    const accounts: Record<string, {
-      code: string;
-      name: string;
-      anteriorDebit: number;
-      anteriorCredit: number;
-      periodDebit: number;
-      periodCredit: number;
-      type: 'devedor' | 'credor';
-    }> = {
-      "11": { code: "11", name: "Imobilizações Corpóreas", anteriorDebit: 0, anteriorCredit: 0, periodDebit: 0, periodCredit: 0, type: 'devedor' },
-      "21": { code: "21", name: "Mercadorias", anteriorDebit: 0, anteriorCredit: 0, periodDebit: 0, periodCredit: 0, type: 'devedor' },
-      "31": { code: "31", name: "Clientes (Contas a Receber)", anteriorDebit: 0, anteriorCredit: 0, periodDebit: 0, periodCredit: 0, type: 'devedor' },
-      "32": { code: "32", name: "Fornecedores (Contas a Pagar)", anteriorDebit: 0, anteriorCredit: 0, periodDebit: 0, periodCredit: 0, type: 'credor' },
-      "35": { code: "35", name: "Estado e Outros Entes Públicos", anteriorDebit: 0, anteriorCredit: 0, periodDebit: 0, periodCredit: 0, type: 'credor' },
-      "35.1": { code: "35.1", name: "Estado (IVA a Pagar)", anteriorDebit: 0, anteriorCredit: 0, periodDebit: 0, periodCredit: 0, type: 'credor' },
-      "35.2": { code: "35.2", name: "Estado (IVA a Recuperar)", anteriorDebit: 0, anteriorCredit: 0, periodDebit: 0, periodCredit: 0, type: 'devedor' },
-      "35.3": { code: "35.3", name: "Estado (Retenções Sofridas)", anteriorDebit: 0, anteriorCredit: 0, periodDebit: 0, periodCredit: 0, type: 'devedor' },
-      "35.4": { code: "35.4", name: "Estado (Retenções de Terceiros a Entregar)", anteriorDebit: 0, anteriorCredit: 0, periodDebit: 0, periodCredit: 0, type: 'credor' },
-      "35.5": { code: "35.5", name: "Estado (Imposto Industrial a Pagar)", anteriorDebit: 0, anteriorCredit: 0, periodDebit: 0, periodCredit: 0, type: 'credor' },
-      "35.6": { code: "35.6", name: "Estado (INSS a Pagar)", anteriorDebit: 0, anteriorCredit: 0, periodDebit: 0, periodCredit: 0, type: 'credor' },
-      "43": { code: "43", name: "Depósitos em Bancos", anteriorDebit: 0, anteriorCredit: 0, periodDebit: 0, periodCredit: 0, type: 'devedor' },
-      "51": { code: "51", name: "Capital Social", anteriorDebit: 0, anteriorCredit: 0, periodDebit: 0, periodCredit: 0, type: 'credor' },
-      "59": { code: "59", name: "Resultados Transitados", anteriorDebit: 0, anteriorCredit: 0, periodDebit: 0, periodCredit: 0, type: 'credor' },
-      "62": { code: "62", name: "Fornecimentos e Serv. Terceiros", anteriorDebit: 0, anteriorCredit: 0, periodDebit: 0, periodCredit: 0, type: 'devedor' },
-      "64": { code: "64", name: "Gastos com o Pessoal", anteriorDebit: 0, anteriorCredit: 0, periodDebit: 0, periodCredit: 0, type: 'devedor' },
-      "72": { code: "72", name: "Prestações de Serviços (Receitas)", anteriorDebit: 0, anteriorCredit: 0, periodDebit: 0, periodCredit: 0, type: 'credor' },
-      "81": { code: "81", name: "Resultado Líquido do Exercício", anteriorDebit: 0, anteriorCredit: 0, periodDebit: 0, periodCredit: 0, type: 'credor' }
-    };
+    return computeTrialBalance(
+      invoices,
+      transactions,
+      payrolls,
+      companyInfo,
+      balancetePeriod,
+      supplierInvoices,
+      journalEntries,
+      pgcAccounts,
+    );
+  }, [transactions, invoices, payrolls, companyInfo, balancetePeriod, supplierInvoices, journalEntries, pgcAccounts]);
 
-    const getPeriodCategory = (dateStr?: string) => {
-      if (balancetePeriod === "todos") {
-        return "period";
-      }
-      if (!dateStr || typeof dateStr !== "string") {
-        return "period";
-      }
-      const yyyymm = dateStr.substring(0, 7);
-      if (yyyymm < balancetePeriod) {
-        return "anterior";
-      } else if (yyyymm === balancetePeriod) {
-        return "period";
-      } else {
-        return "future";
-      }
-    };
-
-    const getPayrollCategory = (p: any) => {
-      if (balancetePeriod === "todos") {
-        return "period";
-      }
-      const pCreatedStr = safeStringDate(p.createdAt);
-      const yyyymm = p.month || (pCreatedStr ? pCreatedStr.substring(0, 7) : "");
-      if (!yyyymm) return "period";
-      if (yyyymm < balancetePeriod) {
-        return "anterior";
-      } else if (yyyymm === balancetePeriod) {
-        return "period";
-      } else {
-        return "future";
-      }
-    };
-
-    const regime = companyInfo?.taxRegime || "exclusao";
-    const taxa = regime === "exclusao" ? 0 : regime === "simplificado" ? 0.07 : 0.14;
-
-    // 1. Process invoices for accounts receivable (31) and sales revenue (72) with IVA / Retention splits
-    invoices.forEach(inv => {
-      const cat = getPeriodCategory(inv.date);
-      if (cat === "future") return;
-      const amount = inv.totalAmount || inv.netTotal || 0;
-      const taxAmt = inv.taxAmount || 0;
-      const retAmt = inv.retentionAmount || 0;
-      const netAmt = amount - taxAmt;
-
-      if (cat === "anterior") {
-        accounts["31"].anteriorDebit += (amount - retAmt);
-        accounts["35.3"].anteriorDebit += retAmt;
-        accounts["72"].anteriorCredit += netAmt;
-        accounts["35.1"].anteriorCredit += taxAmt;
-      } else {
-        accounts["31"].periodDebit += (amount - retAmt);
-        accounts["35.3"].periodDebit += retAmt;
-        accounts["72"].periodCredit += netAmt;
-        accounts["35.1"].periodCredit += taxAmt;
-      }
-    });
-
-    // 2. Prevent double counting if payment transaction is missing, record cash receipts
-    invoices.forEach(inv => {
-      if (inv.status === "pago") {
-        const cat = getPeriodCategory(inv.date);
-        if (cat === "future") return;
-        const amount = inv.totalAmount || inv.netTotal || 0;
-        const retAmt = inv.retentionAmount || 0;
-        const paidAmount = amount - retAmt;
-
-        const hasMatchingTransaction = transactions.some(t => 
-          (t.type === "income" || t.type === "receita") && (
-            t.description?.includes(inv.invoiceNumber || "") || 
-            t.description?.includes(inv.invoiceNo || "") ||
-            t.documentNumber === inv.invoiceNumber ||
-            t.documentNumber === inv.invoiceNo ||
-            (t.clientId === inv.clientId && Math.abs(t.amount - paidAmount) < 1)
-          )
-        );
-        
-        if (!hasMatchingTransaction) {
-          if (cat === "anterior") {
-            accounts["43"].anteriorDebit += paidAmount;
-            accounts["31"].anteriorCredit += paidAmount;
-          } else {
-            accounts["43"].periodDebit += paidAmount;
-            accounts["31"].periodCredit += paidAmount;
-          }
-        }
-      }
-    });
-
-    // 3. Process all transactions
-    transactions.forEach(t => {
-      const cat = getPeriodCategory(t.date);
-      if (cat === "future") return;
-      const amount = t.amount || 0;
-
-      if (t.type === "income" || t.type === "receita") {
-        const matchesInvoice = invoices.some(inv => 
-          inv.status === "pago" && (
-            t.description?.includes(inv.invoiceNumber || "") || 
-            t.description?.includes(inv.invoiceNo || "") ||
-            t.documentNumber === inv.invoiceNumber ||
-            t.documentNumber === inv.invoiceNo ||
-            (t.clientId === inv.clientId && Math.abs(t.amount - ((inv.totalAmount || inv.netTotal || 0) - (inv.retentionAmount || 0))) < 1)
-          )
-        );
-
-        const netForBank = t.isRetentionApplied ? amount - (t.retentionAmount || 0) : amount;
-        const retAmount = t.isRetentionApplied ? (t.retentionAmount || 0) : 0;
-
-        if (cat === "anterior") {
-          accounts["43"].anteriorDebit += netForBank;
-          if (retAmount > 0) {
-            accounts["35.3"].anteriorDebit += retAmount;
-          }
-          if (matchesInvoice) {
-            accounts["31"].anteriorCredit += amount;
-          } else {
-            const ivaAmt = taxa > 0 ? amount - (amount / (1 + taxa)) : 0;
-            const netAmt = amount - ivaAmt;
-            accounts["72"].anteriorCredit += netAmt;
-            accounts["35.1"].anteriorCredit += ivaAmt;
-          }
-        } else {
-          accounts["43"].periodDebit += netForBank;
-          if (retAmount > 0) {
-            accounts["35.3"].periodDebit += retAmount;
-          }
-          if (matchesInvoice) {
-            accounts["31"].periodCredit += amount;
-          } else {
-            const ivaAmt = taxa > 0 ? amount - (amount / (1 + taxa)) : 0;
-            const netAmt = amount - ivaAmt;
-            accounts["72"].periodCredit += netAmt;
-            accounts["35.1"].periodCredit += ivaAmt;
-          }
-        }
-      } else if (t.type === "expense" || t.type === "despesa") {
-        const isPending = t.status === "pending";
-        
-        let targetAcct = "62"; // Fornecimentos e Serv. Terceiros
-        let isPersonnelOrAsset = false;
-
-        if (t.category?.toLowerCase().includes("salario") || t.category?.toLowerCase().includes("pessoal") || t.expenseType === "salario") {
-          targetAcct = "64"; // Gastos com o Pessoal
-          isPersonnelOrAsset = true;
-        } else if (t.category?.toLowerCase().includes("imobilizado") || t.category?.toLowerCase().includes("equipamento") || t.category?.toLowerCase().includes("ferramenta")) {
-          targetAcct = "11"; // Imobilizações Corpóreas
-          isPersonnelOrAsset = true;
-        }
-
-        const ivaAmt = (!isPersonnelOrAsset && taxa > 0) ? amount - (amount / (1 + taxa)) : 0;
-        const netAmt = amount - ivaAmt;
-
-        if (cat === "anterior") {
-          accounts[targetAcct].anteriorDebit += netAmt;
-          if (ivaAmt > 0) {
-            accounts["35.2"].anteriorDebit += ivaAmt;
-          }
-          if (isPending) {
-            accounts["32"].anteriorCredit += amount;
-          } else {
-            accounts["43"].anteriorCredit += amount;
-          }
-        } else {
-          accounts[targetAcct].periodDebit += netAmt;
-          if (ivaAmt > 0) {
-            accounts["35.2"].periodDebit += ivaAmt;
-          }
-          if (isPending) {
-            accounts["32"].periodCredit += amount;
-          } else {
-            accounts["43"].periodCredit += amount;
-          }
-        }
-      }
-    });
-
-    // 4. Fallback for payroll records if not in transactions, and record withholdings
-    payrolls.forEach(p => {
-      const cat = getPayrollCategory(p);
-      if (cat === "future") return;
-
-      const pCreatedStr = safeStringDate(p.createdAt);
-      const payrollMonthStr = p.month || (pCreatedStr ? pCreatedStr.substring(0, 7) : "");
-      const hasSalaryTxInMonth = transactions.some(t => {
-        const tDateStr = safeStringDate(t.date);
-        return (t.category?.toLowerCase().includes("salario") || t.category?.toLowerCase().includes("pessoal") || t.expenseType === "salario") &&
-        tDateStr && tDateStr.substring(0, 7) === payrollMonthStr;
-      });
-
-      const inssEmp = p.inssEmployee || 0;
-      const inssPat = p.inssEmployer || 0;
-      const irtAmt = p.irt || 0;
-      const net = p.netSalary || 0;
-      const gross = p.grossSalary || 0;
-
-      if (hasSalaryTxInMonth) {
-        if (cat === "anterior") {
-          accounts["64"].anteriorDebit += (inssEmp + irtAmt + inssPat);
-          accounts["35.4"].anteriorCredit += irtAmt;
-          accounts["35.6"].anteriorCredit += (inssEmp + inssPat);
-        } else {
-          accounts["64"].periodDebit += (inssEmp + irtAmt + inssPat);
-          accounts["35.4"].periodCredit += irtAmt;
-          accounts["35.6"].periodCredit += (inssEmp + inssPat);
-        }
-      } else {
-        if (cat === "anterior") {
-          accounts["64"].anteriorDebit += (gross + inssPat);
-          accounts["43"].anteriorCredit += net;
-          accounts["35.4"].anteriorCredit += irtAmt;
-          accounts["35.6"].anteriorCredit += (inssEmp + inssPat);
-        } else {
-          accounts["64"].periodDebit += (gross + inssPat);
-          accounts["43"].periodCredit += net;
-          accounts["35.4"].periodCredit += irtAmt;
-          accounts["35.6"].periodCredit += (inssEmp + inssPat);
-        }
-      }
-    });
-
-    // 4b. Book Imposto Industrial Estimation dynamically from profit
-    const revenueAmt = (accounts["72"].anteriorCredit || 0) + (accounts["72"].periodCredit || 0) - (accounts["72"].anteriorDebit || 0) - (accounts["72"].periodDebit || 0);
-    const expensesAmt = ((accounts["62"].anteriorDebit || 0) + (accounts["62"].periodDebit || 0) + (accounts["64"].anteriorDebit || 0) + (accounts["64"].periodDebit || 0)) - ((accounts["62"].anteriorCredit || 0) + (accounts["62"].periodCredit || 0) + (accounts["64"].anteriorCredit || 0) + (accounts["64"].periodCredit || 0));
-    const periodProfit = Math.max(0, revenueAmt - expensesAmt);
-    
-    let estimatedImpInd = 0;
-    if (regime === "geral") {
-      estimatedImpInd = periodProfit * 0.25;
-    } else if (regime === "simplificado") {
-      estimatedImpInd = periodProfit * 0.15;
-    }
-
-    if (estimatedImpInd > 0) {
-      accounts["81"].periodDebit += estimatedImpInd;
-      accounts["35.5"].periodCredit += estimatedImpInd;
-    }
-
-    // 4c. Aggregate subdivisions starting with "35." into parent account "35"
-    const sub35Keys = Object.keys(accounts).filter(k => k.startsWith("35."));
-    sub35Keys.forEach(k => {
-      accounts["35"].anteriorDebit += accounts[k].anteriorDebit;
-      accounts["35"].anteriorCredit += accounts[k].anteriorCredit;
-      accounts["35"].periodDebit += accounts[k].periodDebit;
-      accounts["35"].periodCredit += accounts[k].periodCredit;
-    });
-
-    // 5. Calculate final balances and accumulated balances
-    const calculatedRows = Object.values(accounts).map(acc => {
-      let saldoAnteriorDevedor = 0;
-      let saldoAnteriorCredor = 0;
-      let saldoAcumuladoDevedor = 0;
-      let saldoAcumuladoCredor = 0;
-
-      // Calculate Saldo Anterior
-      if (acc.type === 'devedor') {
-        const netAnterior = acc.anteriorDebit - acc.anteriorCredit;
-        if (netAnterior >= 0) {
-          saldoAnteriorDevedor = netAnterior;
-        } else {
-          saldoAnteriorCredor = Math.abs(netAnterior);
-        }
-      } else {
-        const netAnterior = acc.anteriorCredit - acc.anteriorDebit;
-        if (netAnterior >= 0) {
-          saldoAnteriorCredor = netAnterior;
-        } else {
-          saldoAnteriorDevedor = Math.abs(netAnterior);
-        }
-      }
-
-      // Calculate Saldo Acumulado
-      const totalDebit = acc.anteriorDebit + acc.periodDebit;
-      const totalCredit = acc.anteriorCredit + acc.periodCredit;
-
-      if (acc.type === 'devedor') {
-        const netAcumulado = totalDebit - totalCredit;
-        if (netAcumulado >= 0) {
-          saldoAcumuladoDevedor = netAcumulado;
-        } else {
-          saldoAcumuladoCredor = Math.abs(netAcumulado);
-        }
-      } else {
-        const netAcumulado = totalCredit - totalDebit;
-        if (netAcumulado >= 0) {
-          saldoAcumuladoCredor = netAcumulado;
-        } else {
-          saldoAcumuladoDevedor = Math.abs(netAcumulado);
-        }
-      }
-
-      return {
-        code: acc.code,
-        name: acc.name,
-        type: acc.type,
-        anteriorDebit: acc.anteriorDebit,
-        anteriorCredit: acc.anteriorCredit,
-        periodDebit: acc.periodDebit,
-        periodCredit: acc.periodCredit,
-        saldoAnteriorDevedor,
-        saldoAnteriorCredor,
-        saldoAcumuladoDevedor,
-        saldoAcumuladoCredor
-      };
-    });
-
-    const totalsRows = calculatedRows.filter(row => row.code.length === 2);
-    const totalAnteriorDevedor = totalsRows.reduce((sum, row) => sum + row.saldoAnteriorDevedor, 0);
-    const totalAnteriorCredor = totalsRows.reduce((sum, row) => sum + row.saldoAnteriorCredor, 0);
-    const totalPeriodDebit = totalsRows.reduce((sum, row) => sum + row.periodDebit, 0);
-    const totalPeriodCredit = totalsRows.reduce((sum, row) => sum + row.periodCredit, 0);
-    const totalSaldoAcumuladoDevedor = totalsRows.reduce((sum, row) => sum + row.saldoAcumuladoDevedor, 0);
-    const totalSaldoAcumuladoCredor = totalsRows.reduce((sum, row) => sum + row.saldoAcumuladoCredor, 0);
-
-    return {
-      rows: calculatedRows,
-      totals: {
-        saldoAnteriorDevedor: totalAnteriorDevedor,
-        saldoAnteriorCredor: totalAnteriorCredor,
-        periodDebit: totalPeriodDebit,
-        periodCredit: totalPeriodCredit,
-        saldoAcumuladoDevedor: totalSaldoAcumuladoDevedor,
-        saldoAcumuladoCredor: totalSaldoAcumuladoCredor
-      }
-    };
-  }, [transactions, invoices, payrolls, balancetePeriod]);
+  const activeAccountingPeriodLock = useMemo(
+    () => findClosedPeriodLock(accountingPeriod, accountingPeriods),
+    [accountingPeriod, accountingPeriods],
+  );
 
   const displayedRows = useMemo(() => {
     if (balanceteMode === "analitico") {
@@ -2085,7 +1758,7 @@ export function FinanceView({
           <button
             onClick={() => {
               const month = new Date().toISOString().slice(0, 7);
-              exportSAFT(filteredInvoices, companyInfo, month);
+              exportSAFT(filteredInvoices, companyInfo, month, clients);
               logAction(
                 "EXPORT_SAFT",
                 "invoices",
@@ -4337,13 +4010,14 @@ export function FinanceView({
               <button
                 onClick={() => {
                   const month = accountingPeriod === "todos" ? new Date().toISOString().slice(0, 7) : accountingPeriod;
-                  exportSAFT(filteredInvoices, companyInfo, month);
+                  const periodInvoices = invoices.filter((inv) => matchesFiscalPeriod(inv.date, accountingPeriod));
+                  exportSAFT(periodInvoices, companyInfo, month, clients);
                   logAction(
                     "EXPORT_SAFT",
                     "invoices",
                     `Exportação SAF-T (AO) de ${month}`,
                     null,
-                    { month, items: filteredInvoices.length },
+                    { month, items: periodInvoices.length },
                   );
                 }}
                 className="flex items-center gap-2 px-4 py-2 bg-brand-primary text-white rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-brand-accent transition-all shadow-lg shadow-brand-primary/20"
@@ -4353,34 +4027,81 @@ export function FinanceView({
             </div>
           </div>
 
+          {activeAccountingPeriodLock && (
+            <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-900/25 border border-rose-200 dark:border-rose-800/60 flex items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2.5 text-rose-800 dark:text-rose-300 font-bold">
+                <Lock size={15} className="shrink-0" />
+                <span>
+                  Período {activeAccountingPeriodLock.period} fechado e bloqueado por {activeAccountingPeriodLock.closedBy || "Administração"} — alterações retroativas bloqueadas.
+                </span>
+              </div>
+              <button
+                onClick={() => setAccountingTab("fecho")}
+                className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-black uppercase shrink-0"
+              >
+                Gerir Fecho
+              </button>
+            </div>
+          )}
+
           <div className="w-full overflow-x-auto no-scrollbar pb-2 -mx-4 px-4 md:mx-0 md:px-0 mb-4">
             <div className="flex bg-slate-100/50 dark:bg-slate-800/50 p-1.5 rounded-2xl gap-1 border border-slate-200/50 dark:border-slate-700/50 w-max">
-              {["geral", "iva", "is", "ii", "outros", "pgc", "balancete"].map(
-                (tab) => (
-                  <button
-                    key={tab}
-                    onClick={() => setAccountingTab(tab as any)}
-                    className={`px-5 py-2.5 rounded-xl text-[11px] font-black uppercase tracking-wider transition-all whitespace-nowrap outline-none flex items-center gap-2 ${accountingTab === tab ? "bg-white dark:bg-slate-700 text-purple-500 shadow-sm scale-100 border-none" : "text-slate-500 dark:text-slate-400 border-none hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-200/50 dark:hover:bg-slate-700/50"}`}
-                  >
-                    {accountingTab === tab && (
-                      <div className="w-1.5 h-1.5 rounded-full bg-purple-500"></div>
-                    )}
-                    {tab === "geral"
-                      ? "Visão Geral"
-                      : tab === "iva"
-                        ? "Apuramento IVA"
-                        : tab === "is"
-                          ? "Imposto de Selo"
-                          : tab === "ii"
-                            ? "Imposto Ind."
-                            : tab === "outros"
-                              ? "Outros Impostos"
-                              : tab === "pgc"
-                                ? "Plano de Contas"
-                                : "Balancete"}
-                  </button>
-                ),
-              )}
+              {[
+                "geral",
+                "fornecedores",
+                "aging",
+                "iva",
+                "is",
+                "ii",
+                "outros",
+                "fecho",
+                "pgc",
+                "diario",
+                "razao",
+                "balancete",
+                "balanco",
+                "dr_pgc",
+                "auditoria",
+              ].map((tab) => (
+                <button
+                  key={tab}
+                  onClick={() => setAccountingTab(tab as any)}
+                  className={`px-5 py-2.5 rounded-xl text-[11px] font-black uppercase tracking-wider transition-all whitespace-nowrap outline-none flex items-center gap-2 ${accountingTab === tab ? "bg-white dark:bg-slate-700 text-purple-500 shadow-sm scale-100 border-none" : "text-slate-500 dark:text-slate-400 border-none hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-200/50 dark:hover:bg-slate-700/50"}`}
+                >
+                  {accountingTab === tab && (
+                    <div className="w-1.5 h-1.5 rounded-full bg-purple-500"></div>
+                  )}
+                  {tab === "geral"
+                    ? "Visão Geral"
+                    : tab === "fornecedores"
+                      ? "Faturas Fornecedores"
+                      : tab === "aging"
+                        ? "Mapa Aging"
+                        : tab === "iva"
+                          ? "Apuramento IVA"
+                          : tab === "is"
+                            ? "Imposto de Selo"
+                            : tab === "ii"
+                              ? "Imposto Ind."
+                              : tab === "outros"
+                                ? "Outros Impostos"
+                                : tab === "fecho"
+                                  ? "Fecho de Períodos"
+                                  : tab === "pgc"
+                                    ? "Plano de Contas"
+                                    : tab === "diario"
+                                      ? "Livro Diário"
+                                      : tab === "razao"
+                                        ? "Razão Geral"
+                                        : tab === "balancete"
+                                          ? "Balancete"
+                                          : tab === "balanco"
+                                            ? "Balanço & Fecho Anual"
+                                            : tab === "dr_pgc"
+                                              ? "DR PGC"
+                                              : "Auditoria & Imobilizado"}
+                </button>
+              ))}
             </div>
           </div>
 
@@ -4431,7 +4152,7 @@ export function FinanceView({
                   </div>
                 )}
 
-                {/* Card a: Retenções a Terceiros (a entregar) */}
+                {/* Card a: Retenções a Terceiros (a entregar - 35.4) */}
                 <div className="relative bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200/60 dark:border-slate-700/60 shadow-[0_4px_20px_-4px_rgba(0,0,0,0.05)] dark:shadow-[0_4px_20px_-4px_rgba(0,0,0,0.2)] overflow-hidden transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_8px_30px_-4px_rgba(0,0,0,0.1)] dark:hover:shadow-[0_8px_30px_-4px_rgba(0,0,0,0.3)] group">
                   <div className="absolute top-0 left-0 w-1 h-full bg-amber-500"></div>
                   <div className="flex justify-between items-start mb-4">
@@ -4445,12 +4166,12 @@ export function FinanceView({
                   <p className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1">
                     Retenções a Terceiros
                   </p>
-                  <h3 className="text-3xl font-display font-black text-slate-900 dark:text-white tracking-tight" title="Retenções de 6.5% efetuadas sobre pagamentos a prestadores de serviços de terceiros">
-                    {safeFmt(selectedPeriodRetention)}{" "}
+                  <h3 className="text-3xl font-display font-black text-slate-900 dark:text-white tracking-tight" title="Retenções de 6.5% efetuadas sobre pagamentos a prestadores de serviços de terceiros (conta 35.4)">
+                    {safeFmt(effectiveRetencoesATerceiros)}{" "}
                     <span className="text-sm font-bold opacity-70">Kz</span>
                   </h3>
                   <p className="text-[10px] font-medium text-slate-500 mt-2">
-                    6.5% sobre pagamentos a prestadores.
+                    6.5% s/ prestadores | Sofridas: Kz {safeFmt(withholdingSummary.retencoesSofridas)}
                   </p>
                 </div>
 
@@ -4491,10 +4212,13 @@ export function FinanceView({
                     IRT a Entregar
                   </p>
                   <h3 className="text-3xl font-display font-black text-slate-900 dark:text-white tracking-tight">
-                    0 <span className="text-sm font-bold opacity-70">Kz</span>
+                    {safeFmt(payrollTaxSummary.irtTotal)}{" "}
+                    <span className="text-sm font-bold opacity-70">Kz</span>
                   </h3>
                   <p className="text-[10px] font-medium text-slate-500 mt-2">
-                    Apurado na folha salarial.
+                    {payrollTaxSummary.payrollCount > 0
+                      ? `${payrollTaxSummary.payrollCount} registo(s) de folha no período.`
+                      : "Sem folhas salariais no período."}
                   </p>
                 </div>
 
@@ -4505,17 +4229,18 @@ export function FinanceView({
                       <UserCog size={20} />
                     </div>
                     <span className="px-2 py-0.5 bg-indigo-50 border border-indigo-200 text-indigo-700 dark:bg-indigo-900/30 dark:border-indigo-800/50 dark:text-indigo-400 text-[9px] font-bold rounded-md tracking-wider uppercase">
-                      Mensal (8%)
+                      Mensal (11%)
                     </span>
                   </div>
                   <p className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1">
-                    INSS
+                    INSS Total (3% + 8%)
                   </p>
                   <h3 className="text-3xl font-display font-black text-slate-900 dark:text-white tracking-tight">
-                    0 <span className="text-sm font-bold opacity-70">Kz</span>
+                    {safeFmt(payrollTaxSummary.inssTotal)}{" "}
+                    <span className="text-sm font-bold opacity-70">Kz</span>
                   </h3>
                   <p className="text-[10px] font-medium text-slate-500 mt-2">
-                    Custo da empresa: 8% s/ folha.
+                    Trab (3%): Kz {safeFmt(payrollTaxSummary.inssEmployeeTotal)} | Emp (8%): Kz {safeFmt(payrollTaxSummary.inssEmployerTotal)}
                   </p>
                 </div>
               </div>
@@ -4619,11 +4344,8 @@ export function FinanceView({
                 <div className="flex items-center gap-2 flex-wrap">
                   <button
                     onClick={() => {
-                      const ivaInvoices = invoices.filter(inv => {
-                        if (accountingPeriod === "todos") return true;
-                        return safeStringDate(inv.date).startsWith(accountingPeriod);
-                      });
-                      exportSAFT(ivaInvoices, companyInfo, accountingPeriod);
+                      const ivaInvoices = invoices.filter((inv) => matchesFiscalPeriod(inv.date, accountingPeriod));
+                      exportSAFT(ivaInvoices, companyInfo, accountingPeriod, clients);
                     }}
                     className="flex items-center gap-1.5 px-3 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-750 border border-indigo-150 rounded-xl text-[9px] font-black uppercase tracking-wider transition-colors cursor-pointer"
                     title="Exportar SAF-T XML em conformidade com as regras da AGT"
@@ -4721,15 +4443,26 @@ export function FinanceView({
                         </div>
                         {(() => {
                           const currentVal = ivaCalculations.ivaLiquidado - ivaDedutivelManual;
-                          // estimate a delta comparing to previous period of 15% less to show positive progress or variation
-                          const prevVal = currentVal * 0.85;
-                          const diffPct = prevVal !== 0 ? ((currentVal - prevVal) / Math.abs(prevVal)) * 100 : 15.0;
+                          const prevSaldo = ivaCalculations.previousSaldo;
+                          const diffPct =
+                            prevSaldo !== null && prevSaldo !== 0
+                              ? ((currentVal - prevSaldo) / Math.abs(prevSaldo)) * 100
+                              : null;
+                          if (diffPct === null) {
+                            return (
+                              <div className="text-[10px] font-bold text-slate-400 mt-2 uppercase tracking-wide">
+                                {ivaCalculations.previousPeriod
+                                  ? `Sem movimento em ${ivaCalculations.previousPeriod}`
+                                  : "Selecione um período mensal/trimestral/anual para comparar"}
+                              </div>
+                            );
+                          }
                           return (
                             <div className="text-[10px] font-black text-slate-400 mt-2 uppercase tracking-wide flex items-center gap-1">
                               <span className={diffPct >= 0 ? "text-red-500" : "text-emerald-500"}>
                                 {diffPct >= 0 ? "+" : ""}{diffPct.toFixed(1)}%
                               </span>
-                              <span>vs período anterior</span>
+                              <span>vs {ivaCalculations.previousPeriod} (Kz {safeFmt(prevSaldo)})</span>
                             </div>
                           );
                         })()}
@@ -4740,9 +4473,9 @@ export function FinanceView({
                   {/* Detailed Invoice Table */}
                   <Card title="Documentos de Faturação no Período" subtitle="Detalhamento das bases de incidência e impostos liquidados">
                     <DenseTable 
-                      data={invoices.filter(inv => {
-                        if (accountingPeriod === "todos") return true;
-                        return safeStringDate(inv.date).startsWith(accountingPeriod);
+                      data={invoices.filter((inv) => {
+                        if (isFiscalCancelledOrDraft(inv.status) || isProformaDocument(inv)) return false;
+                        return matchesFiscalPeriod(inv.date, accountingPeriod);
                       })} 
                       columns={[
                         {
@@ -4807,40 +4540,45 @@ export function FinanceView({
 
           {accountingTab === "is" && (
             <div className="bg-white dark:bg-slate-800 p-8 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm">
-              <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight mb-6">
-                Apuramento de Imposto de Selo (1%)
-              </h3>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-6">
+                <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight">
+                  Apuramento de Imposto de Selo (1%)
+                </h3>
+                <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                  Período: {accountingPeriod === "todos" ? "Todo o Histórico" : accountingPeriod} ({stampDutySummary.documentCount} doc(s) liquidado(s))
+                </span>
+              </div>
 
               <div className="space-y-6">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="p-4 bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-slate-100 dark:border-slate-700">
                     <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-                      Recebimentos (Mês Corrente)
+                      Recebimentos no Período
                     </p>
                     <p className="text-2xl font-bold text-slate-900 dark:text-white mt-1">
-                      Kz {safeFmt(stats?.monthlyRevenue)}
+                      Kz {safeFmt(stampDutySummary.baseIncidencia)}
                     </p>
                   </div>
                   <div className="p-4 bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-slate-100 dark:border-slate-700">
                     <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-                      Base de Incidência
+                      Base de Incidência (Taxa 1%)
                     </p>
                     <p className="text-2xl font-bold text-slate-900 dark:text-white mt-1">
-                      Kz {safeFmt(stats?.monthlyRevenue)}
+                      Kz {safeFmt(stampDutySummary.baseIncidencia)}
                     </p>
                   </div>
                 </div>
 
                 <div className="p-6 bg-slate-900 dark:bg-slate-950 text-white rounded-2xl shadow-lg">
                   <p className="text-[10px] font-black uppercase tracking-widest opacity-80 text-slate-400">
-                    Total Imposto de Selo a Entregar
+                    Total Imposto de Selo a Entregar (1%)
                   </p>
                   <p className="text-3xl font-display font-bold mt-1">
-                    Kz {safeFmt((stats?.monthlyRevenue || 0) * 0.01)}
+                    Kz {safeFmt(stampDutySummary.impostoAPagar)}
                   </p>
                   <p className="text-xs text-brand-accent mt-2 font-bold flex items-center gap-2">
                     <AlertCircle size={14} /> Entregar até ao último dia útil do
-                    mês seguinte.
+                    mês seguinte (Art.º Verba 23.3 — Regime de Exclusão/Recibos).
                   </p>
                 </div>
               </div>
@@ -4859,35 +4597,60 @@ export function FinanceView({
                     <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
                       Imposto Retido a Terceiros (Por Pagar - 6.5%)
                     </p>
-                    <div className="flex gap-2 mt-1">
+                    <p className="text-xl font-bold text-slate-900 dark:text-white mt-1">
+                      Kz {safeFmt(effectiveRetencoesATerceiros)}
+                    </p>
+                    <div className="flex gap-2 mt-2">
                       <input
                         type="number"
-                        placeholder="Total retido em Faturas"
-                        className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-xl px-3 py-1.5 text-sm outline-none focus:border-brand-accent transition-colors"
+                        min={0}
+                        value={retencaoTerceirosManual}
+                        onChange={(e) => setRetencaoTerceirosManual(e.target.value)}
+                        placeholder={`Apurado automaticamente: ${Math.round(withholdingSummary.retencoesATerceiros)} Kz`}
+                        className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 rounded-xl px-3 py-1.5 text-xs font-bold outline-none focus:border-brand-accent transition-colors"
                       />
+                      {retencaoTerceirosManual !== "" && (
+                        <button
+                          type="button"
+                          onClick={() => setRetencaoTerceirosManual("")}
+                          className="px-2.5 py-1 text-[10px] font-bold bg-slate-200 dark:bg-slate-700 rounded-xl hover:bg-slate-300"
+                        >
+                          Auto
+                        </button>
+                      )}
                     </div>
                   </div>
                   <div className="p-4 bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-slate-100 dark:border-slate-700">
                     <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-                      Retenções Sofridas (Pago Adiantado)
+                      Retenções Sofridas no Período (Pago Adiantado)
                     </p>
                     <p className="text-2xl font-bold text-slate-900 dark:text-white mt-1">
-                      Kz {safeFmt(taxStats.totalRetention)}
+                      Kz {safeFmt(withholdingSummary.retencoesSofridas)}
                     </p>
                     <p className="text-xs text-slate-500 mt-1">
-                      Dedutível no apuramento anual.
+                      {withholdingSummary.incomeRetentionCount} documento(s) com retenção dedutível na DCL anual.
                     </p>
                   </div>
                 </div>
 
-                <div className="p-6 bg-indigo-600 text-white rounded-2xl shadow-lg shadow-indigo-600/20">
-                  <p className="text-[10px] font-black uppercase tracking-widest opacity-80">
-                    Declaração de Imposto Industrial (Mod. 1 / Mod. 2)
-                  </p>
-                  <p className="text-sm font-medium mt-1">
-                    Registe os pagamentos provisórios sobre as vendas em cada
-                    semestre ou consulte o apuramento final na DCL.
-                  </p>
+                <div className="p-6 bg-indigo-600 text-white rounded-2xl shadow-lg shadow-indigo-600/20 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <p className="text-[10px] font-black uppercase tracking-widest opacity-80">
+                      Declaração de Imposto Industrial ({impostoIndustrialInfo.taxaFormatada} — {impostoIndustrialInfo.periodicidade})
+                    </p>
+                    <p className="text-2xl font-black mt-1">
+                      Kz {safeFmt(impostoIndustrialInfo.valorPeriodico)}
+                    </p>
+                    <p className="text-xs font-medium opacity-90 mt-1">
+                      {impostoIndustrialInfo.detalhePagamento}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-[10px] uppercase tracking-widest opacity-75">Líquido após Retenções Sofridas</p>
+                    <p className="text-lg font-black">
+                      Kz {safeFmt(Math.max(0, impostoIndustrialInfo.valorPeriodico - withholdingSummary.retencoesSofridas))}
+                    </p>
+                  </div>
                 </div>
               </div>
             </div>
@@ -4900,294 +4663,123 @@ export function FinanceView({
               </h3>
 
               <div className="space-y-4">
-                <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-slate-100 dark:border-slate-700 flex flex-col sm:flex-row gap-6 justify-between items-center text-center sm:text-left">
-                  <div>
-                    <h4 className="font-bold text-slate-900 dark:text-white">
-                      Imposto Predial Urbano (IPU)
-                    </h4>
-                    <p className="text-xs text-slate-500 mt-1">
-                      Apuramento sobre rendas sujeitas a retenção na fonte
-                      (15%).
-                    </p>
+                <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-slate-100 dark:border-slate-700 space-y-4">
+                  <div className="flex flex-col sm:flex-row gap-4 justify-between items-start sm:items-center">
+                    <div>
+                      <h4 className="font-bold text-slate-900 dark:text-white">
+                        Imposto Predial Urbano (IPU) — 15%
+                      </h4>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Apuramento sobre rendas sujeitas a retenção na fonte (15%). Rendas detetadas no período: <b>Kz {safeFmt(detectedRentExpenses)}</b>
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const base = ipuRentInput.trim() !== "" ? Math.max(0, parseFloat(ipuRentInput) || 0) : detectedRentExpenses;
+                        setIpuCalculated({ base, tax: Math.round(base * 0.15 * 100) / 100 });
+                      }}
+                      className="px-4 py-2 bg-brand-primary hover:bg-brand-accent text-white rounded-xl text-xs font-bold transition-colors whitespace-nowrap"
+                    >
+                      Calcular IPU
+                    </button>
                   </div>
-                  <button className="px-4 py-2 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 rounded-xl text-xs font-bold transition-colors whitespace-nowrap">
-                    Calcular IPU
-                  </button>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                    <input
+                      type="number"
+                      min={0}
+                      value={ipuRentInput}
+                      onChange={(e) => setIpuRentInput(e.target.value)}
+                      placeholder={`Valor bruto das rendas (Detetado: ${Math.round(detectedRentExpenses)} Kz)`}
+                      className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-brand-accent"
+                    />
+                    {ipuCalculated && (
+                      <div className="p-3 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-slate-500">IPU a Reter/Entregar (15% s/ Kz {safeFmt(ipuCalculated.base)}):</span>
+                        <span className="text-sm font-black text-brand-primary dark:text-blue-400">Kz {safeFmt(ipuCalculated.tax)}</span>
+                      </div>
+                    )}
+                  </div>
                 </div>
-                <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-slate-100 dark:border-slate-700 flex flex-col sm:flex-row gap-6 justify-between items-center text-center sm:text-left">
-                  <div>
-                    <h4 className="font-bold text-slate-900 dark:text-white">
-                      Imposto sobre Aplicação de Capitais (IAC)
-                    </h4>
-                    <p className="text-xs text-slate-500 mt-1">
-                      Referente a juros, lucros distribuídos e rendimentos de
-                      investimentos.
-                    </p>
+
+                <div className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-slate-100 dark:border-slate-700 space-y-4">
+                  <div className="flex flex-col sm:flex-row gap-4 justify-between items-start sm:items-center">
+                    <div>
+                      <h4 className="font-bold text-slate-900 dark:text-white">
+                        Imposto sobre Aplicação de Capitais (IAC)
+                      </h4>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Referente a juros, lucros distribuídos e rendimentos de capitais (5%, 10% ou 15%).
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const base = Math.max(0, parseFloat(iacCapitalInput) || 0);
+                        setIacCalculated({
+                          base,
+                          rate: iacRatePct,
+                          tax: Math.round(base * (iacRatePct / 100) * 100) / 100,
+                        });
+                      }}
+                      className="px-4 py-2 bg-brand-primary hover:bg-brand-accent text-white rounded-xl text-xs font-bold transition-colors whitespace-nowrap"
+                    >
+                      Calcular IAC
+                    </button>
                   </div>
-                  <button className="px-4 py-2 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 rounded-xl text-xs font-bold transition-colors whitespace-nowrap">
-                    Calcular IAC
-                  </button>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+                    <input
+                      type="number"
+                      min={0}
+                      value={iacCapitalInput}
+                      onChange={(e) => setIacCapitalInput(e.target.value)}
+                      placeholder="Rendimento de capital (Kz)"
+                      className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-brand-accent"
+                    />
+                    <select
+                      value={iacRatePct}
+                      onChange={(e) => setIacRatePct(Number(e.target.value) as 5 | 10 | 15)}
+                      className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-brand-accent"
+                    >
+                      <option value={10}>10% — Dividendos / Lucros Distribuídos</option>
+                      <option value={15}>15% — Juros / Aplicações Gerais</option>
+                      <option value={5}>5% — Títulos Admitidos / Especiais</option>
+                    </select>
+                    {iacCalculated && (
+                      <div className="p-3 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-slate-500">IAC ({iacCalculated.rate}%):</span>
+                        <span className="text-sm font-black text-brand-primary dark:text-blue-400">Kz {safeFmt(iacCalculated.tax)}</span>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
           )}
 
           {accountingTab === "pgc" && (
-            <div className="bg-white dark:bg-slate-800 p-8 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm">
-              <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight mb-6">
-                Plano Geral de Contas (PGC)
-              </h3>
+            <PgcAccountsPanel
+              customAccounts={pgcAccounts}
+              onSavePgcAccount={onSavePgcAccount}
+            />
+          )}
 
-              <div className="space-y-4">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse erp-table">
-                    <thead>
-                      <tr className="border-b border-slate-200 dark:border-slate-700 text-xs text-slate-500 bg-slate-100/50 dark:bg-slate-800/50">
-                        <th className="px-4 py-3 font-medium">Conta</th>
-                        <th className="px-4 py-3 font-medium">Descrição</th>
-                        <th className="px-4 py-3 font-medium">Tipo</th>
-                      </tr>
-                    </thead>
-                    <tbody className="text-sm">
-                      <tr className="border-b border-slate-100 dark:border-slate-800/50">
-                        <td className="px-4 py-3 font-mono text-slate-600 dark:text-slate-400">
-                          11
-                        </td>
-                        <td className="px-4 py-3 font-bold text-slate-900 dark:text-white">
-                          Imobilizações Corpóreas
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="px-2 py-1 bg-slate-100 dark:bg-slate-700 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-300">
-                            Activo
-                          </span>
-                        </td>
-                      </tr>
-                      <tr className="border-b border-slate-100 dark:border-slate-800/50">
-                        <td className="px-4 py-3 font-mono text-slate-600 dark:text-slate-400">
-                          21
-                        </td>
-                        <td className="px-4 py-3 font-bold text-slate-900 dark:text-white">
-                          Mercadorias
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="px-2 py-1 bg-slate-100 dark:bg-slate-700 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-300">
-                            Activo
-                          </span>
-                        </td>
-                      </tr>
-                      <tr className="border-b border-slate-100 dark:border-slate-800/50">
-                        <td className="px-4 py-3 font-mono text-slate-600 dark:text-slate-400">
-                          31
-                        </td>
-                        <td className="px-4 py-3 font-bold text-slate-900 dark:text-white">
-                          Clientes
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="px-2 py-1 bg-slate-100 dark:bg-slate-700 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-300">
-                            Activo
-                          </span>
-                        </td>
-                      </tr>
-                      <tr className="border-b border-slate-100 dark:border-slate-800/50">
-                        <td className="px-4 py-3 font-mono text-slate-600 dark:text-slate-400">
-                          32
-                        </td>
-                        <td className="px-4 py-3 font-bold text-slate-900 dark:text-white">
-                          Fornecedores
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="px-2 py-1 bg-amber-50 dark:bg-amber-950/20 rounded-lg text-xs font-semibold text-amber-700 dark:text-amber-400">
-                            Passivo
-                          </span>
-                        </td>
-                      </tr>
-                      <tr className="border-b border-slate-100 dark:border-slate-800/50 bg-slate-50/40 dark:bg-slate-900/10 font-bold">
-                        <td className="px-4 py-3 font-mono text-slate-600 dark:text-slate-400">
-                          35
-                        </td>
-                        <td className="px-4 py-3 font-black text-slate-900 dark:text-white">
-                          Estado e Outros Entes Públicos
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="px-2 py-1 bg-amber-50 dark:bg-amber-950/20 rounded-lg text-xs font-semibold text-amber-700 dark:text-amber-400">
-                            Passivo
-                          </span>
-                        </td>
-                      </tr>
-                      <tr className="border-b border-slate-100 dark:border-slate-800/50 text-xs">
-                        <td className="px-4 py-2 pl-8 font-mono text-slate-500">
-                          35.1
-                        </td>
-                        <td className="px-4 py-2 pl-8 text-slate-700 dark:text-slate-300">
-                          ↳ Estado (IVA a Pagar)
-                        </td>
-                        <td className="px-4 py-2">
-                          <span className="px-2 py-0.5 bg-amber-50/50 dark:bg-amber-950/10 rounded-md text-[10px] text-amber-600 dark:text-amber-400">
-                            Passivo
-                          </span>
-                        </td>
-                      </tr>
-                      <tr className="border-b border-slate-100 dark:border-slate-800/50 text-xs">
-                        <td className="px-4 py-2 pl-8 font-mono text-slate-500">
-                          35.2
-                        </td>
-                        <td className="px-4 py-2 pl-8 text-slate-700 dark:text-slate-300">
-                          ↳ Estado (IVA a Recuperar)
-                        </td>
-                        <td className="px-4 py-2">
-                          <span className="px-2 py-0.5 bg-slate-50/50 dark:bg-slate-700/50 rounded-md text-[10px] text-slate-600 dark:text-slate-400">
-                            Activo
-                          </span>
-                        </td>
-                      </tr>
-                      <tr className="border-b border-slate-100 dark:border-slate-800/50 text-xs">
-                        <td className="px-4 py-2 pl-8 font-mono text-slate-500">
-                          35.3
-                        </td>
-                        <td className="px-4 py-2 pl-8 text-slate-700 dark:text-slate-300">
-                          ↳ Estado (Retenções Sofridas)
-                        </td>
-                        <td className="px-4 py-2">
-                          <span className="px-2 py-0.5 bg-slate-50/50 dark:bg-slate-700/50 rounded-md text-[10px] text-slate-600 dark:text-slate-400">
-                            Activo
-                          </span>
-                        </td>
-                      </tr>
-                      <tr className="border-b border-slate-100 dark:border-slate-800/50 text-xs">
-                        <td className="px-4 py-2 pl-8 font-mono text-slate-500">
-                          35.4
-                        </td>
-                        <td className="px-4 py-2 pl-8 text-slate-700 dark:text-slate-300">
-                          ↳ Estado (Retenções de Terceiros a Entregar)
-                        </td>
-                        <td className="px-4 py-2">
-                          <span className="px-2 py-0.5 bg-amber-50/50 dark:bg-amber-950/10 rounded-md text-[10px] text-amber-600 dark:text-amber-400">
-                            Passivo
-                          </span>
-                        </td>
-                      </tr>
-                      <tr className="border-b border-slate-100 dark:border-slate-800/50 text-xs">
-                        <td className="px-4 py-2 pl-8 font-mono text-slate-500">
-                          35.5
-                        </td>
-                        <td className="px-4 py-2 pl-8 text-slate-700 dark:text-slate-300">
-                          ↳ Estado (Imposto Industrial a Pagar)
-                        </td>
-                        <td className="px-4 py-2">
-                          <span className="px-2 py-0.5 bg-amber-50/50 dark:bg-amber-950/10 rounded-md text-[10px] text-amber-600 dark:text-amber-400">
-                            Passivo
-                          </span>
-                        </td>
-                      </tr>
-                      <tr className="border-b border-slate-100 dark:border-slate-800/50 text-xs">
-                        <td className="px-4 py-2 pl-8 font-mono text-slate-500">
-                          35.6
-                        </td>
-                        <td className="px-4 py-2 pl-8 text-slate-700 dark:text-slate-300">
-                          ↳ Estado (INSS a Pagar)
-                        </td>
-                        <td className="px-4 py-2">
-                          <span className="px-2 py-0.5 bg-amber-50/50 dark:bg-amber-950/10 rounded-md text-[10px] text-amber-600 dark:text-amber-400">
-                            Passivo
-                          </span>
-                        </td>
-                      </tr>
-                      <tr className="border-b border-slate-100 dark:border-slate-800/50">
-                        <td className="px-4 py-3 font-mono text-slate-600 dark:text-slate-400">
-                          43
-                        </td>
-                        <td className="px-4 py-3 font-bold text-slate-900 dark:text-white">
-                          Depósitos em Bancos
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="px-2 py-1 bg-slate-100 dark:bg-slate-700 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-300">
-                            Activo
-                          </span>
-                        </td>
-                      </tr>
-                      <tr className="border-b border-slate-100 dark:border-slate-800/50">
-                        <td className="px-4 py-3 font-mono text-slate-600 dark:text-slate-400">
-                          51
-                        </td>
-                        <td className="px-4 py-3 font-bold text-slate-900 dark:text-white">
-                          Capital Social
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="px-2 py-1 bg-indigo-50 dark:bg-indigo-950/20 rounded-lg text-xs font-semibold text-indigo-700 dark:text-indigo-400">
-                            Capital Próprio
-                          </span>
-                        </td>
-                      </tr>
-                      <tr className="border-b border-slate-100 dark:border-slate-800/50">
-                        <td className="px-4 py-3 font-mono text-slate-600 dark:text-slate-400">
-                          59
-                        </td>
-                        <td className="px-4 py-3 font-bold text-slate-900 dark:text-white">
-                          Resultados Transitados
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="px-2 py-1 bg-indigo-50 dark:bg-indigo-950/20 rounded-lg text-xs font-semibold text-indigo-700 dark:text-indigo-400">
-                            Capital Próprio
-                          </span>
-                        </td>
-                      </tr>
-                      <tr className="border-b border-slate-100 dark:border-slate-800/50">
-                        <td className="px-4 py-3 font-mono text-slate-600 dark:text-slate-400">
-                          62
-                        </td>
-                        <td className="px-4 py-3 font-bold text-slate-900 dark:text-white">
-                          Fornecimentos e Serv. Terceiros
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="px-2 py-1 bg-red-50 text-red-600 dark:bg-red-900/20 dark:text-red-400 rounded-lg text-xs font-semibold">
-                            Gasto
-                          </span>
-                        </td>
-                      </tr>
-                      <tr className="border-b border-slate-100 dark:border-slate-800/50">
-                        <td className="px-4 py-3 font-mono text-slate-600 dark:text-slate-400">
-                          64
-                        </td>
-                        <td className="px-4 py-3 font-bold text-slate-900 dark:text-white">
-                          Gastos com o Pessoal
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="px-2 py-1 bg-red-50 text-red-600 dark:bg-red-900/20 dark:text-red-400 rounded-lg text-xs font-semibold">
-                            Gasto
-                          </span>
-                        </td>
-                      </tr>
-                      <tr className="border-b border-slate-100 dark:border-slate-800/50">
-                        <td className="px-4 py-3 font-mono text-slate-600 dark:text-slate-400">
-                          72
-                        </td>
-                        <td className="px-4 py-3 font-bold text-slate-900 dark:text-white">
-                          Prestações de Serviços (Receitas)
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="px-2 py-1 bg-emerald-50 text-emerald-600 dark:bg-emerald-900/20 dark:text-emerald-400 rounded-lg text-xs font-semibold">
-                            Rendimento
-                          </span>
-                        </td>
-                      </tr>
-                      <tr className="border-b border-slate-100 dark:border-slate-800/50">
-                        <td className="px-4 py-3 font-mono text-slate-600 dark:text-slate-400">
-                          81
-                        </td>
-                        <td className="px-4 py-3 font-bold text-slate-900 dark:text-white">
-                          Resultado Líquido do Exercício
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="px-2 py-1 bg-indigo-50 dark:bg-indigo-950/20 rounded-lg text-xs font-semibold text-indigo-700 dark:text-indigo-400">
-                            Capital Próprio
-                          </span>
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
+          {(accountingTab === "diario" || accountingTab === "razao") && (
+            <JournalLedgerPanel
+              mode={accountingTab}
+              invoices={invoices}
+              supplierInvoices={supplierInvoices}
+              transactions={transactions}
+              payrolls={payrolls}
+              companyInfo={companyInfo}
+              pgcAccounts={pgcAccounts}
+              journalEntries={journalEntries}
+              accountingPeriods={accountingPeriods}
+              fiscalYearClosings={fiscalYearClosings}
+              selectedPeriod={accountingPeriod}
+              onCreateJournalEntry={onCreateJournalEntry}
+              onReverseJournalEntry={onReverseJournalEntry}
+            />
           )}
 
           {accountingTab === "balancete" && (
@@ -5337,22 +4929,8 @@ export function FinanceView({
                   </p>
                   <p className="text-lg font-bold text-emerald-600 dark:text-emerald-400">
                     Kz {(() => {
-                      const assetsSum = 
-                        (balanceteData.rows.find(r => r.code === "11")?.saldoAcumuladoDevedor || 0) +
-                        (balanceteData.rows.find(r => r.code === "21")?.saldoAcumuladoDevedor || 0) +
-                        (balanceteData.rows.find(r => r.code === "31")?.saldoAcumuladoDevedor || 0) +
-                        (balanceteData.rows.find(r => r.code === "35.2")?.saldoAcumuladoDevedor || 0) +
-                        (balanceteData.rows.find(r => r.code === "35.3")?.saldoAcumuladoDevedor || 0) +
-                        (balanceteData.rows.find(r => r.code === "43")?.saldoAcumuladoDevedor || 0);
-
-                      const liabilitiesSum = 
-                        (balanceteData.rows.find(r => r.code === "32")?.saldoAcumuladoCredor || 0) +
-                        (balanceteData.rows.find(r => r.code === "35.1")?.saldoAcumuladoCredor || 0) +
-                        (balanceteData.rows.find(r => r.code === "35.4")?.saldoAcumuladoCredor || 0) +
-                        (balanceteData.rows.find(r => r.code === "35.5")?.saldoAcumuladoCredor || 0) +
-                        (balanceteData.rows.find(r => r.code === "35.6")?.saldoAcumuladoCredor || 0);
-
-                      return safeFmt(assetsSum - liabilitiesSum);
+                      const bs = computeBalanceSheet({ trialBalanceRows: balanceteData.rows });
+                      return safeFmt(bs.totalActivo - bs.totalPassivo);
                     })()}
                   </p>
                 </div>
@@ -5459,6 +5037,91 @@ export function FinanceView({
                 </div>
               </div>
             </div>
+          )}
+
+          {accountingTab === "fornecedores" && (
+            <SupplierInvoicesPanel
+              supplierInvoices={supplierInvoices}
+              suppliers={suppliers}
+              financialAccounts={financialAccounts}
+              accountingPeriods={accountingPeriods}
+              accountingPeriod={accountingPeriod}
+              companyInfo={companyInfo}
+              onCreateSupplierInvoice={onCreateSupplierInvoice}
+              onPaySupplierInvoice={onPaySupplierInvoice}
+              onAnnulSupplierInvoice={onAnnulSupplierInvoice}
+            />
+          )}
+
+          {accountingTab === "aging" && (
+            <AgingReportPanel
+              invoices={invoices}
+              clients={clients}
+              supplierInvoices={supplierInvoices}
+            />
+          )}
+
+          {accountingTab === "fecho" && (
+            <AccountingPeriodsPanel
+              accountingPeriods={accountingPeriods}
+              invoices={invoices}
+              transactions={transactions}
+              payrolls={payrolls}
+              supplierInvoices={supplierInvoices}
+              currentUserRole={currentUserRole}
+              isSuperAdmin={Boolean(currentUser?.isSuperAdmin)}
+              onToggleAccountingPeriod={onToggleAccountingPeriod}
+            />
+          )}
+
+          {accountingTab === "balanco" && (
+            <BalanceSheetClosingPanel
+              invoices={invoices}
+              supplierInvoices={supplierInvoices}
+              transactions={transactions}
+              payrolls={payrolls}
+              companyInfo={companyInfo}
+              pgcAccounts={pgcAccounts}
+              journalEntries={journalEntries}
+              fiscalYearClosings={fiscalYearClosings}
+              balancetePeriod={balancetePeriod}
+              currentUserRole={currentUserRole}
+              isSuperAdmin={Boolean(currentUser?.isSuperAdmin)}
+              onCloseFiscalYear={onCloseFiscalYear}
+              onRevertFiscalYear={onRevertFiscalYear}
+            />
+          )}
+
+          {accountingTab === "dr_pgc" && (
+            <IncomeStatementPgcPanel
+              invoices={invoices}
+              supplierInvoices={supplierInvoices}
+              transactions={transactions}
+              payrolls={payrolls}
+              journalEntries={journalEntries}
+              pgcAccounts={pgcAccounts}
+              companyInfo={companyInfo}
+              defaultPeriod={accountingPeriod}
+            />
+          )}
+
+          {accountingTab === "auditoria" && (
+            <FixedAssetsAuditPanel
+              invoices={invoices}
+              supplierInvoices={supplierInvoices}
+              transactions={transactions}
+              payrolls={payrolls}
+              financialAccounts={financialAccounts}
+              inventoryItems={inventoryItems}
+              journalEntries={journalEntries}
+              pgcAccounts={pgcAccounts}
+              accountingPeriods={accountingPeriods}
+              fiscalYearClosings={fiscalYearClosings}
+              companyInfo={companyInfo}
+              selectedPeriod={accountingPeriod}
+              onCreateJournalEntry={onCreateJournalEntry}
+              onNavigateTab={(t) => setAccountingTab(t as any)}
+            />
           )}
         </section>
       ) : activeSubTab === "reconciliation" ? (

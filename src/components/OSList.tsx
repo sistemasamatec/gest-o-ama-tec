@@ -21,10 +21,6 @@ import { Card } from "../ui/Card";
 import { Badge } from "../ui/Badge";
 import { DenseTable } from "../ui/DenseTable";
 import { useAuth } from "../contexts/AuthContext";
-import {
-  handleDownloadServiceOrderPDF,
-  shareOrSendDocumentWithPDF,
-} from "../lib/pdfUtils";
 
 interface OSListProps {
   orders?: ServiceOrder[];
@@ -501,6 +497,7 @@ export function OSList({
                         onClick={async () => {
                           const message = `Olá, ${client.name}! Esperamos que o seu equipamento (${row.equipmentType}) esteja a funcionar perfeitamente. Em anexo enviamos o comprovativo da Ordem de Serviço concluída. Diga-nos se precisar de mais assistência ou agende uma revisão!`;
                           try {
+                            const { handleDownloadServiceOrderPDF, shareOrSendDocumentWithPDF } = await import("../lib/pdfUtils");
                             const blob = await handleDownloadServiceOrderPDF(row, client, companyInfo || ({} as any), "blob");
                             if (blob) {
                               const sanitizedId = (row.osNumber || row.id).replace(/[\/\\?%*:|"<>]/g, '_');

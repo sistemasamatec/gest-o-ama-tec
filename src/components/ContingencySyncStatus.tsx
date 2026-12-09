@@ -6,10 +6,16 @@ export const ContingencySyncStatus: React.FC = () => {
   const [contingencyCount, setContingencyCount] = useState<number>(0);
   const [syncing, setSyncing] = useState(false);
   const [lastSync, setLastSync] = useState<string | null>(null);
-  const queue = new OfflineQueue();
+  const queueRef = React.useRef<OfflineQueue | null>(null);
+  const getQueue = () => {
+    if (!queueRef.current) queueRef.current = new OfflineQueue();
+    return queueRef.current;
+  };
   
   const refreshCount = async () => {
+    if (typeof document !== "undefined" && document.hidden) return;
     try {
+      const queue = getQueue();
       await queue.init();
       const items = await queue.getPendingContingency();
       setContingencyCount(items.length);
@@ -22,21 +28,27 @@ export const ContingencySyncStatus: React.FC = () => {
     refreshCount();
     
     // Interval to refresh count of pending items
-    const interval = setInterval(refreshCount, 5000);
+    const interval = setInterval(refreshCount, 30000);
 
     const handleOnline = () => {
       checkAndSync();
     };
+    const handleVisibility = () => {
+      if (!document.hidden) void refreshCount();
+    };
 
     // Monitor online status
     window.addEventListener("online", handleOnline);
+    document.addEventListener("visibilitychange", handleVisibility);
     return () => {
       clearInterval(interval);
       window.removeEventListener("online", handleOnline);
+      document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, []);
   
   const checkAndSync = async () => {
+    const queue = getQueue();
     await queue.init();
     const items = await queue.getPendingContingency();
     if (items.length === 0) return;

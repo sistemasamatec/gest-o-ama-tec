@@ -272,7 +272,7 @@ export interface SidebarProps {
   onQuickAction?: (action: "new_os" | "new_schedule" | "settings") => void;
 }
 
-export function Sidebar({
+export const Sidebar = React.memo(function Sidebar({
   activeTab,
   setActiveTab,
   setViewState,
@@ -447,20 +447,18 @@ export function Sidebar({
       </AnimatePresence>
 
       {/* Glassy Floating Sidebar Container */}
-      <motion.aside
-        initial={false}
-        animate={{
-          x: sidebarX,
-          width: sidebarWidth,
-          opacity: sidebarOpacity,
-        }}
+      <aside
         onMouseEnter={() => isDesktop && setIsHovered(true)}
         onMouseLeave={() => isDesktop && setIsHovered(false)}
-        transition={{ type: "spring", stiffness: 360, damping: 34 }}
-        className={`fixed lg:static inset-y-0 left-0 z-50 flex flex-col overflow-hidden backdrop-blur-2xl transition-colors duration-300 max-h-[100dvh] lg:my-2.5 lg:ml-2.5 lg:h-[calc(100dvh-1.25rem)] rounded-r-[26px] lg:rounded-[26px] border ${
+        style={{
+          width: sidebarWidth,
+          transform: `translate3d(${sidebarX}px, 0, 0)`,
+          opacity: sidebarOpacity,
+        }}
+        className={`fixed lg:static inset-y-0 left-0 z-50 flex flex-col overflow-hidden backdrop-blur-md transition-[width,transform,opacity,background-color,border-color] duration-200 ease-out max-h-[100dvh] lg:my-2.5 lg:ml-2.5 lg:h-[calc(100dvh-1.25rem)] rounded-r-[26px] lg:rounded-[26px] border shrink-0 ${
           darkMode
-            ? "bg-[#111827]/78 border-white/12 text-slate-100 shadow-[0_20px_50px_rgba(2,6,23,0.65),inset_0_1px_0_rgba(255,255,255,0.12)]"
-            : "bg-white/82 border-slate-200/80 text-slate-900 shadow-[0_18px_45px_rgba(15,23,42,0.10),inset_0_1px_0_rgba(255,255,255,0.85)]"
+            ? "bg-[#111827]/86 border-white/12 text-slate-100 shadow-[0_20px_50px_rgba(2,6,23,0.65),inset_0_1px_0_rgba(255,255,255,0.12)]"
+            : "bg-white/88 border-slate-200/80 text-slate-900 shadow-[0_18px_45px_rgba(15,23,42,0.10),inset_0_1px_0_rgba(255,255,255,0.85)]"
         }`}
       >
         {/* Subtle Glass Specular Gradient Backdrop */}
@@ -476,19 +474,14 @@ export function Sidebar({
         <div className="relative z-10 flex flex-col h-full w-full">
           {/* Header Zone */}
           <div
-            className={`px-3.5 pt-3.5 pb-3 mobile-landscape-compact flex items-center border-b transition-all duration-300 ${
+            className={`px-3.5 pt-3.5 pb-3 mobile-landscape-compact flex items-center border-b transition-colors duration-200 ${
               darkMode ? "border-white/10" : "border-slate-200/70"
             } ${!isExpanded && isDesktop ? "flex-col justify-center gap-2.5" : "justify-between gap-2"}`}
           >
             <div className={`flex items-center min-w-0 ${!isExpanded && isDesktop ? "justify-center" : "gap-2.5"}`}>
               <Logo size="small" className="shrink-0 shadow-sm shadow-cyan-500/15" />
               {(isExpanded || !isDesktop) && (
-                <motion.div
-                  initial={{ opacity: 0, width: 0 }}
-                  animate={{ opacity: 1, width: "auto" }}
-                  exit={{ opacity: 0, width: 0 }}
-                  className="overflow-hidden whitespace-nowrap min-w-0"
-                >
+                <div className="overflow-hidden whitespace-nowrap min-w-0">
                   <h1
                     className={`text-xs font-black uppercase tracking-tight truncate ${
                       darkMode ? "text-white" : "text-slate-900"
@@ -499,7 +492,7 @@ export function Sidebar({
                   <p className="text-[9px] font-bold text-brand-accent uppercase tracking-wider truncate">
                     Gestão Profissional
                   </p>
-                </motion.div>
+                </div>
               )}
             </div>
 
@@ -1113,7 +1106,7 @@ export function Sidebar({
             </button>
           </div>
         </div>
-      </motion.aside>
+      </aside>
     </>
   );
-}
+});

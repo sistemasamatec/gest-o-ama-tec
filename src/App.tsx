@@ -66,33 +66,17 @@ import {
   Edit2,
   Truck,
 } from "lucide-react";
-import {
-  ResponsiveContainer,
-  AreaChart,
-  Area,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  Legend,
-  BarChart,
-  Bar,
-  Cell,
-  PieChart,
-  Pie,
-} from "recharts";
-import { motion, AnimatePresence } from "motion/react";
-import * as XLSX from "xlsx";
-import { Dashboard, DashboardSkeleton } from "./components/Dashboard";
-import { MyOSOfToday } from "./components/MyOSOfToday";
-import { CRMView } from "./components/CRMView";
-import { LeadModal } from "./components/LeadModal";
-import { LeadDetailModal } from "./components/LeadDetailModal";
 import { lazyWithRetry } from "./lib/lazyWithRetry";
-import { ClientsList } from "./components/ClientsList";
-import { EquipmentList } from "./components/EquipmentList";
-import { EquipmentDetail } from "./components/EquipmentDetail";
-import { OSList } from "./components/OSList";
+import { DashboardSkeleton } from "./components/DashboardSkeleton";
+const Dashboard = lazyWithRetry(() => import("./components/Dashboard"), "Dashboard");
+const MyOSOfToday = lazyWithRetry(() => import("./components/MyOSOfToday"), "MyOSOfToday");
+const CRMView = lazyWithRetry(() => import("./components/CRMView"), "CRMView");
+const LeadModal = lazyWithRetry(() => import("./components/LeadModal"), "LeadModal");
+const LeadDetailModal = lazyWithRetry(() => import("./components/LeadDetailModal"), "LeadDetailModal");
+const ClientsList = lazyWithRetry(() => import("./components/ClientsList"), "ClientsList");
+const EquipmentList = lazyWithRetry(() => import("./components/EquipmentList"), "EquipmentList");
+const EquipmentDetail = lazyWithRetry(() => import("./components/EquipmentDetail"), "EquipmentDetail");
+const OSList = lazyWithRetry(() => import("./components/OSList"), "OSList");
 const AuditLogView = lazyWithRetry(() => import("./components/AuditLogView"), "AuditLogView");
 const ProcurementView = lazyWithRetry(() => import("./components/ProcurementView"), "ProcurementView");
 const AnalyticsView = lazyWithRetry(() => import("./components/AnalyticsView"), "AnalyticsView");
@@ -102,63 +86,53 @@ const MyLeavesView = lazyWithRetry(() => import("./components/MyLeavesView"), "M
 import { Sidebar, ALL_TABS } from "./components/Sidebar";
 import { Header } from "./ui/Header";
 import { OfflineQueue } from "./lib/agt/offlineQueue";
-import { SyncPanel } from "./components/SyncPanel";
-import { PayrollPreviewModal } from "./components/PayrollPreviewModal";
-import { DocumentPreviewModal } from "./components/DocumentPreviewModal";
-import { StockList } from "./components/StockList";
-import { StockHistoryModal } from "./components/StockHistoryModal";
-import { StockAdjustModal } from "./components/StockAdjustModal";
+const SyncPanel = lazyWithRetry(() => import("./components/SyncPanel"), "SyncPanel");
+const PayrollPreviewModal = lazyWithRetry(() => import("./components/PayrollPreviewModal"), "PayrollPreviewModal");
+const DocumentPreviewModal = lazyWithRetry(() => import("./components/DocumentPreviewModal"), "DocumentPreviewModal");
+const StockList = lazyWithRetry(() => import("./components/StockList"), "StockList");
+const StockHistoryModal = lazyWithRetry(() => import("./components/StockHistoryModal"), "StockHistoryModal");
+const StockAdjustModal = lazyWithRetry(() => import("./components/StockAdjustModal"), "StockAdjustModal");
 const AttendanceView = lazyWithRetry(() => import("./components/AttendanceView"), "AttendanceView");
 const GeoTimeTrackingView = lazyWithRetry(() => import("./components/GeoTimeTrackingView"), "GeoTimeTrackingView");
 const MarketZoneIntelligenceView = lazyWithRetry(() => import("./components/MarketZoneIntelligenceView"), "MarketZoneIntelligenceView");
 const FinanceView = lazyWithRetry(() => import("./components/FinanceView"), "FinanceView");
-import { AiDiagnosticModal } from "./components/AiDiagnosticModal";
-import { AiFinanceModal } from "./components/AiFinanceModal";
-import { AiManagerModal } from "./components/AiManagerModal";
-import { AiHRModal } from "./components/AiHRModal";
+const AiDiagnosticModal = lazyWithRetry(() => import("./components/AiDiagnosticModal"), "AiDiagnosticModal");
+const AiFinanceModal = lazyWithRetry(() => import("./components/AiFinanceModal"), "AiFinanceModal");
+const AiManagerModal = lazyWithRetry(() => import("./components/AiManagerModal"), "AiManagerModal");
+const AiHRModal = lazyWithRetry(() => import("./components/AiHRModal"), "AiHRModal");
 import { Logo } from "./components/Logo";
-import { UsersList } from "./components/UsersList";
-import { LoginView } from "./components/LoginView";
-import { ClientWelcomeHub } from "./components/ClientWelcomeHub";
-import { ClientPortalView } from "./components/ClientPortalView";
-import { PartnerPortalView } from "./components/connect/PartnerPortalView";
+const UsersList = lazyWithRetry(() => import("./components/UsersList"), "UsersList");
+const LoginView = lazyWithRetry(() => import("./components/LoginView"), "LoginView");
+const ClientWelcomeHub = lazyWithRetry(() => import("./components/ClientWelcomeHub"), "ClientWelcomeHub");
+const ClientPortalView = lazyWithRetry(() => import("./components/ClientPortalView"), "ClientPortalView");
+const PartnerPortalView = lazyWithRetry(() => import("./components/connect/PartnerPortalView"), "PartnerPortalView");
 const PortalManagementView = lazyWithRetry(() => import("./components/PortalManagementView"), "PortalManagementView");
 const ConnectView = lazyWithRetry(() => import("./components/connect/ConnectView"), "ConnectView");
-import { PublicConnectPage } from "./components/connect/PublicConnectPage";
-import { PublicMarketplacePage } from "./components/connect/PublicMarketplacePage";
-import { PublicBookingPage } from "./components/portal/PublicBookingPage";
-import { PurchaseModal } from "./components/PurchaseModal";
-import { InviteView } from "./components/InviteView";
-import { ScrapToPartsModal } from "./components/ScrapToPartsModal";
-import { TechnicalReportModal } from "./components/TechnicalReportModal";
-import { InvoiceGenerationModal } from "./components/InvoiceGenerationModal";
-import { AddForm } from "./components/AddForm";
+const PublicConnectPage = lazyWithRetry(() => import("./components/connect/PublicConnectPage"), "PublicConnectPage");
+const PublicMarketplacePage = lazyWithRetry(() => import("./components/connect/PublicMarketplacePage"), "PublicMarketplacePage");
+const PublicBookingPage = lazyWithRetry(() => import("./components/portal/PublicBookingPage"), "PublicBookingPage");
+const PurchaseModal = lazyWithRetry(() => import("./components/PurchaseModal"), "PurchaseModal");
+const InviteView = lazyWithRetry(() => import("./components/InviteView"), "InviteView");
+const ScrapToPartsModal = lazyWithRetry(() => import("./components/ScrapToPartsModal"), "ScrapToPartsModal");
+const TechnicalReportModal = lazyWithRetry(() => import("./components/TechnicalReportModal"), "TechnicalReportModal");
+const InvoiceGenerationModal = lazyWithRetry(() => import("./components/InvoiceGenerationModal"), "InvoiceGenerationModal");
+const AddForm = lazyWithRetry(() => import("./components/AddForm"), "AddForm");
 const OfficialDocumentsView = lazyWithRetry(() => import("./components/OfficialDocumentsView"), "OfficialDocumentsView");
 const InternalInventoryView = lazyWithRetry(() => import("./components/InternalInventoryView"), "InternalInventoryView");
 const InternalDocumentsView = lazyWithRetry(() => import("./components/InternalDocumentsView"), "InternalDocumentsView");
-import {
-  handleDownloadInvoicePDF,
-  handleDownloadTechnicalReportPDF,
-  handleDownloadPayrollPDF,
-  handleDownloadDREPDF,
-  handleDownloadInventoryPDF,
-  handleDownloadServiceOrderPDF,
-  drawAmaTecLogo,
-  formatCurrencyToWords,
-  formatInvoiceId,
-  shareOrSendDocumentWithPDF,
-} from "./lib/pdfUtils";
+let pdfUtilsPromise: Promise<typeof import("./lib/pdfUtils")> | null = null;
+const loadPdfUtils = () => (pdfUtilsPromise ??= import("./lib/pdfUtils"));
 import {
   getInvoiceNextSequence,
   generateInvoiceSecurityData,
   getCompanyPrefix,
   reserveNextInvoiceNumberInTransaction,
 } from "./lib/agtUtils";
-import { OSDetail } from "./components/OSDetail";
-import { ClientDetail } from "./components/ClientDetail";
-import { DirectInvoiceModal } from "./components/DirectInvoiceModal";
-import { CreditDebitNoteModal } from "./components/CreditDebitNoteModal";
-import { ConvertProformaModal } from "./components/ConvertProformaModal";
+const OSDetail = lazyWithRetry(() => import("./components/OSDetail"), "OSDetail");
+const ClientDetail = lazyWithRetry(() => import("./components/ClientDetail"), "ClientDetail");
+const DirectInvoiceModal = lazyWithRetry(() => import("./components/DirectInvoiceModal"), "DirectInvoiceModal");
+const CreditDebitNoteModal = lazyWithRetry(() => import("./components/CreditDebitNoteModal"), "CreditDebitNoteModal");
+const ConvertProformaModal = lazyWithRetry(() => import("./components/ConvertProformaModal"), "ConvertProformaModal");
 import { convertProformaToFinalInvoice } from "./lib/proformaConversion";
 import { PwaUpdateToast } from "./components/PwaUpdateToast";
 import { OfflineIndicator } from "./components/OfflineIndicator";
@@ -177,8 +151,8 @@ const HRView = lazyWithRetry(() => import("./components/HRView"), "HRView");
 const OccupationalHealthView = lazyWithRetry(() => import("./components/OccupationalHealthView"), "OccupationalHealthView");
 const EmployeeDetailView = lazyWithRetry(() => import("./components/hr/EmployeeDetailView"), "EmployeeDetailView");
 const EmployeePortalView = lazyWithRetry(() => import("./components/hr/EmployeePortalView"), "EmployeePortalView");
-import { EmployeeForm } from "./components/EmployeeForm";
-import { MaintenanceContractsView } from "./components/MaintenanceContractsView";
+const EmployeeForm = lazyWithRetry(() => import("./components/EmployeeForm"), "EmployeeForm");
+const MaintenanceContractsView = lazyWithRetry(() => import("./components/MaintenanceContractsView"), "MaintenanceContractsView");
 import {
   calculatePayrollDetailed,
   gatherEmployeeMonthInputs,
@@ -251,8 +225,26 @@ import {
   SocialPublication,
   RecruitmentNotificationTemplate,
   RecruitmentCommunication,
+  SupplierInvoice,
+  AccountingPeriodLock,
+  PGCAccount,
+  JournalEntry,
+  JournalEntryLine,
+  FiscalYearClosing,
 } from "./types";
-import { ScheduleFormModal } from "./components/schedules/ScheduleFormModal";
+import {
+  calculateSupplierInvoiceTotals,
+  findClosedPeriodLock,
+} from "./lib/accountingFase2";
+import { extractDateYmd } from "./lib/accountingFase1";
+import {
+  computeYearEndClosingSummary,
+  inferAccountClassAndNature,
+  mergePgcChartOfAccounts,
+  validateJournalEntryLines,
+} from "./lib/accountingFase3";
+import { motion, AnimatePresence } from "motion/react";
+const ScheduleFormModal = lazyWithRetry(() => import("./components/schedules/ScheduleFormModal"), "ScheduleFormModal");
 import { convertScheduleToOSUnified } from "./services/schedulingService";
 import { OFFICIAL_COMPANY_INFO, mergeWithOfficialCompanyInfo } from "./config/company";
 import { auth, db, firebaseConfig } from "./firebase";
@@ -324,12 +316,14 @@ const sendWhatsAppNotification = (
 
 // App Component (exportPayrollToExcel imported from ./lib/utils)
 
-const exportAttendanceToExcel = (
+const exportAttendanceToExcel = async (
   attendance: Attendance[],
   employees: Employee[],
 ) => {
+  const XLSX = await import("xlsx");
+  const empById = new Map(employees.map((e) => [e.id, e]));
   const data = attendance.map((a) => {
-    const emp = employees.find((e) => e.id === a.employeeId);
+    const emp = empById.get(a.employeeId);
     return {
       Data: a.date,
       Funcionário: a.employeeName,
@@ -481,19 +475,30 @@ function App() {
 
   useEffect(() => {
     const queue = new OfflineQueue();
-    const updatePendingCount = async () => {
+    const updatePendingCount = async (force = false) => {
+      if (!force && typeof document !== "undefined" && document.hidden) return;
       try {
         await queue.init();
         const items = await queue.getPendingContingency();
-        setPendingInvoicesCount(Array.isArray(items) ? items.length : 0);
+        const nextCount = Array.isArray(items) ? items.length : 0;
+        setPendingInvoicesCount((prev) => (prev === nextCount ? prev : nextCount));
       } catch (err) {
         console.error("Erro ao atualizar contagem de faturas offline:", err);
       }
     };
 
-    updatePendingCount();
-    const interval = setInterval(updatePendingCount, 5000);
-    return () => clearInterval(interval);
+    void updatePendingCount(true);
+    const interval = setInterval(() => void updatePendingCount(false), 30000);
+    const handleRefresh = () => void updatePendingCount(true);
+    window.addEventListener("online", handleRefresh);
+    window.addEventListener("focus", handleRefresh);
+    document.addEventListener("visibilitychange", handleRefresh);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("online", handleRefresh);
+      window.removeEventListener("focus", handleRefresh);
+      document.removeEventListener("visibilitychange", handleRefresh);
+    };
   }, []);
 
   useEffect(() => {
@@ -791,6 +796,20 @@ function App() {
     [allExpenseBudgets, activeBranchId, mainBranchId],
   );
 
+  const [allSupplierInvoices, setAllSupplierInvoices] = useState<SupplierInvoice[]>([]);
+  const supplierInvoices = useMemo(
+    () =>
+      allSupplierInvoices.filter((d) =>
+        isDocInActiveBranch(d, activeBranchId, mainBranchId),
+      ),
+    [allSupplierInvoices, activeBranchId, mainBranchId],
+  );
+
+  const [allAccountingPeriods, setAllAccountingPeriods] = useState<AccountingPeriodLock[]>([]);
+  const [allPgcAccounts, setAllPgcAccounts] = useState<PGCAccount[]>([]);
+  const [allJournalEntries, setAllJournalEntries] = useState<JournalEntry[]>([]);
+  const [allFiscalYearClosings, setAllFiscalYearClosings] = useState<FiscalYearClosing[]>([]);
+
   const [allFinancialAccounts, setAllFinancialAccounts] = useState<FinancialAccount[]>([]);
   const financialAccounts = useMemo(
     () =>
@@ -965,9 +984,9 @@ function App() {
       (viewState.type !== "detail" && viewState.type !== "edit") ||
       !viewState.id
     ) {
-      setResolvedExternalOrder(null);
-      setResolvedExternalClient(null);
-      setResolvingExternalOrder(false);
+      setResolvedExternalOrder((prev) => (prev === null ? prev : null));
+      setResolvedExternalClient((prev) => (prev === null ? prev : null));
+      setResolvingExternalOrder((prev) => (prev === false ? prev : false));
       return;
     }
 
@@ -1159,27 +1178,92 @@ function App() {
     }
   };
 
+  const currentRoleNormalized = (currentUserData?.role || "").trim().toLowerCase();
+  const currentUid = currentUserData?.uid || user?.uid || currentUserData?.id || "";
+
+  const canReadLeads = ["admin", "gerente", "gestor", "vendedor", "atendente"].includes(currentRoleNormalized);
+  const canReadClients = ["admin", "gerente", "gestor", "vendedor", "atendente", "financeiro", "tecnico", "caixa"].includes(currentRoleNormalized);
+  const canReadStockAndEquipment = ["admin", "gerente", "gestor", "tecnico", "vendedor", "caixa"].includes(currentRoleNormalized);
+  const canReadOrdersAndSchedules = ["admin", "gerente", "gestor", "tecnico", "vendedor", "atendente", "caixa"].includes(currentRoleNormalized);
+  const canReadHR = ["admin", "gerente", "gestor", "rh"].includes(currentRoleNormalized);
+  const canReadFinance = ["admin", "gerente", "financeiro"].includes(currentRoleNormalized);
+  const canReadAdminGerente = ["admin", "gerente", "gestor"].includes(currentRoleNormalized);
+  const canReadAudit = currentRoleNormalized === "admin";
+  const isStaffRole = canReadClients || canReadHR || canReadAdminGerente;
+
+  const accountingPeriods = useMemo(
+    () =>
+      allAccountingPeriods.filter(
+        (d) =>
+          !d.companyId ||
+          !currentUserData?.companyId ||
+          d.companyId === currentUserData.companyId,
+      ),
+    [allAccountingPeriods, currentUserData?.companyId],
+  );
+
+  const pgcAccounts = useMemo(
+    () =>
+      allPgcAccounts.filter(
+        (d) =>
+          !d.companyId ||
+          !currentUserData?.companyId ||
+          d.companyId === currentUserData.companyId,
+      ),
+    [allPgcAccounts, currentUserData?.companyId],
+  );
+
+  const journalEntries = useMemo(
+    () =>
+      allJournalEntries.filter((d) =>
+        isDocInActiveBranch(d, activeBranchId, mainBranchId),
+      ),
+    [allJournalEntries, activeBranchId, mainBranchId],
+  );
+
+  const fiscalYearClosings = useMemo(
+    () =>
+      allFiscalYearClosings.filter(
+        (d) =>
+          !d.companyId ||
+          !currentUserData?.companyId ||
+          d.companyId === currentUserData.companyId,
+      ),
+    [allFiscalYearClosings, currentUserData?.companyId],
+  );
+
+  // Boolean module gates so tab switches within the same domain NEVER tear down and re-fetch Firestore listeners
+  const needsStaffDirectory = canReadOrdersAndSchedules || activeTab === "internal_documents" || activeTab === "employee_portal";
+  const needsLeads = ["clients", "crm", "leads"].includes(activeTab);
+  const needsOrdersAndSchedules = ["dashboard", "os", "kanban", "schedules", "bookings", "equipment", "maintenance", "stock", "reports", "invoices", "finance", "clients", "pos", "analytics", "zone_intelligence", "my_leaves", "official_documents", "hr", "attendance", "geo_attendance", "employee_portal"].includes(activeTab);
+  const needsScheduleExtras = ["schedules", "os", "clients"].includes(activeTab) || globalScheduleModal.open;
+  const needsEquipmentCore = ["dashboard", "os", "equipment", "maintenance", "stock", "reports", "clients", "analytics", "bookings"].includes(activeTab);
+  const needsTechReports = ["os", "equipment", "reports", "maintenance"].includes(activeTab);
+  const needsCoreStock = ["dashboard", "stock", "inventory", "ferramentas", "internal_inventory", "pos", "os", "hr", "analytics", "finance", "procurement"].includes(activeTab);
+  const needsPhysicalInventory = ["stock", "inventory", "ferramentas", "internal_inventory"].includes(activeTab);
+  const needsInternalInventory = ["inventory", "ferramentas", "internal_inventory"].includes(activeTab);
+  const needsToolAssignments = ["inventory", "ferramentas", "internal_inventory", "hr"].includes(activeTab);
+  const needsCoreFinance = ["dashboard", "finance", "invoices", "payroll", "analytics", "pos", "os", "clients", "hr"].includes(activeTab);
+  const needsPurchaseOrders = ["dashboard", "finance", "analytics", "procurement", "suppliers", "online_purchases"].includes(activeTab);
+  const needsProcurementExtras = ["procurement", "suppliers", "online_purchases", "finance"].includes(activeTab);
+  const needsPosShifts = ["pos", "finance"].includes(activeTab);
+  const needsHrCoreAndLeaves = ["dashboard", "hr", "rh", "team", "employees", "payroll", "attendance", "geo_attendance", "leave", "my_leaves", "recruitment", "analytics", "finance", "occupational_health", "schedules", "employee_portal"].includes(activeTab);
+  const needsHrStructure = ["hr", "rh", "team", "employees", "payroll", "attendance", "geo_attendance", "occupational_health", "schedules", "employee_portal"].includes(activeTab);
+  const needsHrDetails = ["hr", "rh", "team", "employees", "payroll", "attendance", "geo_attendance", "leave", "analytics", "occupational_health", "employee_portal"].includes(activeTab);
+  const needsEmployeePortalSelf = activeTab === "employee_portal";
+  const needsRecruitment = ["hr", "rh", "recruitment"].includes(activeTab);
+  const needsCommissions = ["hr", "rh", "payroll", "analytics", "finance", "dashboard", "employee_portal"].includes(activeTab);
+  const needsAdminDocs = ["audit", "notifications", "official_documents", "official_docs", "settings", "sync", "admin", "internal_documents"].includes(activeTab);
+
+  // 1-4. Global Session Listeners (Branches, Employees, Notifications, Clients) — stay alive across all tab transitions
   useEffect(() => {
-    if (!user) return;
-    if (!currentUserData) return;
-
-    const role = (currentUserData.role || "").trim().toLowerCase();
-
-    const canReadLeads = ["admin", "gerente", "gestor", "vendedor", "atendente"].includes(role);
-    const canReadClients = ["admin", "gerente", "gestor", "vendedor", "atendente", "financeiro", "tecnico", "caixa"].includes(role);
-    const canReadStockAndEquipment = ["admin", "gerente", "gestor", "tecnico", "vendedor", "caixa"].includes(role);
-    const canReadOrdersAndSchedules = ["admin", "gerente", "gestor", "tecnico", "vendedor", "atendente", "caixa"].includes(role);
-    const canReadHR = ["admin", "gerente", "gestor", "rh"].includes(role);
-    const canReadFinance = ["admin", "gerente", "financeiro"].includes(role);
-    const canReadAdminGerente = ["admin", "gerente", "gestor"].includes(role);
-    const canReadAudit = ["admin"].includes(role);
+    if (!user || !currentUserData) return;
 
     const unsubs: (() => void)[] = [];
 
-    // 1. Branches: authenticated staff (Global)
     unsubs.push(
       onSnapshot(
-        query(collection(db, "branches"), orderBy("createdAt", "desc")),
+        query(collection(db, "branches"), orderBy("createdAt", "desc"), limit(100)),
         (snapshot) => {
           setBranches(
             snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as any),
@@ -1193,8 +1277,6 @@ function App() {
       )
     );
 
-    // 2. Employees: HR & Finance read full docs; non-HR reads own record + sanitized staff_directory
-    const currentUid = currentUserData?.uid || user.uid || currentUserData?.id || "";
     if (canReadHR || canReadFinance) {
       unsubs.push(
         onSnapshot(
@@ -1209,72 +1291,46 @@ function App() {
           (error) => handleAsyncError(error, OperationType.LIST, "employees"),
         )
       );
-    } else if (user) {
-      if (currentUid) {
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "employees"), where("userId", "==", currentUid)),
-            (snapshot) => {
-              setEmployees(
-                snapshot.docs.map(
-                  (doc) => ({ id: doc.id, ...doc.data() }) as Employee,
-                ),
-              );
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "employees"),
-          )
-        );
-      } else {
-        setEmployees([]);
-      }
-      if (canReadOrdersAndSchedules || activeTab === "internal_documents" || activeTab === "employee_portal") {
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "staff_directory"), limit(200)),
-            (snapshot) => {
-              setStaffDirectory(
-                snapshot.docs.map(
-                  (doc) => ({ id: doc.id, ...doc.data() }) as Employee,
-                ),
-              );
-            },
-            () => setStaffDirectory([]),
-          )
-        );
-      }
-    } else {
-      setEmployees([]);
-      setStaffDirectory([]);
-    }
-
-    // 3. User notifications: authenticated user (Global)
-    if (user) {
+    } else if (currentUid) {
       unsubs.push(
         onSnapshot(
-          query(collection(db, "notifications"), orderBy("createdAt", "desc"), limit(100)),
+          query(collection(db, "employees"), where("userId", "==", currentUid)),
           (snapshot) => {
-            setDbNotifications(
-              snapshot.docs.map((doc) => {
-                const d = doc.data() || {};
-                return {
-                  id: doc.id,
-                  ...d,
-                  createdAt:
-                    d.createdAt instanceof Timestamp
-                      ? d.createdAt.toDate().toISOString()
-                      : d.createdAt,
-                };
-              })
+            setEmployees(
+              snapshot.docs.map(
+                (doc) => ({ id: doc.id, ...doc.data() }) as Employee,
+              ),
             );
           },
-          (error) => handleAsyncError(error, OperationType.LIST, "notifications"),
+          (error) => handleAsyncError(error, OperationType.LIST, "employees"),
         )
       );
     } else {
-      setDbNotifications([]);
+      setEmployees([]);
     }
 
-    // 4. CRM & Clients (Global for all authorized staff to enable client search across all modules)
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, "notifications"), orderBy("createdAt", "desc"), limit(100)),
+        (snapshot) => {
+          setDbNotifications(
+            snapshot.docs.map((doc) => {
+              const d = doc.data() || {};
+              return {
+                id: doc.id,
+                ...d,
+                createdAt:
+                  d.createdAt instanceof Timestamp
+                    ? d.createdAt.toDate().toISOString()
+                    : d.createdAt,
+              };
+            })
+          );
+        },
+        (error) => handleAsyncError(error, OperationType.LIST, "notifications"),
+      )
+    );
+
     if (canReadClients) {
       unsubs.push(
         onSnapshot(
@@ -1295,354 +1351,461 @@ function App() {
       setClients([]);
     }
 
-    if (canReadLeads && ["clients", "crm", "leads", "dashboard"].includes(activeTab)) {
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, [user?.uid, currentUserData?.id, currentRoleNormalized, currentUid, canReadHR, canReadFinance, canReadClients]);
+
+  // 2b. Sanitized staff_directory for non-HR/Finance staff
+  useEffect(() => {
+    if (!user || !currentUserData || canReadHR || canReadFinance || !needsStaffDirectory) {
+      if (!canReadHR && !canReadFinance) setStaffDirectory([]);
+      return;
+    }
+
+    const unsub = onSnapshot(
+      query(collection(db, "staff_directory"), limit(200)),
+      (snapshot) => {
+        setStaffDirectory(
+          snapshot.docs.map(
+            (doc) => ({ id: doc.id, ...doc.data() }) as Employee,
+          ),
+        );
+      },
+      () => setStaffDirectory([]),
+    );
+    return () => unsub();
+  }, [user?.uid, currentUserData?.id, canReadHR, canReadFinance, needsStaffDirectory]);
+
+  // 4b. Leads
+  useEffect(() => {
+    if (!user || !currentUserData || !canReadLeads || !needsLeads) {
+      setLeads([]);
+      return;
+    }
+    const unsub = onSnapshot(
+      query(collection(db, "leads"), orderBy("createdAt", "desc"), limit(100)),
+      (snapshot) => {
+        setLeads(
+          snapshot.docs.map(
+            (doc) => ({ id: doc.id, ...doc.data() }) as any,
+          ),
+        );
+      },
+      (error) => handleAsyncError(error, OperationType.LIST, "leads"),
+    );
+    return () => unsub();
+  }, [user?.uid, currentUserData?.id, canReadLeads, needsLeads]);
+
+  // 5a. Service Orders, Schedules & Bookings Core
+  useEffect(() => {
+    if (!user || !currentUserData || !needsOrdersAndSchedules) return;
+
+    const unsubs: (() => void)[] = [];
+    if (canReadOrdersAndSchedules || canReadFinance || canReadHR) {
       unsubs.push(
         onSnapshot(
-          query(collection(db, "leads"), orderBy("createdAt", "desc"), limit(100)),
+          query(
+            collection(db, "serviceOrders"),
+            orderBy("createdAt", "desc"),
+            limit(100),
+          ),
           (snapshot) => {
-            setLeads(
+            setOrders(
+              snapshot.docs.map((doc) => {
+                const data = doc.data();
+                return {
+                  id: doc.id,
+                  ...data,
+                  createdAt:
+                    data.createdAt instanceof Timestamp
+                      ? data.createdAt.toDate().toISOString()
+                      : data.createdAt,
+                  updatedAt:
+                    data.updatedAt instanceof Timestamp
+                      ? data.updatedAt.toDate().toISOString()
+                      : data.updatedAt,
+                } as ServiceOrder;
+              }),
+            );
+          },
+          (error) => handleAsyncError(error, OperationType.LIST, "serviceOrders"),
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
+          query(
+            collection(db, "serviceSchedules"),
+            orderBy("createdAt", "desc"),
+            limit(150),
+          ),
+          (snapshot) => {
+            setServiceSchedules(
               snapshot.docs.map(
-                (doc) => ({ id: doc.id, ...doc.data() }) as any,
+                (doc) => ({ id: doc.id, ...doc.data() }) as ServiceSchedule,
               ),
             );
           },
-          (error) => handleAsyncError(error, OperationType.LIST, "leads"),
+          (error) =>
+            handleAsyncError(error, OperationType.LIST, "serviceSchedules"),
         )
       );
     } else {
-      setLeads([]);
+      setOrders([]);
+      setServiceSchedules([]);
     }
 
-    // 5. Orders, Schedules, Bookings, Equipment, Reports (Gated by activeTab)
-    if (["dashboard", "os", "kanban", "schedules", "bookings", "equipment", "maintenance", "stock", "reports", "invoices", "finance", "clients", "pos", "analytics", "zone_intelligence", "my_leaves", "official_documents", "hr", "attendance", "geo_attendance", "employee_portal"].includes(activeTab)) {
-      if (canReadOrdersAndSchedules || canReadFinance || canReadHR) {
-        unsubs.push(
-          onSnapshot(
-            query(
-              collection(db, "serviceOrders"),
-              orderBy("createdAt", "desc"),
-              limit(100),
+    if (canReadOrdersAndSchedules || canReadAdminGerente) {
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, "bookings"), orderBy("createdAt", "desc"), limit(100)),
+          (snapshot) => {
+            setBookings(
+              snapshot.docs.map((doc) => {
+                const data = doc.data();
+                return {
+                  id: doc.id,
+                  ...data,
+                  createdAt:
+                    data.createdAt instanceof Timestamp
+                      ? data.createdAt.toDate().toISOString()
+                      : data.createdAt,
+                  updatedAt:
+                    data.updatedAt instanceof Timestamp
+                      ? data.updatedAt.toDate().toISOString()
+                      : data.updatedAt,
+                } as Booking;
+              }),
+            );
+          },
+          (error) => handleAsyncError(error, OperationType.LIST, "bookings"),
+        )
+      );
+    } else {
+      setBookings([]);
+    }
+
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, [user?.uid, currentUserData?.id, needsOrdersAndSchedules, canReadOrdersAndSchedules, canReadFinance, canReadHR, canReadAdminGerente]);
+
+  // 5b. Schedule Blocks & Service Types (only on scheduling/OS/client tabs or open modal)
+  useEffect(() => {
+    if (!user || !currentUserData || !needsScheduleExtras) return;
+    if (!(canReadOrdersAndSchedules || canReadFinance || canReadHR)) {
+      setWorkBlocks([]);
+      setServiceTypeConfigs([]);
+      return;
+    }
+
+    const unsubs: (() => void)[] = [
+      onSnapshot(
+        query(collection(db, "schedule_blocks"), limit(200)),
+        (snapshot) => {
+          setWorkBlocks(
+            snapshot.docs.map(
+              (doc) => ({ id: doc.id, ...doc.data() }) as TechnicianWorkBlock,
             ),
-            (snapshot) => {
-              setOrders(
-                snapshot.docs.map((doc) => {
-                  const data = doc.data();
-                  return {
-                    id: doc.id,
-                    ...data,
-                    createdAt:
-                      data.createdAt instanceof Timestamp
-                        ? data.createdAt.toDate().toISOString()
-                        : data.createdAt,
-                    updatedAt:
-                      data.updatedAt instanceof Timestamp
-                        ? data.updatedAt.toDate().toISOString()
-                        : data.updatedAt,
-                  } as ServiceOrder;
-                }),
-              );
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "serviceOrders"),
-          )
-        );
-
-        unsubs.push(
-          onSnapshot(
-            query(
-              collection(db, "serviceSchedules"),
-              orderBy("createdAt", "desc"),
-              limit(150),
+          );
+        },
+        (error) => handleAsyncError(error, OperationType.LIST, "schedule_blocks"),
+      ),
+      onSnapshot(
+        query(collection(db, "schedule_service_types"), limit(50)),
+        (snapshot) => {
+          setServiceTypeConfigs(
+            snapshot.docs.map(
+              (doc) => ({ id: doc.id, ...doc.data() }) as ScheduleServiceTypeConfig,
             ),
-            (snapshot) => {
-              setServiceSchedules(
-                snapshot.docs.map(
-                  (doc) => ({ id: doc.id, ...doc.data() }) as ServiceSchedule,
-                ),
-              );
-            },
-            (error) =>
-              handleAsyncError(error, OperationType.LIST, "serviceSchedules"),
-          )
-        );
+          );
+        },
+        (error) =>
+          handleAsyncError(error, OperationType.LIST, "schedule_service_types"),
+      ),
+    ];
 
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "schedule_blocks"), limit(200)),
-            (snapshot) => {
-              setWorkBlocks(
-                snapshot.docs.map(
-                  (doc) => ({ id: doc.id, ...doc.data() }) as TechnicianWorkBlock,
-                ),
-              );
-            },
-            (error) =>
-              handleAsyncError(error, OperationType.LIST, "schedule_blocks"),
-          )
-        );
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, [user?.uid, currentUserData?.id, needsScheduleExtras, canReadOrdersAndSchedules, canReadFinance, canReadHR]);
 
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "schedule_service_types"), limit(50)),
-            (snapshot) => {
-              setServiceTypeConfigs(
-                snapshot.docs.map(
-                  (doc) => ({ id: doc.id, ...doc.data() }) as ScheduleServiceTypeConfig,
-                ),
-              );
-            },
-            (error) =>
-              handleAsyncError(error, OperationType.LIST, "schedule_service_types"),
-          )
-        );
-      } else {
-        setOrders([]);
-        setServiceSchedules([]);
-        setWorkBlocks([]);
-        setServiceTypeConfigs([]);
-      }
+  // 5c. Equipment, Maintenance Contracts & Preventive Tasks
+  useEffect(() => {
+    if (!user || !currentUserData || !needsEquipmentCore) return;
+    if (!(canReadStockAndEquipment || canReadFinance)) {
+      setEquipment([]);
+      setAllMaintenanceContracts([]);
+      setAllPreventiveTasks([]);
+      return;
+    }
 
-      if (canReadStockAndEquipment || (activeTab === "dashboard" && canReadFinance)) {
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "equipment"), limit(100)),
-            (snapshot) => {
-              setEquipment(
-                snapshot.docs.map(
-                  (doc) => ({ id: doc.id, ...doc.data() }) as Equipment,
-                ),
-              );
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "equipment"),
-          )
-        );
-
-        unsubs.push(
-          onSnapshot(
-            query(
-              collection(db, "technicalReports"),
-              orderBy("createdAt", "desc"),
-              limit(100),
+    const unsubs: (() => void)[] = [
+      onSnapshot(
+        query(collection(db, "equipment"), limit(100)),
+        (snapshot) => {
+          setEquipment(
+            snapshot.docs.map(
+              (doc) => ({ id: doc.id, ...doc.data() }) as Equipment,
             ),
-            (snapshot) => {
-              setReports(
-                snapshot.docs.map((doc) => {
-                  const data = doc.data();
-                  return {
-                    id: doc.id,
-                    ...data,
-                    date:
-                      data.date instanceof Timestamp
-                        ? data.date.toDate().toISOString().split("T")[0]
-                        : data.date,
-                  } as TechnicalReport;
-                }),
-              );
-            },
-            (error) =>
-              handleAsyncError(error, OperationType.LIST, "technicalReports"),
-          )
+          );
+        },
+        (error) => handleAsyncError(error, OperationType.LIST, "equipment"),
+      ),
+      onSnapshot(
+        query(collection(db, "maintenance_contracts"), limit(100)),
+        (snapshot) => {
+          setAllMaintenanceContracts(
+            snapshot.docs.map(
+              (d) => ({ id: d.id, ...d.data() }) as MaintenanceContract,
+            ),
+          );
+        },
+        (error) =>
+          handleAsyncError(error, OperationType.LIST, "maintenance_contracts"),
+      ),
+      onSnapshot(
+        query(collection(db, "preventive_maintenance_tasks"), limit(200)),
+        (snapshot) => {
+          setAllPreventiveTasks(
+            snapshot.docs.map(
+              (d) => ({ id: d.id, ...d.data() }) as PreventiveMaintenanceTask,
+            ),
+          );
+        },
+        (error) =>
+          handleAsyncError(error, OperationType.LIST, "preventive_maintenance_tasks"),
+      ),
+    ];
+
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, [user?.uid, currentUserData?.id, needsEquipmentCore, canReadStockAndEquipment, canReadFinance]);
+
+  // 5d. Technical Reports (only on OS / Equipment / Reports / Maintenance)
+  useEffect(() => {
+    if (!user || !currentUserData || !needsTechReports) return;
+    if (!canReadStockAndEquipment) {
+      setReports([]);
+      return;
+    }
+
+    const unsub = onSnapshot(
+      query(
+        collection(db, "technicalReports"),
+        orderBy("createdAt", "desc"),
+        limit(100),
+      ),
+      (snapshot) => {
+        setReports(
+          snapshot.docs.map((doc) => {
+            const data = doc.data();
+            return {
+              id: doc.id,
+              ...data,
+              date:
+                data.date instanceof Timestamp
+                  ? data.date.toDate().toISOString().split("T")[0]
+                  : data.date,
+            } as TechnicalReport;
+          }),
         );
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "maintenance_contracts"), limit(100)),
-            (snapshot) => {
-              setAllMaintenanceContracts(
-                snapshot.docs.map(
-                  (d) => ({ id: d.id, ...d.data() }) as MaintenanceContract,
-                ),
-              );
-            },
-            (error) =>
-              handleAsyncError(error, OperationType.LIST, "maintenance_contracts"),
+      },
+      (error) => handleAsyncError(error, OperationType.LIST, "technicalReports"),
+    );
+
+    return () => unsub();
+  }, [user?.uid, currentUserData?.id, needsTechReports, canReadStockAndEquipment]);
+
+  // 6a. Core Stock, Movements & Requisitions
+  useEffect(() => {
+    if (!user || !currentUserData || !needsCoreStock) return;
+    if (!(canReadStockAndEquipment || canReadFinance || canReadHR)) {
+      setStock([]);
+      setStockMovements([]);
+      setAllStockRequisitions([]);
+      return;
+    }
+
+    const unsubs: (() => void)[] = [
+      onSnapshot(
+        query(collection(db, "stock"), limit(100)),
+        (snapshot) => {
+          setStock(
+            snapshot.docs.map(
+              (doc) => ({ id: doc.id, ...doc.data() }) as StockItem,
+            ),
+          );
+        },
+        (error) => handleAsyncError(error, OperationType.LIST, "stock"),
+      ),
+      onSnapshot(
+        query(collection(db, "stock_movements"), orderBy("createdAt", "desc"), limit(200)),
+        (snapshot) => {
+          setStockMovements(
+            snapshot.docs.map(
+              (doc) => ({ id: doc.id, ...doc.data() }) as any,
+            ),
+          );
+        },
+        (error) => handleAsyncError(error, OperationType.LIST, "stock_movements"),
+      ),
+      onSnapshot(
+        query(collection(db, "stock_requisitions"), orderBy("createdAt", "desc"), limit(150)),
+        (snapshot) => {
+          setAllStockRequisitions(
+            snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as StockRequisition)
+          );
+        },
+        (error) => handleAsyncError(error, OperationType.LIST, "stock_requisitions")
+      ),
+    ];
+
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, [user?.uid, currentUserData?.id, needsCoreStock, canReadStockAndEquipment, canReadFinance, canReadHR]);
+
+  // 6b. Stock Transfers & Physical Inventory Sessions
+  useEffect(() => {
+    if (!user || !currentUserData || !needsPhysicalInventory) return;
+    if (!(canReadStockAndEquipment || canReadFinance || canReadHR)) {
+      setStockTransfers([]);
+      setPhysicalInventorySessions([]);
+      return;
+    }
+
+    const unsubs: (() => void)[] = [
+      onSnapshot(
+        query(collection(db, "stock_transfers"), orderBy("createdAt", "desc"), limit(200)),
+        (snapshot) => {
+          setStockTransfers(
+            snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as any),
+          );
+        },
+        (error) => handleAsyncError(error, OperationType.LIST, "stock_transfers"),
+      ),
+      onSnapshot(
+        query(collection(db, "physical_inventory_sessions"), orderBy("createdAt", "desc"), limit(50)),
+        (snapshot) => {
+          setPhysicalInventorySessions(
+            snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as any)
+          );
+        },
+        (error) => handleAsyncError(error, OperationType.LIST, "physical_inventory_sessions")
+      ),
+    ];
+
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, [user?.uid, currentUserData?.id, needsPhysicalInventory, canReadStockAndEquipment, canReadFinance, canReadHR]);
+
+  // 6c. Internal Inventory / Patrimony Items
+  useEffect(() => {
+    if (!user || !currentUserData || !needsInternalInventory) return;
+    if (!(canReadStockAndEquipment || canReadFinance || canReadHR)) return;
+
+    const unsubs: (() => void)[] = [
+      onSnapshot(
+        query(collection(db, "inventory_items"), orderBy("createdAt", "desc"), limit(200)),
+        (snapshot) => {
+          setInventoryItems(
+            snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as any)
+          );
+        },
+        (error) => handleAsyncError(error, OperationType.LIST, "inventory_items")
+      ),
+      onSnapshot(
+        query(collection(db, "inventory_movements"), orderBy("createdAt", "desc"), limit(100)),
+        (snapshot) => {
+          setInventoryMovements(
+            snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as any)
+          );
+        },
+        (error) => handleAsyncError(error, OperationType.LIST, "inventory_movements")
+      ),
+      onSnapshot(
+        query(collection(db, "item_maintenances"), orderBy("createdAt", "desc"), limit(100)),
+        (snapshot) => {
+          setItemMaintenances(
+            snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as any)
+          );
+        },
+        (error) => handleAsyncError(error, OperationType.LIST, "item_maintenances")
+      ),
+    ];
+
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, [user?.uid, currentUserData?.id, needsInternalInventory, canReadStockAndEquipment, canReadFinance, canReadHR]);
+
+  // 6d. Tool Assignments (Património & HR)
+  useEffect(() => {
+    if (!user || !currentUserData || !needsToolAssignments) return;
+    if (!(canReadStockAndEquipment || canReadFinance || canReadHR)) return;
+
+    const unsub = onSnapshot(
+      query(collection(db, "tool_assignments"), orderBy("createdAt", "desc"), limit(100)),
+      (snapshot) => {
+        setToolAssignments(
+          snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as any)
+        );
+      },
+      (error) => handleAsyncError(error, OperationType.LIST, "tool_assignments")
+    );
+    return () => unsub();
+  }, [user?.uid, currentUserData?.id, needsToolAssignments, canReadStockAndEquipment, canReadFinance, canReadHR]);
+
+  // 7a. Core Finance & Invoices
+  useEffect(() => {
+    if (!user || !currentUserData || !needsCoreFinance) return;
+
+    const unsubs: (() => void)[] = [];
+    if (canReadFinance || canReadHR) {
+      unsubs.push(
+        onSnapshot(
+          query(
+            collection(db, "transactions"),
+            orderBy("date", "desc"),
+            limit(100),
           ),
-        );
+          (snapshot) => {
+            const freshRecent = snapshot.docs.map((doc) => {
+              const data = doc.data();
+              return {
+                id: doc.id,
+                ...data,
+                date:
+                  data.date instanceof Timestamp
+                    ? data.date.toDate().toISOString().split("T")[0]
+                    : data.date,
+              } as Transaction;
+            });
+            // Camada 1: Mantém a janela recente de 100 em tempo real, preservando transações históricas carregadas sob demanda
+            const currentTxs = useAppStore.getState().transactions || [];
+            const freshIds = new Set(freshRecent.map((t) => t.id));
+            const historicalExtra = currentTxs.filter((t) => !freshIds.has(t.id));
+            const combined = [...freshRecent, ...historicalExtra];
+            setTransactions(combined.sort((a, b) => (b.date || "").localeCompare(a.date || "")));
+          },
+          (error) => handleAsyncError(error, OperationType.LIST, "transactions"),
+        )
+      );
 
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "preventive_maintenance_tasks"), limit(200)),
-            (snapshot) => {
-              setAllPreventiveTasks(
-                snapshot.docs.map(
-                  (d) => ({ id: d.id, ...d.data() }) as PreventiveMaintenanceTask,
-                ),
-              );
-            },
-            (error) =>
-              handleAsyncError(error, OperationType.LIST, "preventive_maintenance_tasks"),
+      unsubs.push(
+        onSnapshot(
+          query(
+            collection(db, "invoices"),
+            orderBy("createdAt", "desc"),
+            limit(100),
           ),
-        );
-      } else {
-        setEquipment([]);
-        setReports([]);
-        setAllMaintenanceContracts([]);
-        setAllPreventiveTasks([]);
-      }
-
-      if (canReadOrdersAndSchedules || canReadAdminGerente) {
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "bookings"), orderBy("createdAt", "desc"), limit(100)),
-            (snapshot) => {
-              setBookings(
-                snapshot.docs.map((doc) => {
-                  const data = doc.data();
-                  return {
-                    id: doc.id,
-                    ...data,
-                    createdAt:
-                      data.createdAt instanceof Timestamp
-                        ? data.createdAt.toDate().toISOString()
-                        : data.createdAt,
-                    updatedAt:
-                      data.updatedAt instanceof Timestamp
-                        ? data.updatedAt.toDate().toISOString()
-                        : data.updatedAt,
-                  } as Booking;
-                }),
-              );
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "bookings"),
-          )
-        );
-      } else {
-        setBookings([]);
-      }
-    }
-
-    // 6. Stock, Movements, Internal Inventory (Gated by activeTab)
-    if (["dashboard", "stock", "inventory", "ferramentas", "internal_inventory", "pos", "os", "hr", "analytics", "finance"].includes(activeTab)) {
-      if (canReadStockAndEquipment || canReadFinance || canReadHR) {
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "stock"), limit(100)),
-            (snapshot) => {
-              setStock(
-                snapshot.docs.map(
-                  (doc) => ({ id: doc.id, ...doc.data() }) as StockItem,
-                ),
-              );
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "stock"),
-          )
-        );
-
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "stock_movements"), orderBy("createdAt", "desc"), limit(200)),
-            (snapshot) => {
-              setStockMovements(
-                snapshot.docs.map(
-                  (doc) => ({ id: doc.id, ...doc.data() }) as any,
-                ),
-              );
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "stock_movements"),
-          )
-        );
-
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "stock_transfers"), orderBy("createdAt", "desc"), limit(200)),
-            (snapshot) => {
-              setStockTransfers(
-                snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as any),
-              );
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "stock_transfers"),
-          )
-        );
-
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "inventory_items"), orderBy("createdAt", "desc"), limit(200)),
-            (snapshot) => {
-              setInventoryItems(
-                snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as any)
-              );
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "inventory_items")
-          )
-        );
-
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "tool_assignments"), orderBy("createdAt", "desc"), limit(100)),
-            (snapshot) => {
-              setToolAssignments(
-                snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as any)
-              );
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "tool_assignments")
-          )
-        );
-
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "inventory_movements"), orderBy("createdAt", "desc"), limit(100)),
-            (snapshot) => {
-              setInventoryMovements(
-                snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as any)
-              );
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "inventory_movements")
-          )
-        );
-
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "item_maintenances"), orderBy("createdAt", "desc"), limit(100)),
-            (snapshot) => {
-              setItemMaintenances(
-                snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as any)
-              );
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "item_maintenances")
-          )
-        );
-
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "physical_inventory_sessions"), orderBy("createdAt", "desc"), limit(50)),
-            (snapshot) => {
-              setPhysicalInventorySessions(
-                snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as any)
-              );
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "physical_inventory_sessions")
-          )
-        );
-
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "stock_requisitions"), orderBy("createdAt", "desc"), limit(150)),
-            (snapshot) => {
-              setAllStockRequisitions(
-                snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as StockRequisition)
-              );
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "stock_requisitions")
-          )
-        );
-      } else {
-        setStock([]);
-        setStockMovements([]);
-        setStockTransfers([]);
-        setAllStockRequisitions([]);
-      }
-    }
-
-    // 7. Finance, Invoices, POS Shifts, Purchases, Suppliers (Gated by activeTab)
-    if (["dashboard", "finance", "invoices", "payroll", "analytics", "pos", "online_purchases", "suppliers", "procurement", "hr"].includes(activeTab)) {
-      if (canReadFinance || (activeTab === "hr" && canReadHR)) {
-        unsubs.push(
-          onSnapshot(
-            query(
-              collection(db, "transactions"),
-              orderBy("date", "desc"),
-              limit(100),
-            ),
-            (snapshot) => {
-              const freshRecent = snapshot.docs.map((doc) => {
+          (snapshot) => {
+            setInvoices(
+              snapshot.docs.map((doc) => {
                 const data = doc.data();
                 return {
                   id: doc.id,
@@ -1651,19 +1814,111 @@ function App() {
                     data.date instanceof Timestamp
                       ? data.date.toDate().toISOString().split("T")[0]
                       : data.date,
-                } as Transaction;
-              });
-              // Camada 1: Mantém a janela recente de 100 em tempo real, preservando transações históricas carregadas sob demanda
-              const currentTxs = useAppStore.getState().transactions || [];
-              const freshIds = new Set(freshRecent.map((t) => t.id));
-              const historicalExtra = currentTxs.filter((t) => !freshIds.has(t.id));
-              const combined = [...freshRecent, ...historicalExtra];
-              setTransactions(combined.sort((a, b) => (b.date || "").localeCompare(a.date || "")));
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "transactions"),
-          )
-        );
+                  dueDate:
+                    data.dueDate instanceof Timestamp
+                      ? data.dueDate.toDate().toISOString().split("T")[0]
+                      : data.dueDate,
+                } as Invoice;
+              }),
+            );
+          },
+          (error) => handleAsyncError(error, OperationType.LIST, "invoices"),
+        )
+      );
 
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, "expense_budgets"), limit(100)),
+          (snapshot) => {
+            setAllExpenseBudgets(
+              snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as ExpenseBudget),
+            );
+          },
+          (error) => handleAsyncError(error, OperationType.LIST, "expense_budgets"),
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, "financial_accounts"), limit(50)),
+          (snapshot) => {
+            setAllFinancialAccounts(
+              snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as FinancialAccount),
+            );
+          },
+          (error) => handleAsyncError(error, OperationType.LIST, "financial_accounts"),
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, "cash_reconciliations"), orderBy("createdAt", "desc"), limit(50)),
+          (snapshot) => {
+            setAllCashReconciliations(
+              snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as CashReconciliationSession),
+            );
+          },
+          (error) => handleAsyncError(error, OperationType.LIST, "cash_reconciliations"),
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, "supplier_invoices"), orderBy("issueDate", "desc"), limit(200)),
+          (snapshot) => {
+            setAllSupplierInvoices(
+              snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as SupplierInvoice),
+            );
+          },
+          (error) => handleAsyncError(error, OperationType.LIST, "supplier_invoices"),
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, "pgc_accounts"), limit(300)),
+          (snapshot) => {
+            setAllPgcAccounts(
+              snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as PGCAccount),
+            );
+          },
+          (error) => handleAsyncError(error, OperationType.LIST, "pgc_accounts"),
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, "journal_entries"), orderBy("date", "desc"), limit(300)),
+          (snapshot) => {
+            setAllJournalEntries(
+              snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as JournalEntry),
+            );
+          },
+          (error) => handleAsyncError(error, OperationType.LIST, "journal_entries"),
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, "fiscal_year_closings"), limit(30)),
+          (snapshot) => {
+            setAllFiscalYearClosings(
+              snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as FiscalYearClosing),
+            );
+          },
+          (error) => handleAsyncError(error, OperationType.LIST, "fiscal_year_closings"),
+        )
+      );
+    } else {
+      setTransactions([]);
+      setAllExpenseBudgets([]);
+      setAllFinancialAccounts([]);
+      setAllCashReconciliations([]);
+      setAllSupplierInvoices([]);
+      setAllPgcAccounts([]);
+      setAllJournalEntries([]);
+      setAllFiscalYearClosings([]);
+      if (["caixa", "vendedor"].includes(currentRoleNormalized)) {
         unsubs.push(
           onSnapshot(
             query(
@@ -1693,701 +1948,632 @@ function App() {
             (error) => handleAsyncError(error, OperationType.LIST, "invoices"),
           )
         );
-
-        unsubs.push(
-          onSnapshot(
-            query(
-              collection(db, "onlinePurchases"),
-              orderBy("createdAt", "desc"),
-              limit(100),
-            ),
-            (snapshot) => {
-              setOnlinePurchases(
-                snapshot.docs.map(
-                  (doc) => ({ id: doc.id, ...doc.data() }) as OnlinePurchase,
-                ),
-              );
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "onlinePurchases"),
-          )
-        );
-
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "expense_budgets"), limit(100)),
-            (snapshot) => {
-              setAllExpenseBudgets(
-                snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as ExpenseBudget),
-              );
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "expense_budgets"),
-          )
-        );
-
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "financial_accounts"), limit(50)),
-            (snapshot) => {
-              setAllFinancialAccounts(
-                snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as FinancialAccount),
-              );
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "financial_accounts"),
-          )
-        );
-
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "cash_reconciliations"), orderBy("createdAt", "desc"), limit(50)),
-            (snapshot) => {
-              setAllCashReconciliations(
-                snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as CashReconciliationSession),
-              );
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "cash_reconciliations"),
-          )
-        );
       } else {
-        setTransactions([]);
-        setOnlinePurchases([]);
-        setAllExpenseBudgets([]);
-        setAllFinancialAccounts([]);
-        setAllCashReconciliations([]);
-        if (activeTab === "pos" && ["caixa", "vendedor"].includes(role)) {
-          unsubs.push(
-            onSnapshot(
-              query(
-                collection(db, "invoices"),
-                orderBy("createdAt", "desc"),
-                limit(100),
-              ),
-              (snapshot) => {
-                setInvoices(
-                  snapshot.docs.map((doc) => {
-                    const data = doc.data();
-                    return {
-                      id: doc.id,
-                      ...data,
-                      date:
-                        data.date instanceof Timestamp
-                          ? data.date.toDate().toISOString().split("T")[0]
-                          : data.date,
-                      dueDate:
-                        data.dueDate instanceof Timestamp
-                          ? data.dueDate.toDate().toISOString().split("T")[0]
-                          : data.dueDate,
-                    } as Invoice;
-                  }),
-                );
-              },
-              (error) => handleAsyncError(error, OperationType.LIST, "invoices"),
-            )
-          );
-        } else {
-          setInvoices([]);
-        }
-      }
-
-      if (canReadFinance || canReadOrdersAndSchedules || canReadAdminGerente) {
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "pos_shifts"), orderBy("createdAt", "desc"), limit(200)),
-            (snapshot) => {
-              setPosShifts(
-                snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as any),
-              );
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "pos_shifts"),
-          )
-        );
-      } else {
-        setPosShifts([]);
-      }
-
-      if (canReadStockAndEquipment || canReadFinance || canReadAdminGerente) {
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "suppliers"), limit(100)),
-            (snapshot) => {
-              setSuppliers(
-                snapshot.docs.map(
-                  (doc) => ({ id: doc.id, ...doc.data() }) as Supplier,
-                ),
-              );
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "suppliers"),
-          )
-        );
-
-        unsubs.push(
-          onSnapshot(
-            query(
-              collection(db, "purchaseOrders"),
-              orderBy("date", "desc"),
-              limit(100),
-            ),
-            (snapshot) => {
-              setPurchaseOrders(
-                snapshot.docs.map(
-                  (doc) => ({ id: doc.id, ...doc.data() }) as PurchaseOrder,
-                ),
-              );
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "purchaseOrders"),
-          )
-        );
-      } else {
-        setSuppliers([]);
-        setPurchaseOrders([]);
+        setInvoices([]);
       }
     }
 
-    // 8. Human Resources & Scheduling Availability (Gated by activeTab)
-    if (["hr", "rh", "team", "employees", "payroll", "attendance", "geo_attendance", "leave", "my_leaves", "recruitment", "analytics", "finance", "occupational_health", "schedules", "dashboard", "employee_portal"].includes(activeTab)) {
+    if (isStaffRole || canReadFinance || canReadHR) {
       unsubs.push(
         onSnapshot(
-          doc(db, "hr_settings", "default"),
-          (snap) => {
-            if (snap.exists()) {
-              setHrSettings({ ...DEFAULT_HR_SETTINGS, ...(snap.data() as Partial<HRSettings>) });
-            }
-          },
-          () => {},
-        ),
-      );
-      unsubs.push(
-        onSnapshot(
-          query(collection(db, "departments"), limit(100)),
+          query(collection(db, "accounting_periods"), limit(120)),
           (snapshot) => {
-            setAllDepartments(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as Department));
+            setAllAccountingPeriods(
+              snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as AccountingPeriodLock),
+            );
           },
-          () => setAllDepartments([]),
-        ),
+          (error) => handleAsyncError(error, OperationType.LIST, "accounting_periods"),
+        )
       );
-      unsubs.push(
-        onSnapshot(
-          query(collection(db, "job_roles"), limit(150)),
-          (snapshot) => {
-            setAllJobRoles(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as JobRole));
-          },
-          () => setAllJobRoles([]),
-        ),
-      );
-      unsubs.push(
-        onSnapshot(
-          query(collection(db, "work_schedules"), limit(100)),
-          (snapshot) => {
-            setAllWorkSchedules(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as WorkSchedule));
-          },
-          () => setAllWorkSchedules([]),
-        ),
-      );
+    }
 
-      if (canReadHR || (["dashboard", "analytics", "finance"].includes(activeTab) && canReadFinance)) {
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "payrolls"), orderBy("month", "desc"), limit(200)),
-            (snapshot) => {
-              setPayrolls(
-                snapshot.docs.map(
-                  (doc) => ({ id: doc.id, ...doc.data() }) as Payroll,
-                ),
-              );
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "payrolls"),
-          )
-        );
-      }
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, [user?.uid, currentUserData?.id, currentRoleNormalized, needsCoreFinance, canReadFinance, canReadHR, isStaffRole]);
 
-      if (canReadHR) {
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "attendance"), orderBy("date", "desc"), limit(300)),
-            (snapshot) => {
-              setAttendance(
-                snapshot.docs.map(
-                  (doc) => ({ id: doc.id, ...doc.data() }) as Attendance,
-                ),
-              );
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "attendance"),
-          )
+  // 7b. Purchase Orders
+  useEffect(() => {
+    if (!user || !currentUserData || !needsPurchaseOrders) return;
+    if (!(canReadStockAndEquipment || canReadFinance || canReadAdminGerente)) {
+      setPurchaseOrders([]);
+      return;
+    }
+    const unsub = onSnapshot(
+      query(
+        collection(db, "purchaseOrders"),
+        orderBy("date", "desc"),
+        limit(100),
+      ),
+      (snapshot) => {
+        setPurchaseOrders(
+          snapshot.docs.map(
+            (doc) => ({ id: doc.id, ...doc.data() }) as PurchaseOrder,
+          ),
         );
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "employee_contracts"), limit(200)),
-            (snapshot) => {
-              setAllEmployeeContracts(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as EmployeeContract));
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "employee_contracts"),
-          )
+      },
+      (error) => handleAsyncError(error, OperationType.LIST, "purchaseOrders"),
+    );
+    return () => unsub();
+  }, [user?.uid, currentUserData?.id, needsPurchaseOrders, canReadStockAndEquipment, canReadFinance, canReadAdminGerente]);
+
+  // 7c. Suppliers & Online Purchases
+  useEffect(() => {
+    if (!user || !currentUserData || !needsProcurementExtras) return;
+    const unsubs: (() => void)[] = [];
+
+    if (canReadStockAndEquipment || canReadFinance || canReadAdminGerente) {
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, "suppliers"), limit(100)),
+          (snapshot) => {
+            setSuppliers(
+              snapshot.docs.map(
+                (doc) => ({ id: doc.id, ...doc.data() }) as Supplier,
+              ),
+            );
+          },
+          (error) => handleAsyncError(error, OperationType.LIST, "suppliers"),
+        )
+      );
+    } else {
+      setSuppliers([]);
+    }
+
+    if (canReadFinance) {
+      unsubs.push(
+        onSnapshot(
+          query(
+            collection(db, "onlinePurchases"),
+            orderBy("createdAt", "desc"),
+            limit(100),
+          ),
+          (snapshot) => {
+            setOnlinePurchases(
+              snapshot.docs.map(
+                (doc) => ({ id: doc.id, ...doc.data() }) as OnlinePurchase,
+              ),
+            );
+          },
+          (error) => handleAsyncError(error, OperationType.LIST, "onlinePurchases"),
+        )
+      );
+    } else {
+      setOnlinePurchases([]);
+    }
+
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, [user?.uid, currentUserData?.id, needsProcurementExtras, canReadStockAndEquipment, canReadFinance, canReadAdminGerente]);
+
+  // 7d. POS Shifts
+  useEffect(() => {
+    if (!user || !currentUserData || !needsPosShifts) return;
+    if (!(canReadFinance || canReadOrdersAndSchedules || canReadAdminGerente)) {
+      setPosShifts([]);
+      return;
+    }
+    const unsub = onSnapshot(
+      query(collection(db, "pos_shifts"), orderBy("createdAt", "desc"), limit(200)),
+      (snapshot) => {
+        setPosShifts(
+          snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as any),
         );
+      },
+      (error) => handleAsyncError(error, OperationType.LIST, "pos_shifts"),
+    );
+    return () => unsub();
+  }, [user?.uid, currentUserData?.id, needsPosShifts, canReadFinance, canReadOrdersAndSchedules, canReadAdminGerente]);
+
+  // 8a. HR Payrolls & Leave Requests Core (keeps Dashboard KPIs & Sidebar pending badges live)
+  useEffect(() => {
+    if (!user || !currentUserData || !needsHrCoreAndLeaves) return;
+    const unsubs: (() => void)[] = [];
+
+    if (canReadHR || canReadFinance) {
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, "payrolls"), orderBy("month", "desc"), limit(200)),
+          (snapshot) => {
+            setPayrolls(
+              snapshot.docs.map(
+                (doc) => ({ id: doc.id, ...doc.data() }) as Payroll,
+              ),
+            );
+          },
+          (error) => handleAsyncError(error, OperationType.LIST, "payrolls"),
+        )
+      );
+    }
+
+    if (canReadHR || can("create_schedule") || currentRoleNormalized === "rh") {
+      const normalizeLeaveDoc = (docSnap: any): LeaveRequest => {
+        const d = docSnap.data() || {};
+        return {
+          id: docSnap.id,
+          ...d,
+          createdAt:
+            d.createdAt instanceof Timestamp
+              ? d.createdAt.toDate().toISOString()
+              : typeof d.createdAt === "string"
+                ? d.createdAt
+                : "",
+          updatedAt:
+            d.updatedAt instanceof Timestamp
+              ? d.updatedAt.toDate().toISOString()
+              : d.updatedAt,
+        } as LeaveRequest;
+      };
+
+      const sortLeaveDocs = (items: LeaveRequest[]) => {
+        const getTs = (r: LeaveRequest) =>
+          new Date((r as any).updatedAt || r.createdAt || 0).getTime() || 0;
+        return [...items].sort((a, b) => {
+          const aPending = a.status === "pending" ? 0 : 1;
+          const bPending = b.status === "pending" ? 0 : 1;
+          if (aPending !== bPending) return aPending - bPending;
+          return getTs(b) - getTs(a);
+        });
+      };
+
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, "leaveRequests"), limit(250)),
+          (snapshot) => {
+            const normalized = snapshot.docs.map(normalizeLeaveDoc);
+            setLeaveRequests(sortLeaveDocs(normalized));
+          },
+          (error) => handleAsyncError(error, OperationType.LIST, "leaveRequests"),
+        )
+      );
+    } else if (currentUid) {
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, "leaveRequests"), where("employeeId", "==", currentUid)),
+          (snapshot) => {
+            const normalized = snapshot.docs.map((docSnap) => {
+              const d: Record<string, any> = docSnap.data() || {};
+              return {
+                id: docSnap.id,
+                ...d,
+                createdAt:
+                  d.createdAt instanceof Timestamp
+                    ? d.createdAt.toDate().toISOString()
+                    : typeof d.createdAt === "string"
+                      ? d.createdAt
+                      : "",
+                updatedAt:
+                  d.updatedAt instanceof Timestamp
+                    ? d.updatedAt.toDate().toISOString()
+                    : d.updatedAt,
+              } as unknown as LeaveRequest;
+            });
+            normalized.sort(
+              (a, b) =>
+                (new Date(b.createdAt || 0).getTime() || 0) -
+                (new Date(a.createdAt || 0).getTime() || 0),
+            );
+            setLeaveRequests(normalized);
+          },
+          (error) => handleAsyncError(error, OperationType.LIST, "leaveRequests"),
+        )
+      );
+    }
+
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, [user?.uid, currentUserData?.id, currentRoleNormalized, currentUid, needsHrCoreAndLeaves, canReadHR, canReadFinance]);
+
+  // 8b. HR Structure & Settings (loaded only when entering HR / Employees / Attendance / Schedules)
+  useEffect(() => {
+    if (!user || !currentUserData || !needsHrStructure) return;
+
+    const unsubs: (() => void)[] = [
+      onSnapshot(
+        doc(db, "hr_settings", "default"),
+        (snap) => {
+          if (snap.exists()) {
+            setHrSettings({ ...DEFAULT_HR_SETTINGS, ...(snap.data() as Partial<HRSettings>) });
+          }
+        },
+        () => {},
+      ),
+      onSnapshot(
+        query(collection(db, "departments"), limit(100)),
+        (snapshot) => {
+          setAllDepartments(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as Department));
+        },
+        () => setAllDepartments([]),
+      ),
+      onSnapshot(
+        query(collection(db, "job_roles"), limit(150)),
+        (snapshot) => {
+          setAllJobRoles(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as JobRole));
+        },
+        () => setAllJobRoles([]),
+      ),
+      onSnapshot(
+        query(collection(db, "work_schedules"), limit(100)),
+        (snapshot) => {
+          setAllWorkSchedules(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as WorkSchedule));
+        },
+        () => setAllWorkSchedules([]),
+      ),
+    ];
+
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, [user?.uid, currentUserData?.id, needsHrStructure]);
+
+  // 8c. HR Heavy Operational Collections (Attendance, Geo, Contracts, Trainings, Disciplinary, Advances, Reviews, Candidates)
+  useEffect(() => {
+    if (!user || !currentUserData || !needsHrDetails) return;
+    const unsubs: (() => void)[] = [];
+
+    if (canReadHR) {
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, "attendance"), orderBy("date", "desc"), limit(300)),
+          (snapshot) => {
+            setAttendance(
+              snapshot.docs.map(
+                (doc) => ({ id: doc.id, ...doc.data() }) as Attendance,
+              ),
+            );
+          },
+          (error) => handleAsyncError(error, OperationType.LIST, "attendance"),
+        ),
+        onSnapshot(
+          query(collection(db, "employee_contracts"), limit(200)),
+          (snapshot) => {
+            setAllEmployeeContracts(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as EmployeeContract));
+          },
+          (error) => handleAsyncError(error, OperationType.LIST, "employee_contracts"),
+        ),
+        onSnapshot(
+          query(collection(db, "hr_trainings"), limit(200)),
+          (snapshot) => {
+            setAllHrTrainings(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as HRTraining));
+          },
+          (error) => handleAsyncError(error, OperationType.LIST, "hr_trainings"),
+        ),
+        onSnapshot(
+          query(collection(db, "hr_disciplinary_records"), limit(200)),
+          (snapshot) => {
+            setAllHrDisciplinaryRecords(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as HRDisciplinaryRecord));
+          },
+          (error) => handleAsyncError(error, OperationType.LIST, "hr_disciplinary_records"),
+        ),
+        onSnapshot(
+          query(collection(db, "payroll_advances"), limit(200)),
+          (snapshot) => {
+            setAllPayrollAdvances(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as PayrollAdvance));
+          },
+          (error) => handleAsyncError(error, OperationType.LIST, "payroll_advances"),
+        ),
+        onSnapshot(
+          query(collection(db, "geo_attendance"), orderBy("timestamp", "desc"), limit(300)),
+          (snapshot) => {
+            setGeoLogs(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as GeoAttendanceLogLike));
+          },
+          () => setGeoLogs([]),
+        ),
+        onSnapshot(
+          query(collection(db, "performanceReviews"), limit(100)),
+          (snapshot) => {
+            setPerformanceReviews(
+              snapshot.docs.map(
+                (doc) => ({ id: doc.id, ...doc.data() }) as PerformanceReview,
+              ),
+            );
+          },
+          (error) => handleAsyncError(error, OperationType.LIST, "performanceReviews"),
+        ),
+        onSnapshot(
+          query(collection(db, "candidates"), limit(250)),
+          (snapshot) => {
+            setCandidates(
+              snapshot.docs.map(
+                (doc) => ({ id: doc.id, ...doc.data() }) as Candidate,
+              ),
+            );
+          },
+          (error) => handleAsyncError(error, OperationType.LIST, "candidates"),
+        ),
+      );
+    } else if (currentUid) {
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, "geo_attendance"), where("userId", "==", currentUid), limit(100)),
+          (snapshot) => {
+            setGeoLogs(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as GeoAttendanceLogLike));
+          },
+          () => setGeoLogs([]),
+        )
+      );
+      if (needsEmployeePortalSelf) {
         unsubs.push(
           onSnapshot(
-            query(collection(db, "hr_trainings"), limit(200)),
+            query(collection(db, "payrolls"), where("employeeUserId", "==", currentUid)),
+            (snapshot) => {
+              setPayrolls(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as Payroll));
+            },
+            () => setPayrolls([]),
+          ),
+          onSnapshot(
+            query(collection(db, "attendance"), where("employeeUserId", "==", currentUid)),
+            (snapshot) => {
+              setAttendance(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as Attendance));
+            },
+            () => setAttendance([]),
+          ),
+          onSnapshot(
+            query(collection(db, "hr_trainings"), where("employeeUserId", "==", currentUid)),
             (snapshot) => {
               setAllHrTrainings(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as HRTraining));
             },
-            (error) => handleAsyncError(error, OperationType.LIST, "hr_trainings"),
-          )
-        );
-        unsubs.push(
+            () => setAllHrTrainings([]),
+          ),
           onSnapshot(
-            query(collection(db, "hr_disciplinary_records"), limit(200)),
+            query(collection(db, "hr_disciplinary_records"), where("employeeUserId", "==", currentUid)),
             (snapshot) => {
               setAllHrDisciplinaryRecords(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as HRDisciplinaryRecord));
             },
-            (error) => handleAsyncError(error, OperationType.LIST, "hr_disciplinary_records"),
-          )
-        );
-        unsubs.push(
+            () => setAllHrDisciplinaryRecords([]),
+          ),
           onSnapshot(
-            query(collection(db, "payroll_advances"), limit(200)),
+            query(collection(db, "performanceReviews"), where("employeeUserId", "==", currentUid)),
             (snapshot) => {
-              setAllPayrollAdvances(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as PayrollAdvance));
+              setPerformanceReviews(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as PerformanceReview));
             },
-            (error) => handleAsyncError(error, OperationType.LIST, "payroll_advances"),
-          )
-        );
-        unsubs.push(
+            () => setPerformanceReviews([]),
+          ),
           onSnapshot(
-            query(collection(db, "geo_attendance"), orderBy("timestamp", "desc"), limit(300)),
+            query(collection(db, "employee_contracts"), where("employeeUserId", "==", currentUid)),
             (snapshot) => {
-              setGeoLogs(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as GeoAttendanceLogLike));
+              setAllEmployeeContracts(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as EmployeeContract));
             },
-            () => setGeoLogs([]),
-          )
+            () => setAllEmployeeContracts([]),
+          ),
         );
-      }
-
-      if (canReadHR || (activeTab === "schedules" && (can("create_schedule") || role === "rh"))) {
-        const normalizeLeaveDoc = (docSnap: any): LeaveRequest => {
-          const d = docSnap.data() || {};
-          return {
-            id: docSnap.id,
-            ...d,
-            createdAt:
-              d.createdAt instanceof Timestamp
-                ? d.createdAt.toDate().toISOString()
-                : typeof d.createdAt === "string"
-                  ? d.createdAt
-                  : "",
-            updatedAt:
-              d.updatedAt instanceof Timestamp
-                ? d.updatedAt.toDate().toISOString()
-                : d.updatedAt,
-          } as LeaveRequest;
-        };
-
-        const sortLeaveDocs = (items: LeaveRequest[]) => {
-          const getTs = (r: LeaveRequest) =>
-            new Date((r as any).updatedAt || r.createdAt || 0).getTime() || 0;
-          return [...items].sort((a, b) => {
-            const aPending = a.status === "pending" ? 0 : 1;
-            const bPending = b.status === "pending" ? 0 : 1;
-            if (aPending !== bPending) return aPending - bPending;
-            return getTs(b) - getTs(a);
-          });
-        };
-
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "leaveRequests"), limit(250)),
-            (snapshot) => {
-              const normalized = snapshot.docs.map(normalizeLeaveDoc);
-              setLeaveRequests(sortLeaveDocs(normalized));
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "leaveRequests"),
-          )
-        );
-
-        if (canReadHR) {
-          unsubs.push(
-            onSnapshot(
-              query(collection(db, "performanceReviews"), limit(100)),
-              (snapshot) => {
-                setPerformanceReviews(
-                  snapshot.docs.map(
-                    (doc) => ({ id: doc.id, ...doc.data() }) as PerformanceReview,
-                  ),
-                );
-              },
-              (error) =>
-                handleAsyncError(error, OperationType.LIST, "performanceReviews"),
-            )
-          );
-
-          unsubs.push(
-            onSnapshot(
-              query(collection(db, "candidates"), limit(250)),
-              (snapshot) => {
-                setCandidates(
-                  snapshot.docs.map(
-                    (doc) => ({ id: doc.id, ...doc.data() }) as Candidate,
-                  ),
-                );
-              },
-              (error) => handleAsyncError(error, OperationType.LIST, "candidates"),
-            )
-          );
-
-          if (["hr", "rh", "recruitment"].includes(activeTab)) {
-            unsubs.push(
-              onSnapshot(
-                query(collection(db, "job_postings"), limit(150)),
-                (snapshot) => {
-                  setAllJobPostings(
-                    snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as JobPosting),
-                  );
-                },
-                (error) => handleAsyncError(error, OperationType.LIST, "job_postings"),
-              ),
-            );
-            unsubs.push(
-              onSnapshot(
-                query(collection(db, "job_applications"), limit(300)),
-                (snapshot) => {
-                  setAllJobApplications(
-                    snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as JobApplication),
-                  );
-                },
-                (error) => handleAsyncError(error, OperationType.LIST, "job_applications"),
-              ),
-            );
-            unsubs.push(
-              onSnapshot(
-                query(collection(db, "interviews"), limit(200)),
-                (snapshot) => {
-                  setAllInterviews(
-                    snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as InterviewRecord),
-                  );
-                },
-                (error) => handleAsyncError(error, OperationType.LIST, "interviews"),
-              ),
-            );
-            unsubs.push(
-              onSnapshot(
-                query(collection(db, "technical_test_templates"), limit(50)),
-                (snapshot) => {
-                  setTechnicalTestTemplates(
-                    snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as TechnicalTestTemplate),
-                  );
-                },
-                () => setTechnicalTestTemplates([]),
-              ),
-            );
-            unsubs.push(
-              onSnapshot(
-                query(collection(db, "technical_assessments"), limit(200)),
-                (snapshot) => {
-                  setTechnicalAssessments(
-                    snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as TechnicalAssessment),
-                  );
-                },
-                (error) => handleAsyncError(error, OperationType.LIST, "technical_assessments"),
-              ),
-            );
-            unsubs.push(
-              onSnapshot(
-                query(collection(db, "internships"), limit(150)),
-                (snapshot) => {
-                  setAllInternships(
-                    snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as InternshipRecord),
-                  );
-                },
-                (error) => handleAsyncError(error, OperationType.LIST, "internships"),
-              ),
-            );
-            unsubs.push(
-              onSnapshot(
-                query(collection(db, "recruitment_campaigns"), limit(150)),
-                (snapshot) => {
-                  setRecruitmentCampaigns(
-                    snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as RecruitmentCampaign),
-                  );
-                },
-                () => setRecruitmentCampaigns([]),
-              ),
-            );
-            unsubs.push(
-              onSnapshot(
-                query(collection(db, "social_publications"), limit(150)),
-                (snapshot) => {
-                  setSocialPublications(
-                    snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as SocialPublication),
-                  );
-                },
-                () => setSocialPublications([]),
-              ),
-            );
-            unsubs.push(
-              onSnapshot(
-                query(collection(db, "recruitment_notification_templates"), limit(50)),
-                (snapshot) => {
-                  setRecruitmentNotificationTemplates(
-                    snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as RecruitmentNotificationTemplate),
-                  );
-                },
-                () => setRecruitmentNotificationTemplates([]),
-              ),
-            );
-            unsubs.push(
-              onSnapshot(
-                query(collection(db, "recruitment_communications"), orderBy("createdAt", "desc"), limit(150)),
-                (snapshot) => {
-                  setRecruitmentCommunications(
-                    snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as RecruitmentCommunication),
-                  );
-                },
-                () => setRecruitmentCommunications([]),
-              ),
-            );
-          }
-        }
-      } else if (user) {
-        const portalTargetId = ownEmployeeId || currentUid;
-        if (currentUid) {
-          unsubs.push(
-            onSnapshot(
-              query(collection(db, "leaveRequests"), where("employeeId", "==", currentUid)),
-              (snapshot) => {
-                const normalized = snapshot.docs.map((docSnap) => {
-                  const d: Record<string, any> = docSnap.data() || {};
-                  return {
-                    id: docSnap.id,
-                    ...d,
-                    createdAt:
-                      d.createdAt instanceof Timestamp
-                        ? d.createdAt.toDate().toISOString()
-                        : typeof d.createdAt === "string"
-                          ? d.createdAt
-                          : "",
-                    updatedAt:
-                      d.updatedAt instanceof Timestamp
-                        ? d.updatedAt.toDate().toISOString()
-                        : d.updatedAt,
-                  } as unknown as LeaveRequest;
-                });
-                normalized.sort(
-                  (a, b) =>
-                    (new Date(b.createdAt || 0).getTime() || 0) -
-                    (new Date(a.createdAt || 0).getTime() || 0),
-                );
-                setLeaveRequests(normalized);
-              },
-              (error) => handleAsyncError(error, OperationType.LIST, "leaveRequests"),
-            )
-          );
-          unsubs.push(
-            onSnapshot(
-              query(collection(db, "geo_attendance"), where("userId", "==", currentUid), limit(100)),
-              (snapshot) => {
-                setGeoLogs(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as GeoAttendanceLogLike));
-              },
-              () => setGeoLogs([]),
-            )
-          );
-        }
-        if (activeTab === "employee_portal" && currentUid) {
-          unsubs.push(
-            onSnapshot(
-              query(collection(db, "payrolls"), where("employeeUserId", "==", currentUid)),
-              (snapshot) => {
-                setPayrolls(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as Payroll));
-              },
-              () => setPayrolls([]),
-            )
-          );
-          unsubs.push(
-            onSnapshot(
-              query(collection(db, "attendance"), where("employeeUserId", "==", currentUid)),
-              (snapshot) => {
-                setAttendance(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as Attendance));
-              },
-              () => setAttendance([]),
-            )
-          );
-          unsubs.push(
-            onSnapshot(
-              query(collection(db, "hr_trainings"), where("employeeUserId", "==", currentUid)),
-              (snapshot) => {
-                setAllHrTrainings(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as HRTraining));
-              },
-              () => setAllHrTrainings([]),
-            )
-          );
-          unsubs.push(
-            onSnapshot(
-              query(collection(db, "hr_disciplinary_records"), where("employeeUserId", "==", currentUid)),
-              (snapshot) => {
-                setAllHrDisciplinaryRecords(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as HRDisciplinaryRecord));
-              },
-              () => setAllHrDisciplinaryRecords([]),
-            )
-          );
-          unsubs.push(
-            onSnapshot(
-              query(collection(db, "performanceReviews"), where("employeeUserId", "==", currentUid)),
-              (snapshot) => {
-                setPerformanceReviews(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as PerformanceReview));
-              },
-              () => setPerformanceReviews([]),
-            )
-          );
-          unsubs.push(
-            onSnapshot(
-              query(collection(db, "employee_contracts"), where("employeeUserId", "==", currentUid)),
-              (snapshot) => {
-                setAllEmployeeContracts(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as EmployeeContract));
-              },
-              () => setAllEmployeeContracts([]),
-            )
-          );
-        }
-      } else {
-        setPayrolls([]);
-        setAttendance([]);
-        setLeaveRequests([]);
-        setPerformanceReviews([]);
-        setCandidates([]);
-        setAllEmployeeContracts([]);
-        setAllHrTrainings([]);
-        setAllHrDisciplinaryRecords([]);
-        setAllPayrollAdvances([]);
-        setAllJobPostings([]);
-        setAllJobApplications([]);
-        setAllInterviews([]);
-        setAllInternships([]);
-        setTechnicalTestTemplates([]);
-        setTechnicalAssessments([]);
-        setRecruitmentCampaigns([]);
-        setSocialPublications([]);
-        setRecruitmentNotificationTemplates([]);
-        setRecruitmentCommunications([]);
-        setGeoLogs([]);
-      }
-    }
-
-    // 8b. Technician Commissions & Rules (HR, Finance, Analytics, Dashboard, Employee Portal)
-    if (["hr", "rh", "payroll", "analytics", "finance", "dashboard", "employee_portal"].includes(activeTab)) {
-      if (canReadHR || canReadFinance || role === "tecnico") {
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "commission_rules"), limit(100)),
-            (snapshot) => {
-              setAllCommissionRules(
-                snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as CommissionRule),
-              );
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "commission_rules"),
-          )
-        );
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "commission_entries"), limit(300)),
-            (snapshot) => {
-              setAllCommissionEntries(
-                snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as CommissionEntry),
-              );
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "commission_entries"),
-          )
-        );
-      } else if (activeTab === "employee_portal" && currentUid) {
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "commission_rules"), limit(100)),
-            (snapshot) => {
-              setAllCommissionRules(
-                snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as CommissionRule),
-              );
-            },
-            () => setAllCommissionRules([]),
-          )
-        );
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "commission_entries"), where("employeeUserId", "==", currentUid), limit(100)),
-            (snapshot) => {
-              setAllCommissionEntries(
-                snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as CommissionEntry),
-              );
-            },
-            () => setAllCommissionEntries([]),
-          )
-        );
-      } else {
-        setAllCommissionRules([]);
-        setAllCommissionEntries([]);
-      }
-    }
-
-    // 9. Admin, Audit, Notification Configs, Official Documents (Gated by activeTab)
-    if (["audit", "notifications", "official_documents", "official_docs", "settings", "sync", "admin", "internal_documents"].includes(activeTab)) {
-      if (canReadAudit) {
-        unsubs.push(
-          onSnapshot(
-            query(
-              collection(db, "audit_logs"),
-              orderBy("timestamp", "desc"),
-              limit(50),
-            ),
-            (snapshot) => {
-              setAuditLogs(
-                snapshot.docs.map(
-                  (doc) => ({ id: doc.id, ...doc.data() }) as AuditLog,
-                ),
-              );
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "audit_logs"),
-          )
-        );
-      } else {
-        setAuditLogs([]);
-      }
-
-      if (canReadAdminGerente) {
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "notification_configs"), limit(50)),
-            (snapshot) => {
-              setNotificationConfigs(
-                snapshot.docs.map(
-                  (doc) => ({ id: doc.id, ...doc.data() }) as NotificationConfig,
-                ),
-              );
-            },
-            (error) =>
-              handleAsyncError(error, OperationType.LIST, "notification_configs"),
-          )
-        );
-      } else {
-        setNotificationConfigs([]);
-      }
-
-      if (canReadOrdersAndSchedules || canReadAdminGerente || canReadHR || canReadFinance) {
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, "official_documents"), orderBy("createdAt", "desc"), limit(100)),
-            (snapshot) => {
-              setOfficialDocuments(
-                snapshot.docs.map(
-                  (doc) => ({ id: doc.id, ...doc.data() }) as any,
-                ),
-              );
-            },
-            (error) => handleAsyncError(error, OperationType.LIST, "official_documents"),
-          )
-        );
-      } else {
-        setOfficialDocuments([]);
       }
     }
 
     return () => {
       unsubs.forEach((fn) => fn());
     };
-  }, [user?.uid, currentUserData?.id, currentUserData?.role, activeTab, ownEmployeeId]);
+  }, [user?.uid, currentUserData?.id, currentUid, needsHrDetails, needsEmployeePortalSelf, canReadHR]);
+
+  // 8d. Strategic Recruitment & Talent Management Suite
+  useEffect(() => {
+    if (!user || !currentUserData || !needsRecruitment || !canReadHR) return;
+
+    const unsubs: (() => void)[] = [
+      onSnapshot(
+        query(collection(db, "job_postings"), limit(150)),
+        (snapshot) => {
+          setAllJobPostings(
+            snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as JobPosting),
+          );
+        },
+        (error) => handleAsyncError(error, OperationType.LIST, "job_postings"),
+      ),
+      onSnapshot(
+        query(collection(db, "job_applications"), limit(300)),
+        (snapshot) => {
+          setAllJobApplications(
+            snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as JobApplication),
+          );
+        },
+        (error) => handleAsyncError(error, OperationType.LIST, "job_applications"),
+      ),
+      onSnapshot(
+        query(collection(db, "interviews"), limit(200)),
+        (snapshot) => {
+          setAllInterviews(
+            snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as InterviewRecord),
+          );
+        },
+        (error) => handleAsyncError(error, OperationType.LIST, "interviews"),
+      ),
+      onSnapshot(
+        query(collection(db, "technical_test_templates"), limit(50)),
+        (snapshot) => {
+          setTechnicalTestTemplates(
+            snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as TechnicalTestTemplate),
+          );
+        },
+        () => setTechnicalTestTemplates([]),
+      ),
+      onSnapshot(
+        query(collection(db, "technical_assessments"), limit(200)),
+        (snapshot) => {
+          setTechnicalAssessments(
+            snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as TechnicalAssessment),
+          );
+        },
+        (error) => handleAsyncError(error, OperationType.LIST, "technical_assessments"),
+      ),
+      onSnapshot(
+        query(collection(db, "internships"), limit(150)),
+        (snapshot) => {
+          setAllInternships(
+            snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as InternshipRecord),
+          );
+        },
+        (error) => handleAsyncError(error, OperationType.LIST, "internships"),
+      ),
+      onSnapshot(
+        query(collection(db, "recruitment_campaigns"), limit(150)),
+        (snapshot) => {
+          setRecruitmentCampaigns(
+            snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as RecruitmentCampaign),
+          );
+        },
+        () => setRecruitmentCampaigns([]),
+      ),
+      onSnapshot(
+        query(collection(db, "social_publications"), limit(150)),
+        (snapshot) => {
+          setSocialPublications(
+            snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as SocialPublication),
+          );
+        },
+        () => setSocialPublications([]),
+      ),
+      onSnapshot(
+        query(collection(db, "recruitment_notification_templates"), limit(50)),
+        (snapshot) => {
+          setRecruitmentNotificationTemplates(
+            snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as RecruitmentNotificationTemplate),
+          );
+        },
+        () => setRecruitmentNotificationTemplates([]),
+      ),
+      onSnapshot(
+        query(collection(db, "recruitment_communications"), orderBy("createdAt", "desc"), limit(150)),
+        (snapshot) => {
+          setRecruitmentCommunications(
+            snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as RecruitmentCommunication),
+          );
+        },
+        () => setRecruitmentCommunications([]),
+      ),
+    ];
+
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, [user?.uid, currentUserData?.id, needsRecruitment, canReadHR]);
+
+  // 8e. Technician Commissions & Rules
+  useEffect(() => {
+    if (!user || !currentUserData || !needsCommissions) return;
+    const unsubs: (() => void)[] = [];
+
+    if (canReadHR || canReadFinance || currentRoleNormalized === "tecnico") {
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, "commission_rules"), limit(100)),
+          (snapshot) => {
+            setAllCommissionRules(
+              snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as CommissionRule),
+            );
+          },
+          (error) => handleAsyncError(error, OperationType.LIST, "commission_rules"),
+        ),
+        onSnapshot(
+          query(collection(db, "commission_entries"), limit(300)),
+          (snapshot) => {
+            setAllCommissionEntries(
+              snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as CommissionEntry),
+            );
+          },
+          (error) => handleAsyncError(error, OperationType.LIST, "commission_entries"),
+        ),
+      );
+    } else if (needsEmployeePortalSelf && currentUid) {
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, "commission_rules"), limit(100)),
+          (snapshot) => {
+            setAllCommissionRules(
+              snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as CommissionRule),
+            );
+          },
+          () => setAllCommissionRules([]),
+        ),
+        onSnapshot(
+          query(collection(db, "commission_entries"), where("employeeUserId", "==", currentUid), limit(100)),
+          (snapshot) => {
+            setAllCommissionEntries(
+              snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as CommissionEntry),
+            );
+          },
+          () => setAllCommissionEntries([]),
+        ),
+      );
+    } else {
+      setAllCommissionRules([]);
+      setAllCommissionEntries([]);
+    }
+
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, [user?.uid, currentUserData?.id, currentRoleNormalized, currentUid, needsCommissions, needsEmployeePortalSelf, canReadHR, canReadFinance]);
+
+  // 9. Admin, Audit, Notification Configs, Official Documents
+  useEffect(() => {
+    if (!user || !currentUserData || !needsAdminDocs) return;
+    const unsubs: (() => void)[] = [];
+
+    if (canReadAudit) {
+      unsubs.push(
+        onSnapshot(
+          query(
+            collection(db, "audit_logs"),
+            orderBy("timestamp", "desc"),
+            limit(50),
+          ),
+          (snapshot) => {
+            setAuditLogs(
+              snapshot.docs.map(
+                (doc) => ({ id: doc.id, ...doc.data() }) as AuditLog,
+              ),
+            );
+          },
+          (error) => handleAsyncError(error, OperationType.LIST, "audit_logs"),
+        )
+      );
+    } else {
+      setAuditLogs([]);
+    }
+
+    if (canReadAdminGerente) {
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, "notification_configs"), limit(50)),
+          (snapshot) => {
+            setNotificationConfigs(
+              snapshot.docs.map(
+                (doc) => ({ id: doc.id, ...doc.data() }) as NotificationConfig,
+              ),
+            );
+          },
+          (error) =>
+            handleAsyncError(error, OperationType.LIST, "notification_configs"),
+        )
+      );
+    } else {
+      setNotificationConfigs([]);
+    }
+
+    if (canReadOrdersAndSchedules || canReadAdminGerente || canReadHR || canReadFinance) {
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, "official_documents"), orderBy("createdAt", "desc"), limit(100)),
+          (snapshot) => {
+            setOfficialDocuments(
+              snapshot.docs.map(
+                (doc) => ({ id: doc.id, ...doc.data() }) as any,
+              ),
+            );
+          },
+          (error) => handleAsyncError(error, OperationType.LIST, "official_documents"),
+        )
+      );
+    } else {
+      setOfficialDocuments([]);
+    }
+
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, [user?.uid, currentUserData?.id, needsAdminDocs, canReadAudit, canReadAdminGerente, canReadOrdersAndSchedules, canReadHR, canReadFinance]);
 
   useEffect(() => {
     if (!user || role !== "admin") {
@@ -2396,7 +2582,7 @@ function App() {
     }
 
     const unsubUsers = onSnapshot(
-      query(collection(db, "users"), orderBy("createdAt", "desc")),
+      query(collection(db, "users"), orderBy("createdAt", "desc"), limit(200)),
       (snapshot) => {
         setUsers(
           snapshot.docs.map(
@@ -2440,7 +2626,29 @@ function App() {
   // Reconciliação automática de pró-formas desativada para prevenir esgotamento de quota de leituras do Firestore.
   // Pode ser executada manualmente no painel Financeiro > Auditoria, se necessário.
 
+  const needsStats = ["dashboard", "finance", "invoices", "payroll", "analytics", "users"].includes(activeTab);
+
   const stats = useMemo(() => {
+    if (!needsStats) {
+      return {
+        inProgress: 0,
+        completed: 0,
+        monthlyRevenue: 0,
+        monthlyExpenses: 0,
+        lastMonthRevenue: 0,
+        lastMonthExpenses: 0,
+        lowStock: 0,
+        overdueMaintenance: 0,
+        totalClients: clients.length,
+        totalRevenue: 0,
+        totalExpenses: 0,
+        pendingServices: 0,
+        technicianStats: {} as Record<string, { count: number; revenue: number }>,
+        topTechnician: 'Nenhum',
+        recurringClients: 0,
+      };
+    }
+
     const inProgress = orders.filter((o) => o.status !== "entrega").length;
     const completed = orders.filter((o) => o.status === "entrega").length;
     const now = new Date();
@@ -2523,16 +2731,22 @@ function App() {
       topTechnician: topTechnician ? `${topTechnician[0]} (${topTechnician[1].count})` : 'Nenhum',
       recurringClients,
     };
-  }, [orders, transactions, stock, clients, cutoffSettings]);
+  }, [needsStats, orders, transactions, stock, equipment, clients, cutoffSettings]);
 
   const handleAddClick = () => {
     setViewState({ type: "add" });
   };
 
-  // Expose PDF functions to window for components
+  // Expose lazy-loaded PDF functions to window for components
   useEffect(() => {
-    (window as any).handleDownloadDREPDF = handleDownloadDREPDF;
-    (window as any).handleDownloadInventoryPDF = handleDownloadInventoryPDF;
+    (window as any).handleDownloadDREPDF = async (...args: any[]) => {
+      const { handleDownloadDREPDF } = await loadPdfUtils();
+      return (handleDownloadDREPDF as any)(...args);
+    };
+    (window as any).handleDownloadInventoryPDF = async (...args: any[]) => {
+      const { handleDownloadInventoryPDF } = await loadPdfUtils();
+      return (handleDownloadInventoryPDF as any)(...args);
+    };
   }, []);
 
   const handleBack = () => {
@@ -2696,12 +2910,744 @@ function App() {
     }
   };
 
+  const assertPeriodOpenOrToast = (dateOrPeriod: unknown, actionLabel: string): boolean => {
+    const lock = findClosedPeriodLock(dateOrPeriod, accountingPeriods);
+    if (lock) {
+      showToast(
+        `Período contabilístico ${lock.period} está fechado e bloqueado. Não é possível ${actionLabel} sem reabertura pela Gerência.`,
+        "error",
+      );
+      return false;
+    }
+    const ymd = extractDateYmd(dateOrPeriod) || String(dateOrPeriod || "").trim();
+    const yr = ymd.length >= 4 ? ymd.slice(0, 4) : "";
+    const yearLock = yr
+      ? fiscalYearClosings.find((c) => c.year === yr && c.status === "closed")
+      : undefined;
+    if (yearLock) {
+      showToast(
+        `O exercício fiscal de ${yearLock.year} encontra-se encerrado. Não é possível ${actionLabel} sem reversão prévia pela Administração/Gerência.`,
+        "error",
+      );
+      return false;
+    }
+    return true;
+  };
+
+  const handleCreateSupplierInvoice = async (payload: {
+    supplierId?: string;
+    supplierName: string;
+    supplierNif?: string;
+    invoiceNumber: string;
+    issueDate: string;
+    dueDate: string;
+    category: string;
+    costCenter?: string;
+    description?: string;
+    expenseNature?: "servico" | "mercadoria" | "imobilizado";
+    baseAmount: number;
+    vatRate?: number;
+    isVatDeductible?: boolean;
+    hasRetention?: boolean;
+    retentionRate?: number;
+  }) => {
+    if (!assertPeriodOpenOrToast(payload.issueDate, "registar fatura de fornecedor")) {
+      throw new Error("Período contabilístico fechado.");
+    }
+    try {
+      const calc = calculateSupplierInvoiceTotals({
+        baseAmount: payload.baseAmount,
+        vatRate: payload.vatRate,
+        isVatDeductible: payload.isVatDeductible,
+        hasRetention: payload.hasRetention,
+        retentionRate: payload.retentionRate,
+        paidAmount: 0,
+        companyInfo,
+      });
+      const nowIso = new Date().toISOString();
+      const actorName = currentUserData?.name || user?.displayName || user?.email || "Utilizador";
+      const docData = cleanForFirestore({
+        companyId: currentUserData?.companyId || "amatec",
+        branchId: currentBranchId,
+        supplierId: payload.supplierId || "",
+        supplierName: payload.supplierName.trim(),
+        supplierNif: payload.supplierNif?.trim() || "",
+        invoiceNumber: payload.invoiceNumber.trim(),
+        issueDate: payload.issueDate,
+        dueDate: payload.dueDate || payload.issueDate,
+        category: payload.category || "Fornecimentos e Serviços",
+        costCenter: payload.costCenter || "",
+        description: payload.description || "",
+        expenseNature: payload.expenseNature || "servico",
+        ...calc,
+        paymentTransactionIds: [],
+        createdBy: actorName,
+        createdByUid: user?.uid || "",
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+      const ref = await addDoc(collection(db, "supplier_invoices"), docData);
+      logAction(
+        "CREATE_SUPPLIER_INVOICE",
+        "finance",
+        `Fatura de fornecedor ${docData.invoiceNumber} (${docData.supplierName}) registada: Kz ${calc.netPayableToSupplier.toLocaleString()}`,
+        null,
+        { id: ref.id, ...docData },
+        actorName,
+      ).catch(() => {});
+      showToast("Fatura de fornecedor registada com sucesso!", "success");
+    } catch (err) {
+      handleAsyncError(err, OperationType.CREATE, "supplier_invoices");
+      showToast("Erro ao registar fatura de fornecedor.", "error");
+      throw err;
+    }
+  };
+
+  const handlePaySupplierInvoice = async (
+    invoice: SupplierInvoice,
+    payment: {
+      amount: number;
+      date: string;
+      paymentMethod: string;
+      accountId?: string;
+      notes?: string;
+    },
+  ) => {
+    if (invoice.status === "anulado") {
+      showToast("Não é possível pagar uma fatura anulada.", "error");
+      return;
+    }
+    if (!assertPeriodOpenOrToast(payment.date, "registar pagamento de fatura de fornecedor")) {
+      throw new Error("Período contabilístico fechado.");
+    }
+    const payAmount = Math.round((Number(payment.amount) || 0) * 100) / 100;
+    if (payAmount <= 0 || payAmount > invoice.remainingBalance + 0.05) {
+      showToast("Valor de pagamento inválido ou superior ao saldo em aberto.", "error");
+      return;
+    }
+    try {
+      const targetAccountId =
+        payment.accountId || getAccountIdForPaymentMethod(payment.paymentMethod);
+      const actorName = currentUserData?.name || user?.displayName || user?.email || "Utilizador";
+      const paymentNonce = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const txPayload: any = {
+        type: "expense",
+        branchId: currentBranchId,
+        companyId: currentUserData?.companyId || "amatec",
+        amount: -Math.abs(payAmount),
+        date: payment.date,
+        category: invoice.category || "Fornecedores",
+        costCenter: invoice.costCenter || "",
+        description: `Liquidação Fatura Fornecedor ${invoice.invoiceNumber} - ${invoice.supplierName}`,
+        paymentMethod: payment.paymentMethod,
+        accountId: targetAccountId,
+        supplierId: invoice.supplierId || "",
+        supplierName: invoice.supplierName,
+        supplierInvoiceId: invoice.id,
+        sourceType: "supplier_invoice",
+        sourceId: invoice.id,
+        paymentId: `pay_si_${invoice.id}_${paymentNonce}`,
+        status: "completed",
+        notes: payment.notes || "",
+        userId: auth.currentUser?.uid || "system",
+        userName: actorName,
+      };
+      const txResult = await createIdempotentTransaction(db, txPayload);
+      if (txResult.created) {
+        await updateFinancialAccountBalance(db, targetAccountId, -Math.abs(payAmount));
+      }
+
+      const newPaidAmount = Math.min(
+        invoice.netPayableToSupplier,
+        Math.round(((Number(invoice.paidAmount) || 0) + payAmount) * 100) / 100,
+      );
+      const newRemaining = Math.max(
+        0,
+        Math.round((invoice.netPayableToSupplier - newPaidAmount) * 100) / 100,
+      );
+      const newStatus = newRemaining <= 0.01 ? "pago" : "pago_parcial";
+      const nowIso = new Date().toISOString();
+
+      await updateDoc(doc(db, "supplier_invoices", invoice.id), {
+        paidAmount: newPaidAmount,
+        remainingBalance: newRemaining <= 0.01 ? 0 : newRemaining,
+        status: newStatus,
+        paymentTransactionIds: [...(invoice.paymentTransactionIds || []), txResult.transactionId],
+        lastPaymentMethod: payment.paymentMethod,
+        lastPaidAt: payment.date,
+        updatedAt: nowIso,
+      });
+
+      logAction(
+        "PAY_SUPPLIER_INVOICE",
+        "finance",
+        `Pagamento de Kz ${payAmount.toLocaleString()} à fatura ${invoice.invoiceNumber} (${invoice.supplierName})`,
+        invoice,
+        { paidAmount: newPaidAmount, remainingBalance: newRemaining, status: newStatus },
+        actorName,
+      ).catch(() => {});
+      showToast(
+        newStatus === "pago"
+          ? "Fatura de fornecedor liquidada na totalidade!"
+          : "Pagamento parcial registado com sucesso!",
+        "success",
+      );
+    } catch (err) {
+      handleAsyncError(err, OperationType.UPDATE, `supplier_invoices/${invoice.id}`);
+      showToast("Erro ao registar pagamento da fatura de fornecedor.", "error");
+      throw err;
+    }
+  };
+
+  const handleAnnulSupplierInvoice = async (invoice: SupplierInvoice, reason: string) => {
+    if (!assertPeriodOpenOrToast(invoice.issueDate, "anular fatura de fornecedor")) {
+      return;
+    }
+    if ((Number(invoice.paidAmount) || 0) > 0) {
+      showToast(
+        "Esta fatura já possui pagamentos registados. Estorne os pagamentos antes de anular.",
+        "error",
+      );
+      return;
+    }
+    const cleanReason = reason.trim();
+    if (cleanReason.length < 3) {
+      showToast("Indique o motivo da anulação (mínimo 3 caracteres).", "error");
+      return;
+    }
+    try {
+      const nowIso = new Date().toISOString();
+      const actorName = currentUserData?.name || user?.displayName || user?.email || "Utilizador";
+      await updateDoc(doc(db, "supplier_invoices", invoice.id), {
+        status: "anulado",
+        remainingBalance: 0,
+        annulledAt: nowIso,
+        annulledBy: actorName,
+        annulReason: cleanReason,
+        updatedAt: nowIso,
+      });
+      logAction(
+        "ANNUL_SUPPLIER_INVOICE",
+        "finance",
+        `Anulada fatura de fornecedor ${invoice.invoiceNumber} (${invoice.supplierName}). Motivo: ${cleanReason}`,
+        invoice,
+        { status: "anulado", annulReason: cleanReason },
+        actorName,
+      ).catch(() => {});
+      showToast("Fatura de fornecedor anulada com sucesso.", "success");
+    } catch (err) {
+      handleAsyncError(err, OperationType.UPDATE, `supplier_invoices/${invoice.id}`);
+      showToast("Erro ao anular fatura de fornecedor.", "error");
+    }
+  };
+
+  const handleToggleAccountingPeriod = async (
+    period: string,
+    nextStatus: "closed" | "open",
+    options?: { reason?: string; notes?: string; agtSubmitted?: boolean },
+  ) => {
+    if (!/^\d{4}-\d{2}$/.test(period)) {
+      showToast("Selecione um período mensal válido (AAAA-MM).", "error");
+      return;
+    }
+    const isMgmt =
+      ["admin", "gerente"].includes(currentRoleNormalized) ||
+      Boolean(currentUserData?.isSuperAdmin);
+    if (nextStatus === "open") {
+      if (!isMgmt) {
+        showToast("Apenas Admin ou Gerente pode reabrir um período contabilístico fechado.", "error");
+        return;
+      }
+      const yr = period.slice(0, 4);
+      const closedYear = fiscalYearClosings.find((c) => c.year === yr && c.status === "closed");
+      if (closedYear) {
+        showToast(
+          `O exercício fiscal de ${yr} está encerrado. Reverta primeiro o encerramento anual antes de reabrir ${period}.`,
+          "error",
+        );
+        return;
+      }
+      if (!options?.reason || options.reason.trim().length < 3) {
+        showToast("É obrigatório indicar um motivo para reabrir o período.", "error");
+        return;
+      }
+    }
+    try {
+      const companyId = currentUserData?.companyId || "amatec";
+      const docId = `${companyId}_${period}`;
+      const existing = accountingPeriods.find((p) => p.period === period);
+      const actorName = currentUserData?.name || user?.displayName || user?.email || "Utilizador";
+      const nowIso = new Date().toISOString();
+      const payload = cleanForFirestore({
+        id: docId,
+        companyId,
+        branchId: currentBranchId || "main",
+        period,
+        status: nextStatus,
+        agtSubmitted:
+          options?.agtSubmitted !== undefined
+            ? options.agtSubmitted
+            : (existing?.agtSubmitted ?? false),
+        closedAt: nextStatus === "closed" ? nowIso : existing?.closedAt || "",
+        closedBy: nextStatus === "closed" ? actorName : existing?.closedBy || "",
+        closedByUid: nextStatus === "closed" ? (user?.uid || "") : existing?.closedByUid || "",
+        notes: options?.notes !== undefined ? options.notes : existing?.notes || "",
+        reopenedAt: nextStatus === "open" ? nowIso : existing?.reopenedAt || "",
+        reopenedBy: nextStatus === "open" ? actorName : existing?.reopenedBy || "",
+        reopenedByUid: nextStatus === "open" ? (user?.uid || "") : existing?.reopenedByUid || "",
+        reopenReason: nextStatus === "open" ? options?.reason?.trim() : existing?.reopenReason || "",
+        updatedAt: nowIso,
+      });
+
+      await setDoc(doc(db, "accounting_periods", docId), payload, { merge: true });
+      logAction(
+        nextStatus === "closed" ? "CLOSE_ACCOUNTING_PERIOD" : "REOPEN_ACCOUNTING_PERIOD",
+        "finance",
+        nextStatus === "closed"
+          ? `Período contabilístico ${period} fechado e bloqueado por ${actorName}.`
+          : `Período contabilístico ${period} reaberto por ${actorName}. Motivo: ${options?.reason}`,
+        existing || null,
+        payload,
+        actorName,
+      ).catch(() => {});
+      showToast(
+        nextStatus === "closed"
+          ? `Período ${period} fechado e bloqueado contra lançamentos retroativos.`
+          : `Período ${period} reaberto com registo de auditoria.`,
+        "success",
+      );
+    } catch (err) {
+      handleAsyncError(err, OperationType.WRITE, `accounting_periods/${period}`);
+      showToast("Erro ao atualizar estado do período contabilístico.", "error");
+    }
+  };
+
+  const handleSavePgcAccount = async (payload: {
+    code: string;
+    name: string;
+    active: boolean;
+    description?: string;
+    balanceType?: "devedor" | "credor";
+  }) => {
+    const cleanCode = String(payload.code || "").trim();
+    const cleanName = String(payload.name || "").trim();
+    if (!/^[1-8](\d)?(\.\d{1,4})*$/.test(cleanCode)) {
+      showToast("Código de conta PGC inválido. Use dígitos das Classes 1 a 8 (ex.: 43.1, 62.2).", "error");
+      throw new Error("Código PGC inválido.");
+    }
+    if (cleanName.length < 2) {
+      showToast("Indique uma designação válida para a conta PGC.", "error");
+      throw new Error("Nome PGC inválido.");
+    }
+    try {
+      const companyId = currentUserData?.companyId || "amatec";
+      const docId = `${companyId}_${cleanCode.replace(/\./g, "_")}`;
+      const merged = mergePgcChartOfAccounts(pgcAccounts);
+      const existing = merged.find((a) => a.code === cleanCode);
+      const inferred = inferAccountClassAndNature(cleanCode);
+      const actorName = currentUserData?.name || user?.displayName || user?.email || "Utilizador";
+      const nowIso = new Date().toISOString();
+
+      const accountDoc = cleanForFirestore({
+        id: docId,
+        companyId,
+        code: cleanCode,
+        name: cleanName,
+        classNumber: existing?.classNumber || inferred.classNumber,
+        nature: existing?.nature || inferred.nature,
+        balanceType: payload.balanceType || existing?.balanceType || inferred.balanceType,
+        parentCode: existing?.parentCode || inferred.parentCode || "",
+        isSystem: existing?.isSystem ?? false,
+        active: payload.active,
+        description: payload.description?.trim() || "",
+        createdBy: existing?.createdBy || actorName,
+        createdAt: existing?.createdAt || nowIso,
+        updatedAt: nowIso,
+      });
+
+      await setDoc(doc(db, "pgc_accounts", docId), accountDoc, { merge: true });
+      logAction(
+        existing ? "UPDATE_PGC_ACCOUNT" : "CREATE_PGC_ACCOUNT",
+        "finance",
+        `Conta PGC ${cleanCode} — ${cleanName} (${payload.active ? "Ativa" : "Inativa"})`,
+        existing || null,
+        accountDoc,
+        actorName,
+      ).catch(() => {});
+      showToast(`Conta PGC ${cleanCode} guardada com sucesso!`, "success");
+    } catch (err) {
+      handleAsyncError(err, OperationType.WRITE, `pgc_accounts/${cleanCode}`);
+      showToast("Erro ao guardar conta do PGC.", "error");
+      throw err;
+    }
+  };
+
+  const handleCreateJournalEntry = async (payload: {
+    date: string;
+    description: string;
+    documentRef?: string;
+    lines: JournalEntryLine[];
+  }) => {
+    if (!assertPeriodOpenOrToast(payload.date, "registar lançamento contabilístico")) {
+      throw new Error("Período contabilístico fechado.");
+    }
+    const chart = mergePgcChartOfAccounts(pgcAccounts);
+    const validation = validateJournalEntryLines(payload.lines, chart);
+    if (!validation.valid) {
+      showToast(validation.error || "Lançamento em partida dobrada inválido.", "error");
+      throw new Error(validation.error || "Lançamento inválido.");
+    }
+
+    try {
+      const companyId = currentUserData?.companyId || "amatec";
+      const actorName = currentUserData?.name || user?.displayName || user?.email || "Utilizador";
+      const nowIso = new Date().toISOString();
+      const period = payload.date.slice(0, 7);
+      const countInPeriod = journalEntries.filter((e) => e.period === period).length + 1;
+      const entryNumber = `LC-${period.replace("-", "")}-${String(countInPeriod).padStart(4, "0")}`;
+
+      const entryDoc = cleanForFirestore({
+        companyId,
+        branchId: currentBranchId || "main",
+        entryNumber,
+        date: payload.date,
+        period,
+        description: payload.description.trim(),
+        documentRef: payload.documentRef?.trim() || "",
+        sourceType: "manual",
+        status: "posted",
+        lines: validation.normalizedLines,
+        totalDebit: validation.totalDebit,
+        totalCredit: validation.totalCredit,
+        createdBy: actorName,
+        createdByUid: user?.uid || "",
+        createdAt: nowIso,
+        isAutomatic: false,
+      });
+
+      const ref = await addDoc(collection(db, "journal_entries"), entryDoc);
+      logAction(
+        "CREATE_JOURNAL_ENTRY",
+        "finance",
+        `Lançamento ${entryNumber}: ${entryDoc.description} (Kz ${validation.totalDebit.toLocaleString()})`,
+        null,
+        { id: ref.id, ...entryDoc },
+        actorName,
+      ).catch(() => {});
+      showToast(`Lançamento ${entryNumber} registado em partida dobrada!`, "success");
+    } catch (err) {
+      handleAsyncError(err, OperationType.CREATE, "journal_entries");
+      showToast("Erro ao registar lançamento contabilístico.", "error");
+      throw err;
+    }
+  };
+
+  const handleReverseJournalEntry = async (entry: JournalEntry, reason: string) => {
+    if (entry.isAutomatic) {
+      showToast(
+        "Lançamentos automáticos devem ser corrigidos através do documento de origem (Nota de Crédito ou Anulação).",
+        "error",
+      );
+      return;
+    }
+    if (entry.status === "anulado") {
+      showToast("Este lançamento já foi estornado.", "error");
+      return;
+    }
+    if (!assertPeriodOpenOrToast(entry.date, "estornar lançamento contabilístico")) {
+      return;
+    }
+    const cleanReason = reason.trim();
+    if (cleanReason.length < 3) {
+      showToast("Indique o motivo do estorno (mínimo 3 caracteres).", "error");
+      return;
+    }
+
+    try {
+      const companyId = currentUserData?.companyId || "amatec";
+      const actorName = currentUserData?.name || user?.displayName || user?.email || "Utilizador";
+      const nowIso = new Date().toISOString();
+      const reversalRef = doc(collection(db, "journal_entries"));
+      const originalRef = doc(db, "journal_entries", entry.id);
+
+      const reversedLines: JournalEntryLine[] = (entry.lines || []).map((l) => ({
+        accountCode: l.accountCode,
+        accountName: l.accountName,
+        debit: Number(l.credit) || 0,
+        credit: Number(l.debit) || 0,
+        description: `Estorno: ${l.description || entry.description}`,
+      }));
+
+      const reversalDoc = cleanForFirestore({
+        id: reversalRef.id,
+        companyId,
+        branchId: currentBranchId || entry.branchId || "main",
+        entryNumber: `EST-${entry.entryNumber}`,
+        date: entry.date,
+        period: entry.period,
+        description: `Estorno de ${entry.entryNumber} — ${cleanReason}`,
+        documentRef: entry.documentRef || entry.entryNumber,
+        sourceType: "reversal",
+        reversalOfId: entry.id,
+        status: "posted",
+        lines: reversedLines,
+        totalDebit: entry.totalCredit,
+        totalCredit: entry.totalDebit,
+        createdBy: actorName,
+        createdByUid: user?.uid || "",
+        createdAt: nowIso,
+        isAutomatic: false,
+      });
+
+      const batch = writeBatch(db);
+      batch.set(reversalRef, reversalDoc);
+      batch.update(originalRef, {
+        status: "anulado",
+        annulledAt: nowIso,
+        annulledBy: actorName,
+        annulledByUid: user?.uid || "",
+        annulReason: cleanReason,
+      });
+      await batch.commit();
+
+      logAction(
+        "REVERSE_JOURNAL_ENTRY",
+        "finance",
+        `Estornado lançamento ${entry.entryNumber}. Motivo: ${cleanReason}`,
+        entry,
+        { reversalId: reversalRef.id, status: "anulado", annulReason: cleanReason },
+        actorName,
+      ).catch(() => {});
+      showToast(`Lançamento ${entry.entryNumber} estornado com sucesso!`, "success");
+    } catch (err) {
+      handleAsyncError(err, OperationType.UPDATE, `journal_entries/${entry.id}`);
+      showToast("Erro ao estornar lançamento contabilístico.", "error");
+    }
+  };
+
+  const handleCloseFiscalYear = async (year: string, targetEquityAccount: "88" | "59" = "88") => {
+    if (!/^\d{4}$/.test(year)) {
+      showToast("Ano fiscal inválido.", "error");
+      return;
+    }
+    const existingClosed = fiscalYearClosings.find((c) => c.year === year && c.status === "closed");
+    if (existingClosed) {
+      showToast(`O exercício de ${year} já se encontra encerrado.`, "error");
+      return;
+    }
+
+    try {
+      const companyId = currentUserData?.companyId || "amatec";
+      const actorName = currentUserData?.name || user?.displayName || user?.email || "Utilizador";
+      const nowIso = new Date().toISOString();
+
+      const preview = computeYearEndClosingSummary({
+        year,
+        invoices,
+        supplierInvoices,
+        transactions,
+        payrolls,
+        journalEntries,
+        customAccounts: pgcAccounts,
+        companyInfo,
+        fiscalYearClosings,
+        targetEquityAccountCode: targetEquityAccount,
+      });
+
+      const batch = writeBatch(db);
+      let closingEntryId = "";
+
+      if (preview.closingLines.length >= 2) {
+        const entryRef = doc(collection(db, "journal_entries"));
+        closingEntryId = entryRef.id;
+        const totalDebit = preview.closingLines.reduce((s, l) => s + l.debit, 0);
+        const totalCredit = preview.closingLines.reduce((s, l) => s + l.credit, 0);
+
+        batch.set(
+          entryRef,
+          cleanForFirestore({
+            id: entryRef.id,
+            companyId,
+            branchId: currentBranchId || "main",
+            entryNumber: `ENC-${year}-0001`,
+            date: `${year}-12-31`,
+            period: `${year}-12`,
+            description: `Encerramento do Exercício Fiscal ${year} (Apuramento de Resultados -> Conta ${targetEquityAccount})`,
+            documentRef: `FECHO-${year}`,
+            sourceType: "year_end_closing",
+            status: "posted",
+            lines: preview.closingLines,
+            totalDebit: Math.round(totalDebit * 100) / 100,
+            totalCredit: Math.round(totalCredit * 100) / 100,
+            createdBy: actorName,
+            createdByUid: user?.uid || "",
+            createdAt: nowIso,
+            isAutomatic: false,
+          }),
+        );
+      }
+
+      const closingDocId = `${companyId}_${year}`;
+      const closingPayload = cleanForFirestore({
+        id: closingDocId,
+        companyId,
+        branchId: currentBranchId || "main",
+        year,
+        status: "closed",
+        closedAt: nowIso,
+        closedBy: actorName,
+        closedByUid: user?.uid || "",
+        totalRevenue: preview.totalRevenue,
+        totalExpenses: preview.totalExpenses,
+        grossResult: preview.grossResult,
+        industrialTaxRate: preview.industrialTaxRate,
+        industrialTaxAmount: preview.industrialTaxAmount,
+        netResult: preview.netResult,
+        closingJournalEntryId: closingEntryId,
+        updatedAt: nowIso,
+      });
+      batch.set(doc(db, "fiscal_year_closings", closingDocId), closingPayload, { merge: true });
+
+      // Lock all 12 months of the closed fiscal year
+      for (let m = 1; m <= 12; m++) {
+        const period = `${year}-${String(m).padStart(2, "0")}`;
+        const existingPeriod = accountingPeriods.find((p) => p.period === period);
+        if (existingPeriod?.status === "closed") continue;
+        const pDocId = `${companyId}_${period}`;
+        batch.set(
+          doc(db, "accounting_periods", pDocId),
+          cleanForFirestore({
+            id: pDocId,
+            companyId,
+            branchId: currentBranchId || "main",
+            period,
+            status: "closed",
+            agtSubmitted: existingPeriod?.agtSubmitted ?? true,
+            closedAt: nowIso,
+            closedBy: actorName,
+            closedByUid: user?.uid || "",
+            notes: `Bloqueio automático pelo encerramento do exercício ${year}.`,
+            updatedAt: nowIso,
+          }),
+          { merge: true },
+        );
+      }
+
+      await batch.commit();
+
+      logAction(
+        "CLOSE_FISCAL_YEAR",
+        "finance",
+        `Exercício fiscal ${year} encerrado. Resultado Líquido: Kz ${preview.netResult.toLocaleString()}`,
+        null,
+        closingPayload,
+        actorName,
+      ).catch(() => {});
+      showToast(`Exercício fiscal ${year} encerrado e apurado com sucesso!`, "success");
+    } catch (err) {
+      handleAsyncError(err, OperationType.WRITE, `fiscal_year_closings/${year}`);
+      showToast("Erro ao encerrar exercício fiscal.", "error");
+      throw err;
+    }
+  };
+
+  const handleRevertFiscalYear = async (closing: FiscalYearClosing, reason: string) => {
+    const isMgmt =
+      ["admin", "gerente"].includes(currentRoleNormalized) ||
+      Boolean(currentUserData?.isSuperAdmin);
+    if (!isMgmt) {
+      showToast("Apenas Admin ou Gerente pode reverter o encerramento anual.", "error");
+      return;
+    }
+    const cleanReason = reason.trim();
+    if (cleanReason.length < 3) {
+      showToast("Indique o motivo da reversão (mínimo 3 caracteres).", "error");
+      return;
+    }
+
+    try {
+      const companyId = currentUserData?.companyId || "amatec";
+      const actorName = currentUserData?.name || user?.displayName || user?.email || "Utilizador";
+      const nowIso = new Date().toISOString();
+      const batch = writeBatch(db);
+
+      batch.update(doc(db, "fiscal_year_closings", closing.id), {
+        status: "reverted",
+        revertedAt: nowIso,
+        revertedBy: actorName,
+        revertedByUid: user?.uid || "",
+        revertReason: cleanReason,
+        updatedAt: nowIso,
+      });
+
+      if (closing.closingJournalEntryId) {
+        const closingEntry = journalEntries.find((e) => e.id === closing.closingJournalEntryId);
+        if (closingEntry && closingEntry.status === "posted") {
+          const reversalRef = doc(collection(db, "journal_entries"));
+          batch.set(
+            reversalRef,
+            cleanForFirestore({
+              id: reversalRef.id,
+              companyId,
+              branchId: currentBranchId || "main",
+              entryNumber: `EST-${closingEntry.entryNumber}`,
+              date: closingEntry.date,
+              period: closingEntry.period,
+              description: `Reversão do encerramento ${closing.year} — ${cleanReason}`,
+              documentRef: `REV-${closing.year}`,
+              sourceType: "reversal",
+              reversalOfId: closingEntry.id,
+              status: "posted",
+              lines: (closingEntry.lines || []).map((l) => ({
+                accountCode: l.accountCode,
+                accountName: l.accountName,
+                debit: Number(l.credit) || 0,
+                credit: Number(l.debit) || 0,
+                description: `Estorno fecho ${closing.year}`,
+              })),
+              totalDebit: closingEntry.totalCredit,
+              totalCredit: closingEntry.totalDebit,
+              createdBy: actorName,
+              createdByUid: user?.uid || "",
+              createdAt: nowIso,
+              isAutomatic: false,
+            }),
+          );
+          batch.update(doc(db, "journal_entries", closingEntry.id), {
+            status: "anulado",
+            annulledAt: nowIso,
+            annulledBy: actorName,
+            annulledByUid: user?.uid || "",
+            annulReason: cleanReason,
+          });
+        }
+      }
+
+      await batch.commit();
+      logAction(
+        "REVERT_FISCAL_YEAR",
+        "finance",
+        `Revertido encerramento do exercício ${closing.year}. Motivo: ${cleanReason}`,
+        closing,
+        { status: "reverted", revertReason: cleanReason },
+        actorName,
+      ).catch(() => {});
+      showToast(`Encerramento do exercício ${closing.year} revertido com estorno contabilístico.`, "success");
+    } catch (err) {
+      handleAsyncError(err, OperationType.UPDATE, `fiscal_year_closings/${closing.id}`);
+      showToast("Erro ao reverter encerramento anual.", "error");
+    }
+  };
+
   const handlePayPayroll = async (payroll: Payroll) => {
     try {
       if (payroll.transactionId) {
         showToast("Este processamento já foi pago.", "error");
         return;
       }
+      const todayStr = new Date().toISOString().split("T")[0];
+      if (!assertPeriodOpenOrToast(payroll.month || todayStr, "pagar folha salarial")) return;
+      if (!assertPeriodOpenOrToast(todayStr, "registar despesa de salário")) return;
 
       const pm = "Transferência bancária";
       const targetAccountId = getAccountIdForPaymentMethod(pm);
@@ -3289,6 +4235,16 @@ function App() {
           "O perfil Técnico possui apenas permissões de leitura no Stock e Património.",
           "error",
         );
+        return;
+      }
+    }
+
+    if (["transactions", "invoices", "payrolls", "onlinePurchases"].includes(collectionName)) {
+      const targetPeriodRef =
+        collectionName === "payrolls"
+          ? data.month || data.date || new Date().toISOString().slice(0, 7)
+          : data.date || new Date().toISOString().split("T")[0];
+      if (!assertPeriodOpenOrToast(targetPeriodRef, "criar registo financeiro/fiscal")) {
         return;
       }
     }
@@ -3925,6 +4881,18 @@ function App() {
         oldData = purchaseOrders.find((o) => o.id === id);
       else if (collectionName === "suppliers")
         oldData = suppliers.find((s) => s.id === id);
+      else if (collectionName === "payrolls")
+        oldData = payrolls.find((p) => p.id === id);
+
+      if (["transactions", "invoices", "payrolls"].includes(collectionName)) {
+        const refPeriod =
+          collectionName === "payrolls"
+            ? data.month || oldData?.month
+            : data.date || oldData?.date;
+        if (refPeriod && !assertPeriodOpenOrToast(refPeriod, "alterar registo financeiro/fiscal")) {
+          return;
+        }
+      }
 
       // If it's a purchase order and status is changing to 'received', update stock
       if (collectionName === "purchaseOrders" && data.status === "received") {
@@ -4840,6 +5808,16 @@ function App() {
         oldData = purchaseOrders.find((o) => o.id === id);
       else if (currentTab === "suppliers")
         oldData = suppliers.find((s) => s.id === id);
+      else if (currentTab === "payroll" || collectionName === "payrolls")
+        oldData = payrolls.find((p) => p.id === id);
+
+      if (["transactions", "payrolls"].includes(collectionName)) {
+        const refPeriod = collectionName === "payrolls" ? oldData?.month : oldData?.date;
+        if (refPeriod && !assertPeriodOpenOrToast(refPeriod, "eliminar registo financeiro/fiscal")) {
+          setDeleteConfirm(null);
+          return;
+        }
+      }
 
       if (collectionName === "payrolls") {
         const payroll = payrolls.find((p) => p.id === id);
@@ -5062,9 +6040,11 @@ function App() {
   };
 
   const handlePrintInvoice = (invoice: any, client: Client | undefined) => {
-    handleDownloadInvoicePDF(invoice, client, companyInfo, "print").catch(
-      console.error,
-    );
+    loadPdfUtils()
+      .then(({ handleDownloadInvoicePDF }) =>
+        handleDownloadInvoicePDF(invoice, client, companyInfo, "print")
+      )
+      .catch(console.error);
   };
 
   const handleSendInvoice = async (
@@ -5082,6 +6062,7 @@ function App() {
 
     try {
       showToast("A preparar documento PDF para envio...", "info");
+      const { handleDownloadInvoicePDF, shareOrSendDocumentWithPDF } = await loadPdfUtils();
       const blob = await handleDownloadInvoicePDF(invoice, client, companyInfo, 'blob');
       if (blob) {
         const sanitizedNum = invoiceNo.replace(/[\/\\?%*:|"<>]/g, '_');
@@ -5109,28 +6090,32 @@ function App() {
   const handlePrint = (order: ServiceOrder, client: Client) => {
     // Instead of opening a new window, we generate a PDF and save it
     // The user can then print the PDF
-    handleDownloadTechnicalReportPDF(
-      {
-        id: order.id,
-        orderId: order.id,
-        date: order.createdAt,
-        technician: order.technician,
-        attendant: "Admin",
-        solution: order.technicalDiagnosis || "Sem diagnóstico",
-        cause: "N/A",
-        technicalDiagnosis: order.technicalDiagnosis || "Sem diagnóstico",
-        equipmentType: order.equipmentType,
-        reportedDefect: order.reportedDefect,
-        partsPurchased:
-          order.partsUsed?.map((p) => ({
-            name: p.partId,
-            supplier: "Stock",
-            cost: p.price,
-          })) || [],
-      } as TechnicalReport,
-      companyInfo,
-      "download",
-    ).catch(console.error);
+    loadPdfUtils()
+      .then(({ handleDownloadTechnicalReportPDF }) =>
+        handleDownloadTechnicalReportPDF(
+          {
+            id: order.id,
+            orderId: order.id,
+            date: order.createdAt,
+            technician: order.technician,
+            attendant: "Admin",
+            solution: order.technicalDiagnosis || "Sem diagnóstico",
+            cause: "N/A",
+            technicalDiagnosis: order.technicalDiagnosis || "Sem diagnóstico",
+            equipmentType: order.equipmentType,
+            reportedDefect: order.reportedDefect,
+            partsPurchased:
+              order.partsUsed?.map((p) => ({
+                name: p.partId,
+                supplier: "Stock",
+                cost: p.price,
+              })) || [],
+          } as TechnicalReport,
+          companyInfo,
+          "download",
+        )
+      )
+      .catch(console.error);
   };
 
   const handleDownloadTechnicalReportFromOS = (
@@ -5182,6 +6167,11 @@ function App() {
   [transactions]);
   const notificationsItems = useMemo(() => {
     const notifs: any[] = [];
+    const clientsById = new Map(clients.map((c) => [c.id, c]));
+    const dismissedSet = new Set(dismissedNotificationIds);
+    const nowTime = Date.now();
+    const nowIso = new Date(nowTime).toISOString();
+
     if (isManagerOrAdmin) {
       pendingExpenses.forEach(exp => {
         notifs.push({
@@ -5200,7 +6190,7 @@ function App() {
            title: "Aviso: Stock Crítico",
            description: `${item.name} (${item.quantity} restantes)`,
            type: 'low_stock',
-           time: new Date().toISOString(),
+           time: nowIso,
            stockItemId: item.id,
            itemName: item.name,
            minQuantity: item.minQuantity,
@@ -5209,14 +6199,14 @@ function App() {
         });
       });
       
-      const overdueMaintenance = equipment.filter(e => e.preventiveMaintenanceEnabled && e.nextMaintenanceDate && new Date() > new Date(e.nextMaintenanceDate));
+      const overdueMaintenance = equipment.filter(e => e.preventiveMaintenanceEnabled && e.nextMaintenanceDate && nowTime > new Date(e.nextMaintenanceDate).getTime());
       overdueMaintenance.forEach(eq => {
         notifs.push({
            id: `maint-${eq.id}`,
            title: "Manutenção em Atraso",
-           description: `${eq.brand} ${eq.model} - Cliente: ${clients.find(c => c.id === eq.clientId)?.name || 'N/A'}`,
+           description: `${eq.brand} ${eq.model} - Cliente: ${clientsById.get(eq.clientId)?.name || 'N/A'}`,
            type: 'maintenance',
-           time: eq.nextMaintenanceDate || new Date().toISOString()
+           time: eq.nextMaintenanceDate || nowIso
         });
       });
     }
@@ -5256,7 +6246,7 @@ function App() {
           title: n.title || "Notificação",
           description: n.description || "",
           type: n.type || "system",
-          time: n.createdAt || new Date().toISOString(),
+          time: n.createdAt || nowIso,
           read: n.read || false,
           leaveRequestId: n.leaveRequestId,
           targetUserId: n.targetUserId,
@@ -5268,9 +6258,57 @@ function App() {
     });
 
     return notifs
-      .filter((n) => !dismissedNotificationIds.includes(n.id))
+      .filter((n) => !dismissedSet.has(n.id))
       .sort((a,b) => new Date(b.time).getTime() - new Date(a.time).getTime());
-  }, [transactions, stock, equipment, clients, isManagerOrAdmin, pendingExpenses, dismissedNotificationIds, dbNotifications, currentUserData?.role, currentUserData?.id, user?.uid]);
+  }, [stock, equipment, clients, isManagerOrAdmin, pendingExpenses, dismissedNotificationIds, dbNotifications, currentUserData?.role, currentUserData?.id, user?.uid]);
+
+  const sidebarPendingCounts = useMemo(
+    () => ({
+      schedules: serviceSchedules.filter((s) => s.status === "pending").length,
+      finance: transactions.filter((t) => t.status === "pending").length,
+      hr: leaveRequests.filter((l) => l.status === "pending").length,
+      bookings: filteredBookings.filter((b: any) => b.status === "pending" || b.status === "novo").length,
+    }),
+    [serviceSchedules, transactions, leaveRequests, filteredBookings],
+  );
+
+  const dockItems = useMemo<FooterDockItem[]>(() => {
+    const effectiveMobileRole = (role || "tecnico").trim().toLowerCase();
+    const list = pinnedTabs
+      .map((tabId) => {
+        const tabInfo = ALL_TABS.find((t) => t.id === tabId);
+        if (!tabInfo) return null;
+        if (effectiveMobileRole === "tecnico") {
+          const allowed = ["dashboard", "geo_attendance", "os", "schedules", "equipment", "stock", "internal_inventory", "clients", "my_leaves", "internal_documents", "official_documents", "occupational_health"];
+          if (!allowed.includes(tabId)) return null;
+        }
+        if (tabId === "finance" && !can("manage_finance")) return null;
+        if (tabId === "hr" && !(effectiveMobileRole === "admin" || effectiveMobileRole === "gerente" || effectiveMobileRole === "rh")) return null;
+        if (tabId === "settings" && !(effectiveMobileRole === "admin" || effectiveMobileRole === "gerente")) return null;
+        if (tabId === "users" && !can("manage_team")) return null;
+        if (!tabInfo.roles.includes(effectiveMobileRole)) return null;
+
+        return {
+          id: tabId,
+          label: tabInfo.label,
+          icon: tabInfo.icon,
+          onClick: () => {
+            setActiveTab(tabId as Tab);
+            setViewState({ type: "list" });
+          },
+        } as FooterDockItem;
+      })
+      .filter((item): item is FooterDockItem => item !== null);
+
+    list.push({
+      id: "__menu__",
+      label: "Menu",
+      icon: <Menu size={20} />,
+      onClick: () => setSidebarOpen(true),
+    });
+
+    return list;
+  }, [pinnedTabs, role, can]);
 
   const handleDismissNotification = (id: string) => {
     setDismissedNotificationIds((prev) => {
@@ -5372,7 +6410,11 @@ function App() {
     currentRoute.hash.startsWith("#/invite/");
 
   if (isInviteRoute) {
-    return <InviteView />;
+    return (
+      <React.Suspense fallback={<div className="min-h-screen bg-[#050810]" />}>
+        <InviteView />
+      </React.Suspense>
+    );
   }
 
   const isPublicBookingRoute =
@@ -5383,16 +6425,18 @@ function App() {
 
   if (isPublicBookingRoute) {
     return (
-      <PublicBookingPage
-        darkMode={darkMode}
-        onBackToApp={() => {
-          if (window.location.hash) {
-            window.location.hash = "";
-          } else {
-            window.location.href = "/";
-          }
-        }}
-      />
+      <React.Suspense fallback={<div className="min-h-screen bg-[#050810]" />}>
+        <PublicBookingPage
+          darkMode={darkMode}
+          onBackToApp={() => {
+            if (window.location.hash) {
+              window.location.hash = "";
+            } else {
+              window.location.href = "/";
+            }
+          }}
+        />
+      </React.Suspense>
     );
   }
 
@@ -5404,16 +6448,18 @@ function App() {
 
   if (isMarketplaceRoute) {
     return (
-      <PublicMarketplacePage
-        darkMode={darkMode}
-        onBack={() => {
-          if (window.location.hash) {
-            window.location.hash = "";
-          } else {
-            window.location.href = "/";
-          }
-        }}
-      />
+      <React.Suspense fallback={<div className="min-h-screen bg-[#050810]" />}>
+        <PublicMarketplacePage
+          darkMode={darkMode}
+          onBack={() => {
+            if (window.location.hash) {
+              window.location.hash = "";
+            } else {
+              window.location.href = "/";
+            }
+          }}
+        />
+      </React.Suspense>
     );
   }
 
@@ -5425,16 +6471,18 @@ function App() {
 
   if (isConnectPublicRoute) {
     return (
-      <PublicConnectPage
-        darkMode={darkMode}
-        onBack={() => {
-          if (window.location.hash) {
-            window.location.hash = "";
-          } else {
-            window.location.href = "/";
-          }
-        }}
-      />
+      <React.Suspense fallback={<div className="min-h-screen bg-[#050810]" />}>
+        <PublicConnectPage
+          darkMode={darkMode}
+          onBack={() => {
+            if (window.location.hash) {
+              window.location.hash = "";
+            } else {
+              window.location.href = "/";
+            }
+          }}
+        />
+      </React.Suspense>
     );
   }
 
@@ -5446,17 +6494,19 @@ function App() {
 
   if (isPartnerPortalRoute) {
     return (
-      <PartnerPortalView
-        darkMode={darkMode}
-        onToggleDarkMode={() => setDarkMode(!darkMode)}
-        onBack={() => {
-          if (window.location.hash) {
-            window.location.hash = "";
-          } else {
-            window.location.href = "/";
-          }
-        }}
-      />
+      <React.Suspense fallback={<div className="min-h-screen bg-[#050810]" />}>
+        <PartnerPortalView
+          darkMode={darkMode}
+          onToggleDarkMode={() => setDarkMode(!darkMode)}
+          onBack={() => {
+            if (window.location.hash) {
+              window.location.hash = "";
+            } else {
+              window.location.href = "/";
+            }
+          }}
+        />
+      </React.Suspense>
     );
   }
 
@@ -5468,19 +6518,21 @@ function App() {
 
   if (isPortalRoute) {
     return (
-      <ClientPortalView
-        darkMode={darkMode}
-        onToggleDarkMode={() => setDarkMode(!darkMode)}
-        onBack={() => {
-          if (window.location.pathname.startsWith("/portal")) {
-            window.history.pushState({}, "", "/");
-          }
-          if (window.location.hash) {
-            window.location.hash = "";
-          }
-          setCurrentRoute({ hash: "", path: "/" });
-        }}
-      />
+      <React.Suspense fallback={<div className="min-h-screen bg-[#050810]" />}>
+        <ClientPortalView
+          darkMode={darkMode}
+          onToggleDarkMode={() => setDarkMode(!darkMode)}
+          onBack={() => {
+            if (window.location.pathname.startsWith("/portal")) {
+              window.history.pushState({}, "", "/");
+            }
+            if (window.location.hash) {
+              window.location.hash = "";
+            }
+            setCurrentRoute({ hash: "", path: "/" });
+          }}
+        />
+      </React.Suspense>
     );
   }
 
@@ -5493,23 +6545,27 @@ function App() {
   if (!user || isClientPortalSession) {
     if (isStaffRoute) {
       return (
-        <LoginView
-          onBackToClientHub={() => {
-            if (window.location.hash) {
-              window.location.hash = "";
-            } else {
-              window.location.href = "/";
-            }
-          }}
-        />
+        <React.Suspense fallback={<div className="min-h-screen bg-slate-950" />}>
+          <LoginView
+            onBackToClientHub={() => {
+              if (window.location.hash) {
+                window.location.hash = "";
+              } else {
+                window.location.href = "/";
+              }
+            }}
+          />
+        </React.Suspense>
       );
     }
 
     return (
-      <ClientWelcomeHub
-        darkMode={darkMode}
-        onToggleDarkMode={() => setDarkMode(!darkMode)}
-      />
+      <React.Suspense fallback={<div className="min-h-screen bg-[#050810]" />}>
+        <ClientWelcomeHub
+          darkMode={darkMode}
+          onToggleDarkMode={() => setDarkMode(!darkMode)}
+        />
+      </React.Suspense>
     );
   }
 
@@ -5690,9 +6746,11 @@ function App() {
             onDelete={handleDelete}
             onNavigate={navigateTo}
             onDownloadPDF={(order, client) =>
-              handleDownloadServiceOrderPDF(order, client, companyInfo, 'download', currentUserData?.role === "tecnico").catch(
-                console.error,
-              )
+              loadPdfUtils()
+                .then(({ handleDownloadServiceOrderPDF }) =>
+                  handleDownloadServiceOrderPDF(order, client, companyInfo, 'download', currentUserData?.role === "tecnico")
+                )
+                .catch(console.error)
             }
             onViewPDF={(order, client) => {
               setSelectedDocForPreview({ serviceOrder: order, client });
@@ -5806,10 +6864,14 @@ function App() {
             }}
             onDownloadPDFReport={(type, data) => {
               showToast("A gerar relatório PDF do inventário...", "info");
-              handleDownloadInventoryPDF(data || inventoryItems, companyInfo).catch((err) => {
-                console.error(err);
-                showToast("Erro ao gerar PDF", "error");
-              });
+              loadPdfUtils()
+                .then(({ handleDownloadInventoryPDF }) =>
+                  handleDownloadInventoryPDF(data || inventoryItems, companyInfo)
+                )
+                .catch((err) => {
+                  console.error(err);
+                  showToast("Erro ao gerar PDF", "error");
+                });
             }}
             showToast={showToast}
           />
@@ -5830,7 +6892,11 @@ function App() {
             onAdjust={(item) => setStockAdjustModalItem(item)}
             onHistory={(item) => setStockHistoryModalItem(item)}
             onDownloadPDF={(stock) =>
-              handleDownloadInventoryPDF(stock, companyInfo)
+              loadPdfUtils()
+                .then(({ handleDownloadInventoryPDF }) =>
+                  handleDownloadInventoryPDF(stock, companyInfo)
+                )
+                .catch(console.error)
             }
             onSell={(item) => {
               setActiveTab("finance");
@@ -5881,6 +6947,22 @@ function App() {
             financialAccounts={financialAccounts}
             cashReconciliations={cashReconciliations}
             expenseBudgets={expenseBudgets}
+            suppliers={suppliers}
+            supplierInvoices={supplierInvoices}
+            accountingPeriods={accountingPeriods}
+            pgcAccounts={pgcAccounts}
+            journalEntries={journalEntries}
+            fiscalYearClosings={fiscalYearClosings}
+            inventoryItems={inventoryItems}
+            onCreateSupplierInvoice={handleCreateSupplierInvoice}
+            onPaySupplierInvoice={handlePaySupplierInvoice}
+            onAnnulSupplierInvoice={handleAnnulSupplierInvoice}
+            onToggleAccountingPeriod={handleToggleAccountingPeriod}
+            onSavePgcAccount={handleSavePgcAccount}
+            onCreateJournalEntry={handleCreateJournalEntry}
+            onReverseJournalEntry={handleReverseJournalEntry}
+            onCloseFiscalYear={handleCloseFiscalYear}
+            onRevertFiscalYear={handleRevertFiscalYear}
             onSelectOrder={(orderId) => {
               setActiveTab("os");
               setViewState({ type: "detail", id: orderId });
@@ -5949,12 +7031,14 @@ function App() {
             onSendInvoice={handleSendInvoice}
             onDownloadPDF={(inv, client) => {
               showToast("A transferir PDF...", "info");
-              handleDownloadInvoicePDF(inv, client, companyInfo).catch(
-                (err) => {
+              loadPdfUtils()
+                .then(({ handleDownloadInvoicePDF }) =>
+                  handleDownloadInvoicePDF(inv, client, companyInfo)
+                )
+                .catch((err) => {
                   console.error(err);
                   showToast("Erro ao gerar PDF", "error");
-                }
-              );
+                });
             }}
             onViewPDF={(inv, client) => {
               setSelectedDocForPreview({ invoice: inv, client });
@@ -5974,7 +7058,11 @@ function App() {
             }}
             payrolls={payrolls}
             onPrintPayroll={(payroll) =>
-              handleDownloadPayrollPDF(payroll, companyInfo)
+              loadPdfUtils()
+                .then(({ handleDownloadPayrollPDF }) =>
+                  handleDownloadPayrollPDF(payroll, companyInfo)
+                )
+                .catch(console.error)
             }
             onPreviewPayroll={setSelectedPayrollForPreview}
             onDeletePayroll={(id) => {
@@ -6134,7 +7222,11 @@ function App() {
             purchaseOrders={purchaseOrders}
             payrolls={payrolls}
             onDownloadDRE={(dre, cashFlow, tech) =>
-              handleDownloadDREPDF(dre, cashFlow, tech, companyInfo)
+              loadPdfUtils()
+                .then(({ handleDownloadDREPDF }) =>
+                  handleDownloadDREPDF(dre, cashFlow, tech, companyInfo)
+                )
+                .catch(console.error)
             }
           />
         );
@@ -6256,7 +7348,13 @@ function App() {
               setViewState({ type: "add", initialData: { employeeId: id } });
             }}
             onPreviewPayroll={setSelectedPayrollForPreview}
-            onDownloadPayrollPDF={(p) => handleDownloadPayrollPDF(p, companyInfo)}
+            onDownloadPayrollPDF={(p) =>
+              loadPdfUtils()
+                .then(({ handleDownloadPayrollPDF }) =>
+                  handleDownloadPayrollPDF(p, companyInfo)
+                )
+                .catch(console.error)
+            }
             onAiAnalysis={() => setAiHRModalOpen(true)}
             onImportEmployees={async (employeesList) => {
               try {
@@ -6296,7 +7394,13 @@ function App() {
             serviceOrders={orders}
             hrSettings={hrSettings}
             onPreviewPayroll={setSelectedPayrollForPreview}
-            onDownloadPayrollPDF={(p) => handleDownloadPayrollPDF(p, companyInfo)}
+            onDownloadPayrollPDF={(p) =>
+              loadPdfUtils()
+                .then(({ handleDownloadPayrollPDF }) =>
+                  handleDownloadPayrollPDF(p, companyInfo)
+                )
+                .catch(console.error)
+            }
             onNavigateTab={(t) => {
               setActiveTab(t);
               setViewState({ type: "list" });
@@ -6594,9 +7698,11 @@ function App() {
                 handleDownloadInvoiceFromOS(order, client, "Pro forma")
               }
               onDownloadPDF={(order, client) =>
-                handleDownloadServiceOrderPDF(order, client, companyInfo, 'download', currentUserData?.role === "tecnico").catch(
-                  console.error,
-                )
+                loadPdfUtils()
+                  .then(({ handleDownloadServiceOrderPDF }) =>
+                    handleDownloadServiceOrderPDF(order, client, companyInfo, 'download', currentUserData?.role === "tecnico")
+                  )
+                  .catch(console.error)
               }
               onViewPDF={(order, client) => {
                 setSelectedDocForPreview({ serviceOrder: order, client });
@@ -6730,7 +7836,13 @@ function App() {
                 setViewState({ type: "add", initialData: { employeeId: id } });
               }}
               onPreviewPayroll={setSelectedPayrollForPreview}
-              onDownloadPayrollPDF={(p) => handleDownloadPayrollPDF(p, companyInfo)}
+              onDownloadPayrollPDF={(p) =>
+                loadPdfUtils()
+                  .then(({ handleDownloadPayrollPDF }) =>
+                    handleDownloadPayrollPDF(p, companyInfo)
+                  )
+                  .catch(console.error)
+              }
               onOpenAttendance={() => {
                 setActiveTab("attendance");
                 setViewState({ type: "list" });
@@ -6773,15 +7885,8 @@ function App() {
         sidebarOpen={sidebarOpen}
         setSidebarOpen={setSidebarOpen}
         isDesktop={isDesktop}
-        pendingSchedulesCount={
-          serviceSchedules.filter((s) => s.status === "pending").length
-        }
-        pendingCounts={{
-          schedules: serviceSchedules.filter((s) => s.status === "pending").length,
-          finance: transactions.filter((t) => t.status === "pending").length,
-          hr: leaveRequests.filter((l) => l.status === "pending").length,
-          bookings: filteredBookings.filter((b: any) => b.status === "pending" || b.status === "novo").length,
-        }}
+        pendingSchedulesCount={sidebarPendingCounts.schedules}
+        pendingCounts={sidebarPendingCounts}
         branches={branches}
         activeBranchId={activeBranchId}
         onSelectBranch={(id: string | null) => setActiveBranchId(id || "all")}
@@ -6902,79 +8007,35 @@ function App() {
                 </button>
               </div>
             )}
-            <AnimatePresence initial={false}>
-              <motion.div
-                key={`${activeTab}-${viewState.type}`}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
-              >
-                <React.Suspense fallback={<DashboardSkeleton />}>
-                  {renderContent()}
-                </React.Suspense>
-              </motion.div>
-            </AnimatePresence>
+            <div key={`${activeTab}-${viewState.type}`} className="min-w-0">
+              <React.Suspense fallback={<DashboardSkeleton />}>
+                {renderContent()}
+              </React.Suspense>
+            </div>
           </div>
         </main>
 
         {/* Animated Footer Dock (Customizable & System Theme Effect) */}
-        {(() => {
-          const effectiveMobileRole = (role || "tecnico").trim().toLowerCase();
-          const dockItems: FooterDockItem[] = pinnedTabs
-            .map((tabId) => {
-              const tabInfo = ALL_TABS.find((t) => t.id === tabId);
-              if (!tabInfo) return null;
-              if (effectiveMobileRole === "tecnico") {
-                const allowed = ["dashboard", "geo_attendance", "os", "schedules", "equipment", "stock", "internal_inventory", "clients", "my_leaves", "internal_documents", "official_documents", "occupational_health"];
-                if (!allowed.includes(tabId)) return null;
-              }
-              if (tabId === "finance" && !can("manage_finance")) return null;
-              if (tabId === "hr" && !(effectiveMobileRole === "admin" || effectiveMobileRole === "gerente" || effectiveMobileRole === "rh")) return null;
-              if (tabId === "settings" && !(effectiveMobileRole === "admin" || effectiveMobileRole === "gerente")) return null;
-              if (tabId === "users" && !can("manage_team")) return null;
-              if (!tabInfo.roles.includes(effectiveMobileRole)) return null;
-
-              return {
-                id: tabId,
-                label: tabInfo.label,
-                icon: tabInfo.icon,
-                onClick: () => {
-                  setActiveTab(tabId as Tab);
-                  setViewState({ type: "list" });
-                },
-              } as FooterDockItem;
-            })
-            .filter((item): item is FooterDockItem => item !== null);
-
-          dockItems.push({
-            id: "__menu__",
-            label: "Menu",
-            icon: <Menu size={20} />,
-            onClick: () => setSidebarOpen(true),
-          });
-
-          return (
-            <nav
-              aria-label="Navegação rápida do rodapé"
-              className={`${
-                systemTheme.showDesktopFooterDock ? "fixed" : "lg:hidden fixed"
-              } bottom-0 left-0 right-0 z-40 pointer-events-none pb-[calc(0.5rem+env(safe-area-inset-bottom,8px))]`}
-            >
-              <div className="pointer-events-auto">
-                <AnimatedFooterDock
-                  items={dockItems}
-                  activeId={dockItems.some((item) => item.id === activeTab) ? activeTab : "__menu__"}
-                  effect={systemTheme.footerEffect || "liquid-glass"}
-                  accentColor={systemTheme.accentColor}
-                  darkMode={darkMode}
-                  layoutScope="erp-footer-dock"
-                />
-              </div>
-            </nav>
-          );
-        })()}
+        <nav
+          aria-label="Navegação rápida do rodapé"
+          className={`${
+            systemTheme.showDesktopFooterDock ? "fixed" : "lg:hidden fixed"
+          } bottom-0 left-0 right-0 z-40 pointer-events-none pb-[calc(0.5rem+env(safe-area-inset-bottom,8px))]`}
+        >
+          <div className="pointer-events-auto">
+            <AnimatedFooterDock
+              items={dockItems}
+              activeId={dockItems.some((item) => item.id === activeTab) ? activeTab : "__menu__"}
+              effect={systemTheme.footerEffect || "liquid-glass"}
+              accentColor={systemTheme.accentColor}
+              darkMode={darkMode}
+              layoutScope="erp-footer-dock"
+            />
+          </div>
+        </nav>
       </div>
 
+      <React.Suspense fallback={null}>
       {/* Payroll Preview Modal */}
       <AnimatePresence>
         {selectedPayrollForPreview && (
@@ -6982,7 +8043,13 @@ function App() {
             payroll={selectedPayrollForPreview}
             darkMode={darkMode}
             onClose={() => setSelectedPayrollForPreview(null)}
-            onPrint={(p) => handleDownloadPayrollPDF(p, companyInfo)}
+            onPrint={(p) =>
+              loadPdfUtils()
+                .then(({ handleDownloadPayrollPDF }) =>
+                  handleDownloadPayrollPDF(p, companyInfo)
+                )
+                .catch(console.error)
+            }
             onDelete={(id) => {
               handleDelete(id, "payrolls");
               setSelectedPayrollForPreview(null);
@@ -7046,37 +8113,53 @@ function App() {
             onClose={() => setSelectedDocForPreview(null)}
             onDownload={() => {
               if (selectedDocForPreview.invoice) {
-                handleDownloadInvoicePDF(
-                  selectedDocForPreview.invoice,
-                  selectedDocForPreview.client,
-                  companyInfo
-                ).catch(console.error);
+                loadPdfUtils()
+                  .then(({ handleDownloadInvoicePDF }) =>
+                    handleDownloadInvoicePDF(
+                      selectedDocForPreview.invoice!,
+                      selectedDocForPreview.client,
+                      companyInfo
+                    )
+                  )
+                  .catch(console.error);
               } else if (selectedDocForPreview.serviceOrder) {
-                handleDownloadServiceOrderPDF(
-                  selectedDocForPreview.serviceOrder,
-                  selectedDocForPreview.client,
-                  companyInfo,
-                  'download',
-                  currentUserData?.role === "tecnico"
-                ).catch(console.error);
+                loadPdfUtils()
+                  .then(({ handleDownloadServiceOrderPDF }) =>
+                    handleDownloadServiceOrderPDF(
+                      selectedDocForPreview.serviceOrder!,
+                      selectedDocForPreview.client,
+                      companyInfo,
+                      'download',
+                      currentUserData?.role === "tecnico"
+                    )
+                  )
+                  .catch(console.error);
               }
             }}
             onPrint={() => {
               if (selectedDocForPreview.invoice) {
-                handleDownloadInvoicePDF(
-                  selectedDocForPreview.invoice,
-                  selectedDocForPreview.client,
-                  companyInfo,
-                  "print"
-                ).catch(console.error);
+                loadPdfUtils()
+                  .then(({ handleDownloadInvoicePDF }) =>
+                    handleDownloadInvoicePDF(
+                      selectedDocForPreview.invoice!,
+                      selectedDocForPreview.client,
+                      companyInfo,
+                      "print"
+                    )
+                  )
+                  .catch(console.error);
               } else if (selectedDocForPreview.serviceOrder) {
-                handleDownloadServiceOrderPDF(
-                  selectedDocForPreview.serviceOrder,
-                  selectedDocForPreview.client,
-                  companyInfo,
-                  "print",
-                  currentUserData?.role === "tecnico"
-                ).catch(console.error);
+                loadPdfUtils()
+                  .then(({ handleDownloadServiceOrderPDF }) =>
+                    handleDownloadServiceOrderPDF(
+                      selectedDocForPreview.serviceOrder!,
+                      selectedDocForPreview.client,
+                      companyInfo,
+                      "print",
+                      currentUserData?.role === "tecnico"
+                    )
+                  )
+                  .catch(console.error);
               }
             }}
           />
@@ -7175,6 +8258,9 @@ function App() {
           onClose={() => setShowDirectInvoiceModal(false)}
           companyInfo={companyInfo}
           onConfirm={async (invoice) => {
+            if (!assertPeriodOpenOrToast(invoice.date, "emitir fatura direta")) {
+              throw new Error("Período contabilístico fechado.");
+            }
             try {
               const year = new Date().getFullYear();
               const invoiceTypeStr =
@@ -7292,6 +8378,10 @@ function App() {
           defaultType={selectedOSForInvoice.defaultType}
           onClose={() => setShowInvoiceModal(false)}
           onConfirm={async (invoice) => {
+            const targetInvoiceDate = (invoice.date || new Date().toISOString()).split("T")[0];
+            if (!assertPeriodOpenOrToast(targetInvoiceDate, "emitir fatura de OS")) {
+              throw new Error("Período contabilístico fechado.");
+            }
             try {
               const invoiceTypeStr =
                 invoice.type || invoice.invoiceType || "Fatura final";
@@ -7498,9 +8588,11 @@ function App() {
           onClose={() => setShowReportModal(false)}
           onConfirm={(report) => {
             setReports([...reports, report]);
-            handleDownloadTechnicalReportPDF(report, companyInfo).catch(
-              console.error,
-            );
+            loadPdfUtils()
+              .then(({ handleDownloadTechnicalReportPDF }) =>
+                handleDownloadTechnicalReportPDF(report, companyInfo)
+              )
+              .catch(console.error);
             setShowReportModal(false);
           }}
         />
@@ -7512,6 +8604,9 @@ function App() {
           type={noteType}
           onClose={() => setShowCreditDebitModal(false)}
           onConfirm={async (note) => {
+            if (!assertPeriodOpenOrToast(note.date, `emitir ${noteType}`)) {
+              throw new Error("Período contabilístico fechado.");
+            }
             try {
               const year = new Date().getFullYear();
               const invoiceTypeStr =
@@ -7572,11 +8667,15 @@ function App() {
               );
 
               showToast(`${noteType} emitida com sucesso!`);
-              handleDownloadInvoicePDF(
-                finalNote,
-                clients.find((c) => c.id === note.clientId),
-                companyInfo,
-              ).catch(console.error);
+              loadPdfUtils()
+                .then(({ handleDownloadInvoicePDF }) =>
+                  handleDownloadInvoicePDF(
+                    finalNote,
+                    clients.find((c) => c.id === note.clientId),
+                    companyInfo,
+                  )
+                )
+                .catch(console.error);
               setShowCreditDebitModal(false);
             } catch (error) {
               showToast(`Erro ao emitir ${noteType}`, "error");
@@ -7621,11 +8720,15 @@ function App() {
               setConvertingProforma(null);
 
               // Descarregar automaticamente o PDF da nova fatura final emitida
-              handleDownloadInvoicePDF(
-                res.finalInvoice,
-                clients.find((c) => c.id === convertingProforma.clientId),
-                companyInfo
-              ).catch(console.error);
+              loadPdfUtils()
+                .then(({ handleDownloadInvoicePDF }) =>
+                  handleDownloadInvoicePDF(
+                    res.finalInvoice,
+                    clients.find((c) => c.id === convertingProforma.clientId),
+                    companyInfo
+                  )
+                )
+                .catch(console.error);
             } catch (err: any) {
               console.error(err);
               showToast(err.message || "Erro ao converter Pro Forma", "error");
@@ -7695,6 +8798,7 @@ function App() {
           showToast={showToast}
         />
       )}
+      </React.Suspense>
 
       {/* PWA Update & Offline Banners */}
       <OfflineIndicator />

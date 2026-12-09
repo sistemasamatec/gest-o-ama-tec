@@ -39,7 +39,7 @@ interface HeaderProps {
   onClearAllNotifications?: () => void;
 }
 
-export const Header: React.FC<HeaderProps> = ({
+export const Header: React.FC<HeaderProps> = React.memo(({
   activeTab,
   setActiveTab,
   setViewState,
@@ -63,10 +63,10 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   return (
     <header
-      className={`p-3 md:py-2.5 md:px-5 sticky top-0 lg:top-3 z-30 backdrop-blur-2xl border-b lg:border lg:mx-4 lg:mt-3 lg:rounded-2xl transition-all duration-300 ${
+      className={`p-3 md:py-2.5 md:px-5 sticky top-0 lg:top-3 z-30 backdrop-blur-md border-b lg:border lg:mx-4 lg:mt-3 lg:rounded-2xl transition-colors duration-200 ${
         darkMode
-          ? "bg-[#111827]/76 border-white/12 shadow-[0_14px_34px_rgba(2,6,23,0.48)]"
-          : "bg-white/78 border-white/85 shadow-[0_10px_30px_rgba(15,23,42,0.06)]"
+          ? "bg-[#111827]/86 border-white/12 shadow-[0_14px_34px_rgba(2,6,23,0.48)]"
+          : "bg-white/88 border-white/85 shadow-[0_10px_30px_rgba(15,23,42,0.06)]"
       }`}
     >
       <div className="max-w-[1720px] mx-auto w-full flex items-center justify-between gap-2">
@@ -493,4 +493,4 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
     </header>
   );
-};
+});

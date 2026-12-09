@@ -1,4 +1,3 @@
-import * as XLSX from "xlsx";
 import {
   Attendance,
   AttendanceWorkMode,
@@ -187,12 +186,13 @@ export function buildMAPTSSVacationMapRows(
     });
 }
 
-export function exportMAPTSSVacationMapExcel(
+export async function exportMAPTSSVacationMapExcel(
   employees: Employee[],
   leaveRequests: LeaveRequest[],
   year: number = new Date().getFullYear(),
   settings: Partial<HRSettings> = DEFAULT_HR_SETTINGS,
 ) {
+  const XLSX = await import("xlsx");
   const rows = buildMAPTSSVacationMapRows(employees, leaveRequests, year, settings);
   const ws = XLSX.utils.json_to_sheet(rows);
   const wb = XLSX.utils.book_new();

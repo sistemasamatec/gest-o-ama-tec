@@ -1,5 +1,4 @@
 import { generateSAFT, downloadSAFT } from './saftExport';
-import * as XLSX from 'xlsx';
 import { Employee, Payroll, Invoice, CompanyInfo, HRSettings } from '../types';
 import { calculateIrt, PAYROLL_CONSTANTS } from '../constants/payrollRules';
 import { calculatePayrollDetailed } from './payrollEngine';
@@ -100,7 +99,8 @@ export const calculatePayroll = (
   };
 };
 
-export const exportPayrollToExcel = (payrolls: Payroll[]) => {
+export const exportPayrollToExcel = async (payrolls: Payroll[]) => {
+  const XLSX = await import('xlsx');
   const worksheet = XLSX.utils.json_to_sheet(payrolls.map(p => ({
     "Mês": p.month,
     "Nome": p.employeeName,
@@ -133,18 +133,18 @@ export const exportPayrollToExcel = (payrolls: Payroll[]) => {
   XLSX.writeFile(workbook, `Folha_Salarial_${new Date().toISOString().split('T')[0]}.xlsx`);
 };
 
-export const exportToExcel = (data: any[], filename: string) => {
+export const exportToExcel = async (data: any[], filename: string) => {
   if (data.length === 0) return;
-  
+  const XLSX = await import('xlsx');
   const worksheet = XLSX.utils.json_to_sheet(data);
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, "Dados");
   XLSX.writeFile(workbook, `${filename}.xlsx`);
 };
 
-export const exportToCSV = (data: any[], filename: string) => {
+export const exportToCSV = async (data: any[], filename: string) => {
   if (data.length === 0) return;
-  
+  const XLSX = await import('xlsx');
   const worksheet = XLSX.utils.json_to_sheet(data);
   const csv = XLSX.utils.sheet_to_csv(worksheet);
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -156,28 +156,62 @@ export const exportToCSV = (data: any[], filename: string) => {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 
-export const exportSAFT = (invoices: any[], companyInfo: CompanyInfo, month: string) => {
-  console.log(`Exporting SAF-T (AO) for ${month}`);
-  
-  const yearStr = month.split('-')[0];
-  const monthStr = month.split('-')[1];
-  const startDate = `${month}-01`;
-  const endDate = `${month}-31`; // Simplified
-  
-  const dummyClients =  Array.from(new Set(invoices.map(i => i.clientId))).map(id => {
-    const matching = invoices.find(i => i.clientId === id);
+export const exportSAFT = (
+  invoices: any[],
+  companyInfo: CompanyInfo,
+  month: string,
+  clients?: any[],
+) => {
+  const safePeriod = month && month !== 'todos' ? month : new Date().toISOString().slice(0, 7);
+  let startDate = '';
+  let endDate = '';
+  let exportYear = new Date().getFullYear();
+  let exportMonth = new Date().getMonth() + 1;
+
+  if (/^\d{4}$/.test(safePeriod)) {
+    exportYear = parseInt(safePeriod, 10);
+    exportMonth = 12;
+    startDate = `${safePeriod}-01-01`;
+    endDate = `${safePeriod}-12-31`;
+  } else if (/^\d{4}-Q[1-4]$/.test(safePeriod)) {
+    const [yr, qPart] = safePeriod.split('-Q');
+    exportYear = parseInt(yr, 10);
+    const q = parseInt(qPart, 10);
+    const startM = (q - 1) * 3 + 1;
+    const endM = q * 3;
+    exportMonth = endM;
+    const lastDay = new Date(exportYear, endM, 0).getDate();
+    startDate = `${yr}-${String(startM).padStart(2, '0')}-01`;
+    endDate = `${yr}-${String(endM).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+  } else {
+    const [yrStr, mStr] = safePeriod.split('-');
+    exportYear = parseInt(yrStr, 10) || exportYear;
+    exportMonth = parseInt(mStr, 10) || exportMonth;
+    const lastDay = new Date(exportYear, exportMonth, 0).getDate();
+    const paddedM = String(exportMonth).padStart(2, '0');
+    startDate = `${exportYear}-${paddedM}-01`;
+    endDate = `${exportYear}-${paddedM}-${String(lastDay).padStart(2, '0')}`;
+  }
+
+  const clientById = new Map((clients || []).map((c: any) => [c.id, c]));
+  const saftClients = Array.from(new Set(invoices.map((i) => i.clientId || 'CF'))).map((id) => {
+    const known = clientById.get(id);
+    const matching = invoices.find((i) => (i.clientId || 'CF') === id);
     return {
-      id: id,
-      name: matching?.clientName || 'Cliente Genérico',
-      nif: matching?.clientNif || '999999999',
-      address: matching?.clientAddress || 'Desconhecido'
+      id,
+      name: known?.name || matching?.clientName || 'Cliente Genérico',
+      nif: known?.nif || matching?.clientNif || '999999999',
+      address: known?.address || matching?.clientAddress || 'Desconhecido',
+      city: known?.city || 'Luanda',
+      country: 'AO',
     } as any;
   });
 
-  const xmlContent = generateSAFT(invoices, dummyClients, companyInfo, startDate, endDate);
-  downloadSAFT(xmlContent, parseInt(yearStr), parseInt(monthStr));
+  const xmlContent = generateSAFT(invoices, saftClients, companyInfo, startDate, endDate);
+  downloadSAFT(xmlContent, exportYear, exportMonth);
 };
 
 export const sendWhatsAppNotification = (to: string, message: string, type: string) => {

@@ -22,17 +22,18 @@ class SyncService {
 
       // Check pending operations periodically through unified offlineSyncManager
       setInterval(() => {
+        if (typeof document !== 'undefined' && document.hidden) return;
         if (this.isOnline && !this.isSyncing) {
           void this.processQueue();
         }
-      }, 15000);
+      }, 30000);
 
       // Initial sync connection check after boot
       setTimeout(() => {
         if (this.isOnline) {
           void this.processQueue();
         }
-      }, 2000);
+      }, 2500);
     }
   }
 

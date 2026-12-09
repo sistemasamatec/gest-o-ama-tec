@@ -66,8 +66,10 @@ export const AgtSubmissionsPanel: React.FC = () => {
 
   useEffect(() => {
     fetchSubmissions();
-    // Poll every 5 seconds to automatically display the result of background trigger
-    const interval = setInterval(fetchSubmissions, 5000);
+    const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      void fetchSubmissions();
+    }, 15000);
     return () => clearInterval(interval);
   }, []);
 

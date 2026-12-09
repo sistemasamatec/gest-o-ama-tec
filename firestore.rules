@@ -889,5 +889,211 @@ service cloud.firestore {
                        (hasRole(['admin', 'gerente', 'rh', 'financeiro']) || isSuperAdmin());
       allow delete: if false;
     }
+
+    // ========================================================================
+    // CONTABILIDADE FASE 2 — FATURAS DE FORNECEDORES (CONTA 32) E FECHO MENSAL
+    // ========================================================================
+
+    function isValidSupplierInvoiceWrite(data) {
+      return data.keys().hasAll([
+        'supplierName', 'invoiceNumber', 'issueDate', 'dueDate',
+        'baseAmount', 'totalAmount', 'netPayableToSupplier',
+        'paidAmount', 'remainingBalance', 'status'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'companyId', 'branchId', 'supplierId', 'supplierName', 'supplierNif',
+        'invoiceNumber', 'issueDate', 'dueDate', 'category', 'costCenter', 'description',
+        'expenseNature', 'baseAmount', 'vatRate', 'vatDeductibleAmount', 'isVatDeductible',
+        'hasRetention', 'retentionRate', 'retentionAmount', 'totalAmount', 'netPayableToSupplier',
+        'paidAmount', 'remainingBalance', 'status', 'paymentTransactionIds',
+        'lastPaymentMethod', 'lastPaidAt', 'annulledAt', 'annulledBy', 'annulReason',
+        'createdBy', 'createdByUid', 'createdAt', 'updatedAt', 'isTestData'
+      ]) &&
+      data.supplierName is string && data.supplierName.size() > 0 && data.supplierName.size() <= 200 &&
+      data.invoiceNumber is string && data.invoiceNumber.size() > 0 && data.invoiceNumber.size() <= 100 &&
+      data.issueDate is string && data.issueDate.size() >= 10 &&
+      data.dueDate is string && data.dueDate.size() >= 10 &&
+      data.baseAmount is number && data.baseAmount >= 0 &&
+      data.totalAmount is number && data.totalAmount >= 0 &&
+      data.netPayableToSupplier is number && data.netPayableToSupplier >= 0 &&
+      data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= data.netPayableToSupplier + 0.05 &&
+      data.remainingBalance is number && data.remainingBalance >= 0;
+    }
+
+    match /supplier_invoices/{invoiceId} {
+      allow read: if canReadTenant(resource.data) &&
+                     (hasRole(['admin', 'gerente', 'financeiro']) || isSuperAdmin());
+      allow create: if canWriteTenant(request.resource.data) &&
+                       isTestDataWriteValid() &&
+                       (hasRole(['admin', 'gerente', 'financeiro']) || isSuperAdmin()) &&
+                       isValidSupplierInvoiceWrite(request.resource.data) &&
+                       request.resource.data.status in ['pendente', 'pago_parcial', 'pago'];
+      allow update: if canReadTenant(resource.data) &&
+                       isTestDataWriteValid() &&
+                       (!('companyId' in resource.data) || request.resource.data.companyId == resource.data.companyId) &&
+                       (hasRole(['admin', 'gerente', 'financeiro']) || isSuperAdmin()) &&
+                       isValidSupplierInvoiceWrite(request.resource.data) &&
+                       request.resource.data.status in ['pendente', 'pago_parcial', 'pago', 'anulado'];
+      allow delete: if false;
+    }
+
+    match /accounting_periods/{periodId} {
+      allow read: if isAuthenticated() && isStaff() && (resource == null || isTenantAllowed(resource.data));
+      allow create: if canWriteTenant(request.resource.data) &&
+                       isTestDataWriteValid() &&
+                       (hasRole(['admin', 'gerente', 'financeiro']) || isSuperAdmin()) &&
+                       request.resource.data.keys().hasAll(['period', 'status']) &&
+                       request.resource.data.keys().hasOnly([
+                         'id', 'companyId', 'branchId', 'period', 'status', 'agtSubmitted',
+                         'closedAt', 'closedBy', 'closedByUid', 'notes',
+                         'reopenedAt', 'reopenedBy', 'reopenedByUid', 'reopenReason',
+                         'updatedAt', 'isTestData'
+                       ]) &&
+                       request.resource.data.period is string &&
+                       request.resource.data.period.matches('^\\d{4}-\\d{2}$') &&
+                       request.resource.data.status in ['open', 'closed'];
+      allow update: if canReadTenant(resource.data) &&
+                       isTestDataWriteValid() &&
+                       (!('companyId' in resource.data) || request.resource.data.companyId == resource.data.companyId) &&
+                       request.resource.data.period == resource.data.period &&
+                       request.resource.data.keys().hasOnly([
+                         'id', 'companyId', 'branchId', 'period', 'status', 'agtSubmitted',
+                         'closedAt', 'closedBy', 'closedByUid', 'notes',
+                         'reopenedAt', 'reopenedBy', 'reopenedByUid', 'reopenReason',
+                         'updatedAt', 'isTestData'
+                       ]) &&
+                       request.resource.data.status in ['open', 'closed'] &&
+                       (
+                         (resource.data.status == 'closed' && request.resource.data.status == 'open')
+                           ? (isManagement() && request.resource.data.reopenReason is string && request.resource.data.reopenReason.size() >= 3)
+                           : (hasRole(['admin', 'gerente', 'financeiro']) || isSuperAdmin())
+                       );
+      allow delete: if false;
+    }
+
+    // ========================================================================
+    // CONTABILIDADE FASE 3 — PGC, LIVRO DIÁRIO (PARTIDA DOBRADA) E FECHO ANUAL
+    // ========================================================================
+
+    function isValidPgcAccountWrite(data) {
+      return data.keys().hasAll([
+        'code', 'name', 'classNumber', 'nature', 'balanceType', 'active'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'companyId', 'code', 'name', 'classNumber', 'nature', 'balanceType',
+        'parentCode', 'isSystem', 'active', 'description', 'createdBy',
+        'createdAt', 'updatedAt', 'isTestData'
+      ]) &&
+      data.code is string && data.code.size() >= 1 && data.code.size() <= 20 &&
+      data.name is string && data.name.size() >= 2 && data.name.size() <= 160 &&
+      data.classNumber is int && data.classNumber >= 1 && data.classNumber <= 8 &&
+      data.nature in ['activo', 'passivo', 'capital_proprio', 'gasto', 'rendimento', 'resultado'] &&
+      data.balanceType in ['devedor', 'credor'] &&
+      data.active is bool;
+    }
+
+    match /pgc_accounts/{accountId} {
+      allow read: if canReadTenant(resource.data) && isStaff();
+      allow create: if canWriteTenant(request.resource.data) &&
+                       isTestDataWriteValid() &&
+                       (hasRole(['admin', 'gerente', 'financeiro']) || isSuperAdmin()) &&
+                       isValidPgcAccountWrite(request.resource.data);
+      allow update: if canReadTenant(resource.data) &&
+                       isTestDataWriteValid() &&
+                       (!('companyId' in resource.data) || request.resource.data.companyId == resource.data.companyId) &&
+                       request.resource.data.code == resource.data.code &&
+                       (hasRole(['admin', 'gerente', 'financeiro']) || isSuperAdmin()) &&
+                       isValidPgcAccountWrite(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /journal_entries/{entryId} {
+      allow read: if canReadTenant(resource.data) &&
+                     (hasRole(['admin', 'gerente', 'financeiro']) || isSuperAdmin());
+      allow create: if canWriteTenant(request.resource.data) &&
+                       isTestDataWriteValid() &&
+                       (hasRole(['admin', 'gerente', 'financeiro']) || isSuperAdmin()) &&
+                       request.resource.data.keys().hasAll([
+                         'entryNumber', 'date', 'period', 'description', 'sourceType',
+                         'status', 'lines', 'totalDebit', 'totalCredit'
+                       ]) &&
+                       request.resource.data.keys().hasOnly([
+                         'id', 'companyId', 'branchId', 'entryNumber', 'date', 'period',
+                         'description', 'documentRef', 'sourceType', 'sourceId', 'reversalOfId',
+                         'status', 'lines', 'totalDebit', 'totalCredit',
+                         'createdBy', 'createdByUid', 'createdAt',
+                         'annulledAt', 'annulledBy', 'annulledByUid', 'annulReason',
+                         'isAutomatic', 'isTestData'
+                       ]) &&
+                       request.resource.data.entryNumber is string && request.resource.data.entryNumber.size() > 0 &&
+                       request.resource.data.date is string && request.resource.data.date.size() >= 10 &&
+                       request.resource.data.period is string && request.resource.data.period.matches('^\\d{4}-\\d{2}$') &&
+                       request.resource.data.description is string && request.resource.data.description.size() >= 2 && request.resource.data.description.size() <= 300 &&
+                       request.resource.data.sourceType in ['manual', 'invoice', 'supplier_invoice', 'transaction', 'payroll', 'year_end_closing', 'reversal'] &&
+                       request.resource.data.status == 'posted' &&
+                       request.resource.data.lines is list && request.resource.data.lines.size() >= 2 && request.resource.data.lines.size() <= 100 &&
+                       request.resource.data.totalDebit is number && request.resource.data.totalDebit > 0 &&
+                       request.resource.data.totalCredit is number && request.resource.data.totalCredit > 0 &&
+                       request.resource.data.totalDebit >= request.resource.data.totalCredit - 0.05 &&
+                       request.resource.data.totalDebit <= request.resource.data.totalCredit + 0.05;
+      allow update: if canReadTenant(resource.data) &&
+                       isTestDataWriteValid() &&
+                       (!('companyId' in resource.data) || request.resource.data.companyId == resource.data.companyId) &&
+                       (hasRole(['admin', 'gerente', 'financeiro']) || isSuperAdmin()) &&
+                       resource.data.status == 'posted' &&
+                       request.resource.data.status == 'anulado' &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                         'status', 'annulledAt', 'annulledBy', 'annulledByUid', 'annulReason'
+                       ]) &&
+                       request.resource.data.annulReason is string && request.resource.data.annulReason.size() >= 3;
+      allow delete: if false;
+    }
+
+    match /fiscal_year_closings/{closingId} {
+      allow read: if canReadTenant(resource.data) &&
+                     (hasRole(['admin', 'gerente', 'financeiro']) || isSuperAdmin());
+      allow create: if canWriteTenant(request.resource.data) &&
+                       isTestDataWriteValid() &&
+                       (hasRole(['admin', 'gerente', 'financeiro']) || isSuperAdmin()) &&
+                       request.resource.data.keys().hasAll([
+                         'year', 'status', 'totalRevenue', 'totalExpenses',
+                         'grossResult', 'industrialTaxRate', 'industrialTaxAmount', 'netResult'
+                       ]) &&
+                       request.resource.data.keys().hasOnly([
+                         'id', 'companyId', 'branchId', 'year', 'status',
+                         'closedAt', 'closedBy', 'closedByUid',
+                         'totalRevenue', 'totalExpenses', 'grossResult',
+                         'industrialTaxRate', 'industrialTaxAmount', 'netResult',
+                         'closingJournalEntryId',
+                         'revertedAt', 'revertedBy', 'revertedByUid', 'revertReason',
+                         'updatedAt', 'isTestData'
+                       ]) &&
+                       request.resource.data.year is string && request.resource.data.year.matches('^\\d{4}$') &&
+                       request.resource.data.status == 'closed' &&
+                       request.resource.data.totalRevenue is number &&
+                       request.resource.data.totalExpenses is number &&
+                       request.resource.data.grossResult is number &&
+                       request.resource.data.netResult is number;
+      allow update: if canReadTenant(resource.data) &&
+                       isTestDataWriteValid() &&
+                       (!('companyId' in resource.data) || request.resource.data.companyId == resource.data.companyId) &&
+                       request.resource.data.year == resource.data.year &&
+                       request.resource.data.keys().hasOnly([
+                         'id', 'companyId', 'branchId', 'year', 'status',
+                         'closedAt', 'closedBy', 'closedByUid',
+                         'totalRevenue', 'totalExpenses', 'grossResult',
+                         'industrialTaxRate', 'industrialTaxAmount', 'netResult',
+                         'closingJournalEntryId',
+                         'revertedAt', 'revertedBy', 'revertedByUid', 'revertReason',
+                         'updatedAt', 'isTestData'
+                       ]) &&
+                       request.resource.data.status in ['closed', 'reverted'] &&
+                       (
+                         (resource.data.status == 'closed' && request.resource.data.status == 'reverted')
+                           ? (isManagement() && request.resource.data.revertReason is string && request.resource.data.revertReason.size() >= 3)
+                           : (hasRole(['admin', 'gerente', 'financeiro']) || isSuperAdmin())
+                       );
+      allow delete: if false;
+    }
   }
 }

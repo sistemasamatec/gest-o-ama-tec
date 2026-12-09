@@ -44,12 +44,16 @@ export function SystemThemeBackdrop({
           : theme.overlayOpacity;
 
   const blurPx =
-    variant === "workspace" ? Math.max(8, theme.backdropBlur) : theme.backdropBlur;
+    variant === "workspace"
+      ? Math.min(6, Math.max(0, theme.backdropBlur))
+      : Math.min(12, Math.max(0, theme.backdropBlur));
 
   const imageFilter =
     blurPx > 0
-      ? `blur(${blurPx}px) contrast(1.03) saturate(1.05)`
-      : "contrast(1.05) saturate(1.08)";
+      ? `blur(${blurPx}px)`
+      : shouldAnimate
+        ? undefined
+        : "contrast(1.03) saturate(1.05)";
 
   // Preserves vibrant center detail while keeping edges and card area crisp and readable
   const overlayBackground =
@@ -65,7 +69,7 @@ export function SystemThemeBackdrop({
     <div
       aria-hidden="true"
       className={`pointer-events-none fixed inset-0 overflow-hidden select-none ${className}`}
-      style={{ zIndex: 0 }}
+      style={{ zIndex: 0, contain: "strict" }}
     >
       {/* Curated gradient layer (always present as base & zero-broken-image fallback) */}
       <div
@@ -90,7 +94,7 @@ export function SystemThemeBackdrop({
             shouldAnimate ? "animate-system-bg-pan" : ""
           }`}
           style={{
-            filter: imageFilter,
+            ...(imageFilter ? { filter: imageFilter } : {}),
             ...(!shouldAnimate && blurPx > 0 ? { transform: "scale(1.04)" } : {}),
           }}
         />

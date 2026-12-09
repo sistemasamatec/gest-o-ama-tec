@@ -3093,8 +3093,8 @@ export function HRView({
                 Saldos LGT & Estatísticas
               </p>
               <button
-                onClick={() => {
-                  exportMAPTSSVacationMapExcel(
+                onClick={async () => {
+                  await exportMAPTSSVacationMapExcel(
                     employees,
                     leaveRequests,
                     new Date().getFullYear(),
@@ -3519,8 +3519,8 @@ export function HRView({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
-              onClick={() => {
-                exportMAPTSSVacationMapExcel(
+              onClick={async () => {
+                await exportMAPTSSVacationMapExcel(
                   employees,
                   leaveRequests,
                   new Date().getFullYear(),

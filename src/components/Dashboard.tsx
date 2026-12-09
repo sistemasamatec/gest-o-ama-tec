@@ -1,4 +1,6 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useDeferredValue } from "react";
+import { DashboardSkeleton } from "./DashboardSkeleton";
+export { DashboardSkeleton };
 import { calculateAccountBalances, DEFAULT_ACCOUNTS } from "../lib/financialAccounts";
 import { safeFmt } from "../lib/utils";
 import { DEFAULT_WEEKLY_TARGET, getMonthlyTarget } from "../constants/targets";
@@ -243,115 +245,7 @@ interface DashboardProps {
   onNavigateTab?: (tab: Tab, subTab?: string) => void;
 }
 
-export function DashboardSkeleton() {
-  return (
-    <div className="space-y-6">
-      {/* Title Header Skeleton */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-2">
-          <div className="h-7 w-56 skeleton-shimmer bg-slate-200/80 dark:bg-white/10 rounded-xl" />
-          <div className="h-3.5 w-72 skeleton-shimmer bg-slate-200/60 dark:bg-white/5 rounded-md" />
-        </div>
-        <div className="h-10 w-44 skeleton-shimmer bg-slate-200/80 dark:bg-white/10 rounded-xl" />
-      </div>
 
-      {/* Motivational Hero Skeleton */}
-      <div className="glass-card rounded-3xl p-5 sm:p-6 relative overflow-hidden">
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-center">
-          <div className="xl:col-span-5 space-y-3">
-            <div className="h-5 w-36 skeleton-shimmer bg-slate-300/70 dark:bg-white/10 rounded-full" />
-            <div className="space-y-2">
-              <div className="h-8 w-4/5 skeleton-shimmer bg-slate-300/70 dark:bg-white/10 rounded-xl" />
-              <div className="h-4 w-3/4 skeleton-shimmer bg-slate-300/50 dark:bg-white/5 rounded-md" />
-            </div>
-          </div>
-          <div className="xl:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3.5 w-full">
-            <div className="bg-white/60 dark:bg-white/[0.05] rounded-2xl p-4 border border-slate-200/50 dark:border-white/10 space-y-3">
-              <div className="flex justify-between items-center">
-                <div className="h-3 w-20 skeleton-shimmer bg-slate-300/70 dark:bg-white/10 rounded" />
-                <div className="h-3 w-8 skeleton-shimmer bg-slate-300/70 dark:bg-white/10 rounded" />
-              </div>
-              <div className="h-2 w-full skeleton-shimmer bg-slate-300/50 dark:bg-white/10 rounded-full" />
-              <div className="h-3 w-32 skeleton-shimmer bg-slate-300/70 dark:bg-white/10 rounded" />
-            </div>
-            <div className="bg-white/60 dark:bg-white/[0.05] rounded-2xl p-4 border border-slate-200/50 dark:border-white/10 space-y-3">
-              <div className="flex justify-between items-center">
-                <div className="h-3 w-20 skeleton-shimmer bg-slate-300/70 dark:bg-white/10 rounded" />
-                <div className="h-3 w-8 skeleton-shimmer bg-slate-300/70 dark:bg-white/10 rounded" />
-              </div>
-              <div className="h-2 w-full skeleton-shimmer bg-slate-300/50 dark:bg-white/10 rounded-full" />
-              <div className="h-3 w-32 skeleton-shimmer bg-slate-300/70 dark:bg-white/10 rounded" />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* KPI Cards Skeleton (4 cards) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {[1, 2, 3, 4].map((i) => (
-          <div
-            key={i}
-            className="glass-card p-4 rounded-2xl space-y-4"
-          >
-            <div className="space-y-1.5">
-              <div className="h-3.5 w-28 skeleton-shimmer bg-slate-200/80 dark:bg-white/10 rounded" />
-              <div className="h-2.5 w-40 skeleton-shimmer bg-slate-200/60 dark:bg-white/5 rounded" />
-            </div>
-            <div className="flex justify-between items-end pt-2">
-              <div className="h-7 w-32 skeleton-shimmer bg-slate-200/80 dark:bg-white/10 rounded-lg" />
-              <div className="h-5 w-16 skeleton-shimmer bg-slate-200/60 dark:bg-white/5 rounded-lg" />
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Quick Actions Skeleton (3 buttons) */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        {[1, 2, 3].map((i) => (
-          <div
-            key={i}
-            className="glass-card p-5 rounded-2xl flex items-center gap-4"
-          >
-            <div className="w-12 h-12 rounded-xl skeleton-shimmer bg-slate-200/80 dark:bg-white/10 shrink-0" />
-            <div className="space-y-2 flex-1">
-              <div className="h-4 w-28 skeleton-shimmer bg-slate-200/80 dark:bg-white/10 rounded" />
-              <div className="h-3 w-40 skeleton-shimmer bg-slate-200/60 dark:bg-white/5 rounded" />
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Charts Grid Skeleton (2 charts) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {[1, 2].map((i) => (
-          <div
-            key={i}
-            className="glass-card p-5 rounded-2xl space-y-4"
-          >
-            <div className="flex items-center justify-between pb-2 border-b border-slate-200/60 dark:border-white/10">
-              <div className="space-y-1.5">
-                <div className="h-4 w-36 skeleton-shimmer bg-slate-200/80 dark:bg-white/10 rounded" />
-                <div className="h-2.5 w-52 skeleton-shimmer bg-slate-200/60 dark:bg-white/5 rounded" />
-              </div>
-              <div className="h-7 w-24 skeleton-shimmer bg-slate-200/60 dark:bg-white/5 rounded-xl" />
-            </div>
-            <div className="h-[220px] w-full bg-white/40 dark:bg-white/[0.03] rounded-xl flex items-end justify-between p-6 gap-3">
-              {[40, 65, 30, 85, 50, 95, 70].map((h, idx) => (
-                <div key={idx} className="flex-1 flex flex-col items-center gap-2">
-                  <div
-                    className="w-full max-w-[28px] skeleton-shimmer bg-slate-200/80 dark:bg-white/10 rounded-t-md"
-                    style={{ height: `${h}%` }}
-                  />
-                  <div className="h-2.5 w-6 skeleton-shimmer bg-slate-200/80 dark:bg-white/10 rounded" />
-                </div>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 export function Dashboard({
   companyInfo,
@@ -480,95 +374,127 @@ export function Dashboard({
     });
   }, [realOrders, execPeriod, execTech, execClient, execCategory, execStatus]);
 
-  const executivePillars = useMemo(() => {
-    const todayIso = new Date().toISOString().slice(0, 10);
+  const deferredExecOrders = useDeferredValue(filteredExecOrders);
+  const deferredInvoices = useDeferredValue(realInvoices);
+  const deferredTransactions = useDeferredValue(realTransactions);
+  const deferredStockMovements = useDeferredValue(stockMovements);
 
-    // Pilar 1: Rentabilidade OS
-    const osMetrics = aggregateProfitabilityByOS(filteredExecOrders, {
+  // Pilar 1: Rentabilidade OS
+  const profSummary = useMemo(() => {
+    const osMetrics = aggregateProfitabilityByOS(deferredExecOrders, {
       stock,
-      invoices: realInvoices,
-      transactions: realTransactions,
+      invoices: deferredInvoices,
+      transactions: deferredTransactions,
       clients: realClients,
     });
-    const profSummary = summarizeProfitability(osMetrics);
+    return summarizeProfitability(osMetrics);
+  }, [deferredExecOrders, stock, deferredInvoices, deferredTransactions, realClients]);
 
-    // Pilar 2: Manutenção Preventiva & Contratos
-    const cleanContracts = maintenanceContracts.filter(
+  // Pilar 2: Manutenção Preventiva & Contratos
+  const { cleanContracts, contractSummary, preventiveAlertCount } = useMemo(() => {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const filteredContracts = maintenanceContracts.filter(
       (c) => !c.isTestData && !c.isSimulated && (execClient === "all" || c.clientId === execClient),
     );
     const cleanTasks = preventiveTasks.filter(
       (t) => !t.isTestData && !t.isSimulated && (execClient === "all" || t.clientId === execClient),
     );
     const contractReport = calculateContractKPIs(
-      cleanContracts,
+      filteredContracts,
       cleanTasks,
-      filteredExecOrders,
+      deferredExecOrders,
       todayIso,
     );
     const preventiveAlerts = evaluatePreventiveAlerts(
-      cleanContracts,
+      filteredContracts,
       cleanTasks,
       equipment,
-      filteredExecOrders,
+      deferredExecOrders,
       todayIso,
     );
+    return {
+      cleanContracts: filteredContracts,
+      contractSummary: contractReport.summary,
+      preventiveAlertCount: preventiveAlerts.length,
+    };
+  }, [maintenanceContracts, preventiveTasks, equipment, deferredExecOrders, execClient]);
 
-    // Pilar 3: Stock Inteligente
-    const stockSummary = analyzeStockIntelligence({
-      stock,
-      movements: stockMovements,
-      orders: filteredExecOrders,
-      referenceDateStr: todayIso,
-    });
-    const pendingRequisitions = stockRequisitions.filter(
-      (r) => r.status === "pending",
-    ).length;
+  // Pilar 3: Stock Inteligente
+  const { stockSummary, pendingRequisitions } = useMemo(() => {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    return {
+      stockSummary: analyzeStockIntelligence({
+        stock,
+        movements: deferredStockMovements,
+        orders: deferredExecOrders,
+        referenceDateStr: todayIso,
+      }),
+      pendingRequisitions: stockRequisitions.filter((r) => r.status === "pending").length,
+    };
+  }, [stock, deferredStockMovements, deferredExecOrders, stockRequisitions]);
 
-    // Pilar 4: Tesouraria & Previsão 30/90d
+  // Pilar 4: Tesouraria & Previsão 30/90d
+  const { forecast30, forecast90, treasuryCriticalCount, treasuryAlertCount } = useMemo(() => {
+    const todayIso = new Date().toISOString().slice(0, 10);
     const forecastBuckets = computeTreasuryForecastHorizons({
       currentCashBalance: Number(bankBalance) || 0,
-      transactions: realTransactions,
-      invoices: realInvoices,
+      transactions: deferredTransactions,
+      invoices: deferredInvoices,
       purchaseOrders,
       payrolls,
       maintenanceContracts: cleanContracts,
-      orders: filteredExecOrders,
+      orders: deferredExecOrders,
       referenceDateStr: todayIso,
     });
-    const forecast30 = forecastBuckets.find((b) => b.horizonDays === 30);
-    const forecast90 = forecastBuckets.find((b) => b.horizonDays === 90);
     const budgetStatuses = evaluateCostCenterBudgets(
       expenseBudgets,
-      realTransactions,
+      deferredTransactions,
       execPeriod === "all" ? todayIso.slice(0, 7) : execPeriod,
     );
     const treasuryAlerts = detectTreasurySmartAlerts({
       forecasts: forecastBuckets,
       budgetStatuses,
-      transactions: realTransactions,
-      invoices: realInvoices,
+      transactions: deferredTransactions,
+      invoices: deferredInvoices,
       purchaseOrders,
       payrolls,
       accounts: financialAccounts,
       cashReconciliations,
       referenceDateStr: todayIso,
     });
+    return {
+      forecast30: forecastBuckets.find((b) => b.horizonDays === 30),
+      forecast90: forecastBuckets.find((b) => b.horizonDays === 90),
+      treasuryCriticalCount: treasuryAlerts.filter((a) => a.severity === "critical").length,
+      treasuryAlertCount: treasuryAlerts.length,
+    };
+  }, [
+    bankBalance,
+    deferredTransactions,
+    deferredInvoices,
+    purchaseOrders,
+    payrolls,
+    cleanContracts,
+    deferredExecOrders,
+    expenseBudgets,
+    financialAccounts,
+    cashReconciliations,
+    execPeriod,
+  ]);
 
-    // Pilar 5: Produtividade Técnica & Comissões
+  // Pilar 5: Produtividade Técnica & Comissões
+  const { topTech, avgFtfPct, activeCommissions, activeTechCount } = useMemo(() => {
     const techStats = computeTechnicianProductivity({
-      orders: filteredExecOrders,
+      orders: deferredExecOrders,
       stock,
-      invoices: realInvoices,
-      transactions: realTransactions,
+      invoices: deferredInvoices,
+      transactions: deferredTransactions,
       employees,
       period: execPeriod,
     });
-    const topTech = techStats[0] || null;
     const totalCompletedByTech = techStats.reduce((s, t) => s + t.completedCount, 0);
     const totalFtfCount = techStats.reduce((s, t) => s + t.firstTimeFixCount, 0);
-    const avgFtfPct =
-      totalCompletedByTech > 0 ? (totalFtfCount / totalCompletedByTech) * 100 : 0;
-    const activeCommissions = commissionEntries
+    const activeComm = commissionEntries
       .filter(
         (c) =>
           !c.isTestData &&
@@ -579,52 +505,71 @@ export function Dashboard({
       .reduce((s, c) => s + (Number(c.commissionAmount) || 0), 0);
 
     return {
+      topTech: techStats[0] || null,
+      avgFtfPct: totalCompletedByTech > 0 ? (totalFtfCount / totalCompletedByTech) * 100 : 0,
+      activeCommissions: activeComm,
+      activeTechCount: techStats.filter((t) => t.assignedCount > 0).length,
+    };
+  }, [deferredExecOrders, stock, deferredInvoices, deferredTransactions, employees, execPeriod, commissionEntries]);
+
+  const executivePillars = useMemo(
+    () => ({
       profSummary,
-      contractSummary: contractReport.summary,
-      preventiveAlertCount: preventiveAlerts.length,
+      contractSummary,
+      preventiveAlertCount,
       stockSummary,
       pendingRequisitions,
       forecast30,
       forecast90,
-      treasuryCriticalCount: treasuryAlerts.filter((a) => a.severity === "critical").length,
-      treasuryAlertCount: treasuryAlerts.length,
+      treasuryCriticalCount,
+      treasuryAlertCount,
       topTech,
       avgFtfPct,
       activeCommissions,
-      activeTechCount: techStats.filter((t) => t.assignedCount > 0).length,
-    };
-  }, [
-    filteredExecOrders,
-    stock,
-    realInvoices,
-    realTransactions,
-    realClients,
-    maintenanceContracts,
-    preventiveTasks,
-    execClient,
-    stockMovements,
-    stockRequisitions,
-    bankBalance,
-    purchaseOrders,
-    payrolls,
-    financialAccounts,
-    cashReconciliations,
-    expenseBudgets,
-    employees,
-    execPeriod,
-    commissionEntries,
-  ]);
-
-  const lowStockItems = stock.filter((s) => s.quantity <= s.minQuantity);
-  
-  const todayDate = new Date().toISOString().split("T")[0];
-  const overdueEquipment = equipment.filter(
-    (e) => e.preventiveMaintenanceEnabled && e.nextMaintenanceDate && e.nextMaintenanceDate < todayDate
+      activeTechCount,
+    }),
+    [
+      profSummary,
+      contractSummary,
+      preventiveAlertCount,
+      stockSummary,
+      pendingRequisitions,
+      forecast30,
+      forecast90,
+      treasuryCriticalCount,
+      treasuryAlertCount,
+      topTech,
+      avgFtfPct,
+      activeCommissions,
+      activeTechCount,
+    ],
   );
-  const currentMonth = new Intl.DateTimeFormat("pt-BR", {
-    month: "long",
-    year: "numeric",
-  }).format(new Date());
+
+  const lowStockItems = useMemo(
+    () => stock.filter((s) => s.quantity <= s.minQuantity),
+    [stock],
+  );
+
+  const overdueEquipment = useMemo(() => {
+    const todayDate = new Date().toISOString().split("T")[0];
+    return equipment.filter(
+      (e) => e.preventiveMaintenanceEnabled && e.nextMaintenanceDate && e.nextMaintenanceDate < todayDate,
+    );
+  }, [equipment]);
+
+  const pendingInvoicesCount = useMemo(
+    () => invoices.filter((i) => i.status === "pendente").length,
+    [invoices],
+  );
+
+  const currentMonth = useMemo(
+    () =>
+      new Intl.DateTimeFormat("pt-BR", {
+        month: "long",
+        year: "numeric",
+      }).format(new Date()),
+    [],
+  );
 
   const { startOfWeek, endOfWeek, startOfYear, endOfYear, weeklyRevenue, yearlyRevenue } = useMemo(() => {
     const today = new Date();
@@ -849,13 +794,10 @@ export function Dashboard({
         }
 
         return (
-          <section
-            key="motivational"
-            className="animate-in fade-in slide-in-from-bottom-2 duration-200"
-          >
-            <div className="group/hero rounded-3xl p-5 sm:p-6 relative overflow-hidden backdrop-blur-2xl border border-white/85 dark:border-white/15 hover:border-brand-accent/35 dark:hover:border-sky-400/35 shadow-[0_16px_40px_rgba(15,23,42,0.08)] dark:shadow-[0_20px_50px_rgba(2,6,23,0.55)] hover:shadow-[0_22px_48px_rgba(37,99,235,0.12)] dark:hover:shadow-[0_24px_56px_rgba(14,165,233,0.18)] transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] bg-gradient-to-br from-white/90 via-sky-50/78 to-indigo-50/72 dark:from-[#0b132b]/92 dark:via-[#111c3a]/88 dark:to-[#172554]/86">
-              <div className="pointer-events-none absolute -top-20 -right-16 w-64 h-64 rounded-full bg-sky-400/22 dark:bg-sky-400/20 blur-3xl hero-ambient-glow group-hover/hero:scale-110 transition-transform duration-500" />
-              <div className="pointer-events-none absolute -bottom-24 -left-12 w-56 h-56 rounded-full bg-indigo-400/16 dark:bg-indigo-500/22 blur-3xl hero-ambient-glow" />
+          <section key="motivational">
+            <div className="group/hero rounded-3xl p-5 sm:p-6 relative overflow-hidden border border-white/85 dark:border-white/15 hover:border-brand-accent/35 dark:hover:border-sky-400/35 shadow-[0_14px_34px_rgba(15,23,42,0.08)] dark:shadow-[0_18px_42px_rgba(2,6,23,0.55)] transition-colors duration-200 bg-gradient-to-br from-white/94 via-sky-50/88 to-indigo-50/82 dark:from-[#0b132b]/95 dark:via-[#111c3a]/92 dark:to-[#172554]/90">
+              <div className="pointer-events-none absolute -top-20 -right-16 w-64 h-64 rounded-full bg-sky-400/15 dark:bg-sky-400/14" />
+              <div className="pointer-events-none absolute -bottom-24 -left-12 w-56 h-56 rounded-full bg-indigo-400/12 dark:bg-indigo-500/15" />
 
               <div className="relative z-10 grid grid-cols-1 xl:grid-cols-12 gap-5 items-center">
                 {/* Summary & Headline */}
@@ -984,8 +926,8 @@ export function Dashboard({
                   <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: "#6b7280" }} tickFormatter={formatYAxisValue} />
                   <Tooltip content={<CustomWeeklyTooltip />} />
                   <Legend verticalAlign="top" height={32} iconSize={8} />
-                  <Area type="monotone" dataKey="revenue" name="Esta Semana" stroke="#10b981" strokeWidth={2} fillOpacity={1} fill="url(#colorRevenue)" />
-                  <Area type="monotone" dataKey="prevRevenue" name="Semana Anterior" stroke="#94a3b8" strokeWidth={1.5} strokeDasharray="5 5" fill="none" />
+                  <Area isAnimationActive={false} type="monotone" dataKey="revenue" name="Esta Semana" stroke="#10b981" strokeWidth={2} fillOpacity={1} fill="url(#colorRevenue)" />
+                  <Area isAnimationActive={false} type="monotone" dataKey="prevRevenue" name="Semana Anterior" stroke="#94a3b8" strokeWidth={1.5} strokeDasharray="5 5" fill="none" />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
@@ -1030,8 +972,8 @@ export function Dashboard({
                   <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: "#6b7280" }} tickFormatter={formatYAxisValue} />
                   <Tooltip content={<CustomAnnualTooltip />} />
                   <Legend verticalAlign="top" height={32} iconSize={8} />
-                  <Bar dataKey="receitas" name="Receitas" fill="#10b981" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="despesas" name="Despesas" fill="#ef4444" radius={[4, 4, 0, 0]} />
+                  <Bar isAnimationActive={false} dataKey="receitas" name="Receitas" fill="#10b981" radius={[4, 4, 0, 0]} />
+                  <Bar isAnimationActive={false} dataKey="despesas" name="Despesas" fill="#ef4444" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -1104,17 +1046,17 @@ export function Dashboard({
           id="kpi-faturas-pendentes"
           title="Faturas Pendentes (AGT)"
           subtitle="Sincronização de Contingência"
-          value={invoices.filter(i => i.status === 'pendente').length}
+          value={pendingInvoicesCount}
           icon={
             <FileWarning
               size={18}
-              className={invoices.filter(i => i.status === 'pendente').length > 0 ? "text-amber-500" : "text-slate-400"}
+              className={pendingInvoicesCount > 0 ? "text-amber-500" : "text-slate-400"}
             />
           }
           badge={
             <StatusBadge
-              status={invoices.filter(i => i.status === 'pendente').length > 0 ? "pendente" : "aprovado"}
-              customLabel={invoices.filter(i => i.status === 'pendente').length > 0 ? "Sinc Pendente" : "Sincronizado"}
+              status={pendingInvoicesCount > 0 ? "pendente" : "aprovado"}
+              customLabel={pendingInvoicesCount > 0 ? "Sinc Pendente" : "Sincronizado"}
             />
           }
         />
@@ -1203,7 +1145,7 @@ export function Dashboard({
       </div>
 
       {lowStockItems.length > 0 && (
-        <div className="bg-red-500/10 dark:bg-red-500/10 backdrop-blur-xl border border-red-500/25 p-4 rounded-2xl flex items-center gap-4 animate-in fade-in slide-in-from-top-4 duration-500">
+        <div className="bg-red-500/12 border border-red-500/25 p-4 rounded-2xl flex items-center gap-4">
           <div className="w-12 h-12 bg-red-500/15 border border-red-500/25 rounded-xl flex items-center justify-center text-red-600 dark:text-red-400 shrink-0">
             <AlertCircle size={24} />
           </div>
@@ -1219,7 +1161,7 @@ export function Dashboard({
       )}
 
       {overdueEquipment.length > 0 && (
-        <div className="bg-orange-500/10 dark:bg-orange-500/10 backdrop-blur-xl border border-orange-500/25 p-4 rounded-2xl flex flex-col md:flex-row md:items-center gap-4 animate-in fade-in slide-in-from-top-4 duration-500">
+        <div className="bg-orange-500/12 border border-orange-500/25 p-4 rounded-2xl flex flex-col md:flex-row md:items-center gap-4">
           <div className="w-12 h-12 bg-orange-500/15 border border-orange-500/25 rounded-xl flex items-center justify-center text-orange-600 dark:text-orange-400 shrink-0">
             <AlertCircle size={24} />
           </div>

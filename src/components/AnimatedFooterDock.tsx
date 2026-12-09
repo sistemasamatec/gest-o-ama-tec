@@ -29,7 +29,7 @@ const SPRING_TRANSITION = {
   mass: 0.8,
 };
 
-export const AnimatedFooterDock: React.FC<AnimatedFooterDockProps> = ({
+export const AnimatedFooterDock: React.FC<AnimatedFooterDockProps> = React.memo(({
   items,
   activeId,
   effect = "liquid-glass",
@@ -53,34 +53,43 @@ export const AnimatedFooterDock: React.FC<AnimatedFooterDockProps> = ({
 
   const dockBgHex = darkMode || isNeonDock ? "#091821" : "#f8fafc";
 
+  const blurClass = compact ? "" : "backdrop-blur-xl";
   const dockContainerClass =
     effect === "neon-wave"
-      ? "bg-[#091821]/95 backdrop-blur-2xl"
+      ? `bg-[#091821]/95 ${blurClass}`
       : isNeonDock
-        ? "bg-[#091821]/92 backdrop-blur-2xl"
+        ? `bg-[#091821]/92 ${blurClass}`
         : darkMode
-          ? "bg-[#0f172a]/86 backdrop-blur-2xl"
-          : "bg-white/86 backdrop-blur-2xl";
+          ? `bg-[#0f172a]/88 ${blurClass}`
+          : `bg-white/90 ${blurClass}`;
 
   const dockBorderStyle: React.CSSProperties =
     effect === "neon-wave"
       ? {
           border: `1.5px solid rgba(${ringRgb}, 0.72)`,
-          boxShadow: `0 12px 34px -8px rgba(2, 6, 23, 0.72), 0 0 18px -4px rgba(${ringRgb}, 0.35), inset 0 1px 0 rgba(${ringRgb}, 0.25)`,
+          boxShadow: compact
+            ? `0 6px 16px -6px rgba(2, 6, 23, 0.65), 0 0 10px -4px rgba(${ringRgb}, 0.3)`
+            : `0 12px 34px -8px rgba(2, 6, 23, 0.72), 0 0 18px -4px rgba(${ringRgb}, 0.35), inset 0 1px 0 rgba(${ringRgb}, 0.25)`,
         }
       : isNeonDock
         ? {
             border: `1px solid rgba(${ringRgb}, 0.28)`,
-            boxShadow: `0 14px 36px -10px rgba(2, 6, 23, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.10)`,
+            boxShadow: compact
+              ? "0 6px 16px -6px rgba(2, 6, 23, 0.6)"
+              : "0 14px 36px -10px rgba(2, 6, 23, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.10)",
           }
         : darkMode
           ? {
               border: "1px solid rgba(255, 255, 255, 0.16)",
-              boxShadow: "0 14px 36px -10px rgba(2, 6, 23, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.14)",
+              boxShadow: compact
+                ? "0 6px 16px -6px rgba(2, 6, 23, 0.6)"
+                : "0 14px 36px -10px rgba(2, 6, 23, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.14)",
             }
           : {
               border: "1px solid rgba(255, 255, 255, 0.92)",
-              boxShadow: "0 14px 34px -10px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.95)",
+              boxShadow: compact
+                ? "0 6px 16px -6px rgba(15, 23, 42, 0.14)"
+                : "0 14px 34px -10px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.95)",
             };
 
   const useDarkText = !darkMode && !isNeonDock;
@@ -90,7 +99,7 @@ export const AnimatedFooterDock: React.FC<AnimatedFooterDockProps> = ({
       <div
         className={`relative inline-flex items-center rounded-full ${
           compact ? "px-1.5 py-1.5 gap-0.5" : "px-2.5 py-2 gap-1 sm:gap-1.5"
-        } transition-colors duration-300 ${dockContainerClass}`}
+        } transition-colors duration-200 ${dockContainerClass}`}
         style={dockBorderStyle}
       >
         {items.map((item) => {
@@ -114,7 +123,7 @@ export const AnimatedFooterDock: React.FC<AnimatedFooterDockProps> = ({
               type="button"
               onClick={item.onClick}
               title={item.title || item.label}
-              className={`relative flex flex-col items-center justify-center cursor-pointer select-none whitespace-nowrap rounded-full transition-colors duration-200 ${
+              className={`relative flex flex-col items-center justify-center cursor-pointer select-none whitespace-nowrap rounded-full transition-colors duration-150 ${
                 compact ? "min-w-[52px] px-2 py-1.5" : "min-w-[64px] sm:min-w-[74px] px-2.5 sm:px-3 py-1.5"
               } ${baseTextClass}`}
             >
@@ -132,7 +141,6 @@ export const AnimatedFooterDock: React.FC<AnimatedFooterDockProps> = ({
                       ? "1px solid rgba(255, 255, 255, 0.42)"
                       : `1px solid rgba(${ringRgb}, 0.42)`,
                     boxShadow: `0 6px 18px -4px rgba(${ringRgb}, 0.35), inset 0 1px 1px rgba(255,255,255,0.55)`,
-                    backdropFilter: "blur(12px)",
                   }}
                 />
               )}
@@ -175,9 +183,13 @@ export const AnimatedFooterDock: React.FC<AnimatedFooterDockProps> = ({
                       stroke={accentHex}
                       strokeWidth="2"
                       strokeLinecap="round"
-                      style={{
-                        filter: `drop-shadow(0 0 6px rgba(${ringRgb}, 0.95))`,
-                      }}
+                      style={
+                        compact
+                          ? undefined
+                          : {
+                              filter: `drop-shadow(0 0 6px rgba(${ringRgb}, 0.95))`,
+                            }
+                      }
                     />
                   </svg>
                 </motion.div>
@@ -262,7 +274,7 @@ export const AnimatedFooterDock: React.FC<AnimatedFooterDockProps> = ({
                       ? "#ffffff"
                       : undefined,
                   filter:
-                    isActive && isNeonDock
+                    !compact && isActive && isNeonDock
                       ? `drop-shadow(0 0 8px rgba(${ringRgb}, 0.75))`
                       : undefined,
                 }}
@@ -313,4 +325,4 @@ export const AnimatedFooterDock: React.FC<AnimatedFooterDockProps> = ({
       </div>
     </div>
   );
-};
+});

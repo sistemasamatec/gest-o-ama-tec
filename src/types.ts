@@ -514,8 +514,9 @@ export interface Transaction {
   notes?: string;
   responsibleUserId?: string;
   responsibleUserName?: string;
-  sourceType?: 'serviceOrder' | 'pos' | 'receivable' | 'payable' | 'invoice' | 'manual';
+  sourceType?: 'serviceOrder' | 'pos' | 'receivable' | 'payable' | 'supplier_invoice' | 'invoice' | 'manual';
   sourceId?: string;
+  supplierInvoiceId?: string;
   fromAccountId?: string;
   toAccountId?: string;
   documentNumber?: string;
@@ -3208,3 +3209,163 @@ export interface SystemThemeConfig {
   updatedAt?: string;
   updatedBy?: string;
 }
+
+export type SupplierInvoiceStatus = 'pendente' | 'pago_parcial' | 'pago' | 'anulado';
+
+export type SupplierExpenseNature = 'servico' | 'mercadoria' | 'imobilizado';
+
+export interface SupplierInvoice {
+  id: string;
+  companyId?: string;
+  branchId?: string;
+  supplierId?: string;
+  supplierName: string;
+  supplierNif?: string;
+  invoiceNumber: string;
+  issueDate: string; // YYYY-MM-DD
+  dueDate: string; // YYYY-MM-DD
+  category: string;
+  costCenter?: string;
+  description?: string;
+  expenseNature?: SupplierExpenseNature;
+  baseAmount: number;
+  vatRate: number;
+  vatDeductibleAmount: number;
+  isVatDeductible?: boolean;
+  hasRetention: boolean;
+  retentionRate: number;
+  retentionAmount: number;
+  totalAmount: number;
+  netPayableToSupplier: number;
+  paidAmount: number;
+  remainingBalance: number;
+  status: SupplierInvoiceStatus;
+  paymentTransactionIds?: string[];
+  lastPaymentMethod?: string;
+  lastPaidAt?: string;
+  annulledAt?: string;
+  annulledBy?: string;
+  annulReason?: string;
+  createdBy?: string;
+  createdByUid?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  isTestData?: boolean;
+}
+
+export type AccountingPeriodStatus = 'open' | 'closed';
+
+export interface AccountingPeriodLock {
+  id: string; // e.g. `${companyId}_${period}` or period
+  companyId?: string;
+  branchId?: string;
+  period: string; // YYYY-MM
+  status: AccountingPeriodStatus;
+  agtSubmitted?: boolean;
+  closedAt?: string;
+  closedBy?: string;
+  closedByUid?: string;
+  notes?: string;
+  reopenedAt?: string;
+  reopenedBy?: string;
+  reopenedByUid?: string;
+  reopenReason?: string;
+  updatedAt?: string;
+  isTestData?: boolean;
+}
+
+export type PGCAccountNature =
+  | 'activo'
+  | 'passivo'
+  | 'capital_proprio'
+  | 'gasto'
+  | 'rendimento'
+  | 'resultado';
+
+export interface PGCAccount {
+  id: string;
+  companyId?: string;
+  code: string;
+  name: string;
+  classNumber: number; // 1..8
+  nature: PGCAccountNature;
+  balanceType: 'devedor' | 'credor';
+  parentCode?: string;
+  isSystem?: boolean;
+  active: boolean;
+  description?: string;
+  createdBy?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  isTestData?: boolean;
+}
+
+export type JournalEntrySourceType =
+  | 'manual'
+  | 'invoice'
+  | 'supplier_invoice'
+  | 'transaction'
+  | 'payroll'
+  | 'year_end_closing'
+  | 'reversal';
+
+export interface JournalEntryLine {
+  accountCode: string;
+  accountName: string;
+  debit: number;
+  credit: number;
+  description?: string;
+}
+
+export interface JournalEntry {
+  id: string;
+  companyId?: string;
+  branchId?: string;
+  entryNumber: string;
+  date: string; // YYYY-MM-DD
+  period: string; // YYYY-MM
+  description: string;
+  documentRef?: string;
+  sourceType: JournalEntrySourceType;
+  sourceId?: string;
+  reversalOfId?: string;
+  status: 'posted' | 'anulado';
+  lines: JournalEntryLine[];
+  totalDebit: number;
+  totalCredit: number;
+  createdBy?: string;
+  createdByUid?: string;
+  createdAt?: string;
+  annulledAt?: string;
+  annulledBy?: string;
+  annulledByUid?: string;
+  annulReason?: string;
+  isAutomatic?: boolean;
+  isTestData?: boolean;
+}
+
+export interface FiscalYearClosing {
+  id: string; // `${companyId}_${year}`
+  companyId?: string;
+  branchId?: string;
+  year: string; // YYYY
+  status: 'closed' | 'reverted';
+  closedAt?: string;
+  closedBy?: string;
+  closedByUid?: string;
+  totalRevenue: number;
+  totalExpenses: number;
+  grossResult: number;
+  industrialTaxRate: number;
+  industrialTaxAmount: number;
+  netResult: number;
+  closingJournalEntryId?: string;
+  revertedAt?: string;
+  revertedBy?: string;
+  revertedByUid?: string;
+  revertReason?: string;
+  updatedAt?: string;
+  isTestData?: boolean;
+}
+
+

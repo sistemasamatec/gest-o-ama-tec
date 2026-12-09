@@ -74,9 +74,12 @@ export const SystemThemeSettings: React.FC<SystemThemeSettingsProps> = ({
     }
   }, [activeTheme]);
 
-  // Apply accent color, surface variables, and real footer dock live preview while configuring
+  // Apply accent color, surface variables, and real footer dock live preview while configuring (debounced to avoid full-App re-render thrashing during slider drags)
   useEffect(() => {
-    previewSystemTheme(draft);
+    const timer = window.setTimeout(() => {
+      previewSystemTheme(draft);
+    }, 90);
+    return () => window.clearTimeout(timer);
   }, [draft]);
 
   useEffect(() => {
