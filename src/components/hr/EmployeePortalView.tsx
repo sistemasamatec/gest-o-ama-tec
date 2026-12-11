@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { PrivateFileLink } from "../PrivateFileLink";
 import {
   Award,
   BadgeCheck,
@@ -452,34 +453,34 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
           <Card title="Meus Documentos Arquivados">
             <div className="flex flex-wrap gap-2.5">
               {currentEmployee.biUrl && (
-                <a
+                <PrivateFileLink
                   href={currentEmployee.biUrl}
                   target="_blank"
                   rel="noreferrer"
                   className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold flex items-center gap-1.5 hover:text-brand-500"
                 >
                   <Download size={14} /> BI / Identificação
-                </a>
+                </PrivateFileLink>
               )}
               {currentEmployee.cvUrl && (
-                <a
+                <PrivateFileLink
                   href={currentEmployee.cvUrl}
                   target="_blank"
                   rel="noreferrer"
                   className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold flex items-center gap-1.5 hover:text-brand-500"
                 >
                   <Download size={14} /> Currículo
-                </a>
+                </PrivateFileLink>
               )}
               {currentEmployee.contractUrl && (
-                <a
+                <PrivateFileLink
                   href={currentEmployee.contractUrl}
                   target="_blank"
                   rel="noreferrer"
                   className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold flex items-center gap-1.5 hover:text-brand-500"
                 >
                   <Download size={14} /> Contrato Assinado
-                </a>
+                </PrivateFileLink>
               )}
               {!currentEmployee.biUrl &&
                 !currentEmployee.cvUrl &&

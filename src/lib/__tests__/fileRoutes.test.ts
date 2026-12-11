@@ -125,6 +125,28 @@ describe("envio de ficheiros (Supabase Storage via servidor)", () => {
     s.close();
   });
 
+  it("colaborador pede link novo só dos seus próprios BI, CV e contratos", async () => {
+    const app = express();
+    app.use(express.json());
+    registerFileRoutes(app, {
+      env: { SUPABASE_URL: `http://127.0.0.1:${(sb.address() as AddressInfo).port}`, SUPABASE_SERVICE_ROLE_KEY: "sb_secret_teste", SUPABASE_BUCKET: "amatec-files" },
+      verifyIdToken: async (t) => ({ uid: t.slice(4) }),
+      getUserProfile: async () => ({ role: "atendente" }),
+      isOwnEmployeeRecord: async (employeeId, who) => employeeId === "e1" && who.uid === "u-e1",
+    });
+    const s = app.listen(0);
+    const url = `http://127.0.0.1:${(s.address() as AddressInfo).port}/api/files/signed-url`;
+    const sign = async (path: string, tok: string) =>
+      (await fetch(url, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${tok}` }, body: JSON.stringify({ path }) })).status;
+    expect(await sign("employees/e1/bi_1.pdf", "tok-u-e1")).toBe(200);
+    expect(await sign("employees/e1/contracts/1_c.pdf", "tok-u-e1")).toBe(200);
+    expect(await sign("employees/e2/bi_1.pdf", "tok-u-e1")).toBe(403); // ficha de outro
+    expect(await sign("employees/e1/bi_1.pdf", "tok-u-outro")).toBe(403); // outro utilizador
+    expect(await sign("employees/e1/payroll/x.pdf", "tok-u-e1")).toBe(403); // ficheiro fora de BI/CV/contratos
+    expect(await sign("health_aso/1/a.pdf", "tok-u-e1")).toBe(403);
+    s.close();
+  });
+
   it("validatePath", () => {
     expect(validatePath("stock/a/b.jpg")).toBe("stock/a/b.jpg");
     expect(validatePath("a//b")).toBeNull();
@@ -209,8 +231,13 @@ describe("duração dos links de leitura", () => {
       expect(signedUrlSecondsFor(p)).toBe(SHORT_SIGNED_URL_SECONDS);
     }
   });
-  it("fotos, stock, património e BI/CV mantêm o link longo", () => {
-    for (const p of ["employees/e1/photo_1.jpg", "employees/e1/bi_1.pdf", "employees/e1/cv_1.pdf", "stock/c1/a.jpg", "patrimony/a.jpg", "candidates/2026/x_cv.pdf", "connect_listings/a.jpg"]) {
+  it("BI e CV de colaboradores também recebem link de 1 hora", () => {
+    for (const p of ["employees/e1/bi_1.pdf", "employees/e1/cv_1.pdf"]) {
+      expect(signedUrlSecondsFor(p)).toBe(SHORT_SIGNED_URL_SECONDS);
+    }
+  });
+  it("fotos, stock, património e CVs de candidatos mantêm o link longo", () => {
+    for (const p of ["employees/e1/photo_1.jpg", "stock/c1/a.jpg", "patrimony/a.jpg", "candidates/2026/x_cv.pdf", "connect_listings/a.jpg"]) {
       expect(signedUrlSecondsFor(p)).toBe(SIGNED_URL_SECONDS);
     }
   });
