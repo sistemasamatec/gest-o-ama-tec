@@ -144,6 +144,32 @@ export async function createApiApp(): Promise<express.Express> {
       }
       return null;
     },
+    isOwnEmployeeRecord: async (employeeId, who) => {
+      // O colaborador só abre ficheiros da sua própria pasta: employees/{id}.userId == uid
+      // (ou, com Admin SDK, email verificado igual ao da ficha).
+      try {
+        if (isServiceAccountConfigured()) {
+          const snap = await adminDb.collection("employees").doc(employeeId).get();
+          if (!snap.exists) return false;
+          const d = snap.data() || {};
+          if (d.userId && d.userId === who.uid) return true;
+          const mail = String(d.email || "").trim().toLowerCase();
+          return Boolean(who.emailVerified && who.email && mail && mail === who.email);
+        }
+      } catch (e: any) {
+        console.warn("[files] Admin Firestore indisponível para validar colaborador:", e?.message || e);
+      }
+      if (who.idToken && firebaseConfig.projectId) {
+        // As regras do Firestore só deixam o colaborador ler a ficha onde userId == o seu uid.
+        const dbId = encodeURIComponent(firebaseConfig.firestoreDatabaseId || "(default)");
+        const restUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebaseConfig.projectId)}/databases/${dbId}/documents/employees/${encodeURIComponent(employeeId)}`;
+        const resp = await fetch(restUrl, { headers: { Authorization: `Bearer ${who.idToken}` } });
+        if (!resp.ok) return false;
+        const json: any = await resp.json().catch(() => null);
+        return json?.fields?.userId?.stringValue === who.uid;
+      }
+      return false;
+    },
     masterAdminEmails: Array.from(
       new Set([
         "josuefranciscojaime@gmail.com",

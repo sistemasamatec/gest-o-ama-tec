@@ -25,7 +25,11 @@ const SHORT_LINK_PATTERNS: RegExp[] = [
   /^receipts\//,
   /^payouts\//,
   /^employees\/[^/]+\/contracts\//,
+  /^employees\/[^/]+\/(?:bi|cv)_/,
 ];
+
+/** Ficheiros de colaborador que o próprio colaborador pode abrir (BI, CV, contratos). */
+const OWN_EMPLOYEE_FILE = /^employees\/([^/]+)\/(?:(?:bi|cv)_[^/]*|contracts\/[^/]+)$/;
 
 export const signedUrlSecondsFor = (safePath: string): number =>
   SHORT_LINK_PATTERNS.some((re) => re.test(safePath)) ? SHORT_SIGNED_URL_SECONDS : SIGNED_URL_SECONDS;
@@ -68,6 +72,14 @@ export type FileRouteDeps = {
     uid: string,
     idToken?: string,
   ) => Promise<{ role?: string; active?: boolean; isSuperAdmin?: boolean } | null>;
+  /**
+   * Opcional: indica se o utilizador autenticado é o próprio colaborador dono da pasta employees/<id>/.
+   * Só é usado para LER (link novo) BI, CV e contratos do próprio.
+   */
+  isOwnEmployeeRecord?: (
+    employeeId: string,
+    who: { uid: string; email: string; emailVerified: boolean; idToken: string },
+  ) => Promise<boolean>;
   masterAdminEmails?: string[];
   managerEmails?: string[];
   env?: Record<string, string | undefined>;
@@ -275,6 +287,9 @@ export function registerFileRoutes(app: Express, deps: FileRouteDeps) {
     return {
       authenticated: true as const,
       uid: decoded.uid,
+      email,
+      emailVerified: decoded.email_verified === true,
+      idToken: token,
       role,
       hasProfile: Boolean(profile || isMaster || isManager || claimRole),
       active: profile ? profile.active !== false : true,
@@ -404,7 +419,21 @@ export function registerFileRoutes(app: Express, deps: FileRouteDeps) {
     const safePath = validatePath((req.body || {}).path);
     if (!safePath) return res.status(400).json({ error: "Caminho inválido." });
     const who = await identify(req);
-    const auth = authorize(safePath, who);
+    let auth = authorize(safePath, who);
+    if (auth && auth.status === 403 && who.authenticated && who.hasProfile && who.active && deps.isOwnEmployeeRecord) {
+      const own = OWN_EMPLOYEE_FILE.exec(safePath);
+      if (own) {
+        const ok = await deps
+          .isOwnEmployeeRecord(own[1], {
+            uid: who.uid,
+            email: who.email,
+            emailVerified: who.emailVerified,
+            idToken: who.idToken,
+          })
+          .catch(() => false);
+        if (ok) auth = null;
+      }
+    }
     if (auth) return res.status(auth.status).json({ error: auth.error });
     const expiresIn = 60 * 60; // 1 hora para leitura privada segura
     const sg = await doFetch(`${c.url}/storage/v1/object/sign/${encodeURIComponent(c.bucket)}/${encodePath(safePath)}`, {

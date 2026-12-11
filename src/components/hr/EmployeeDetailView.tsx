@@ -634,34 +634,34 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
 
               <div className="flex flex-wrap gap-2.5">
                 {employee.biUrl && (
-                  <a
+                  <PrivateFileLink
                     href={employee.biUrl}
                     target="_blank"
                     rel="noreferrer"
                     className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-900/60 hover:bg-brand-500/10 hover:text-brand-500 text-xs font-bold flex items-center gap-1.5 transition-colors"
                   >
                     <Download size={14} /> Cópia do BI
-                  </a>
+                  </PrivateFileLink>
                 )}
                 {employee.cvUrl && (
-                  <a
+                  <PrivateFileLink
                     href={employee.cvUrl}
                     target="_blank"
                     rel="noreferrer"
                     className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-900/60 hover:bg-brand-500/10 hover:text-brand-500 text-xs font-bold flex items-center gap-1.5 transition-colors"
                   >
                     <Download size={14} /> Curriculum Vitae
-                  </a>
+                  </PrivateFileLink>
                 )}
                 {employee.contractUrl && (
-                  <a
+                  <PrivateFileLink
                     href={employee.contractUrl}
                     target="_blank"
                     rel="noreferrer"
                     className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-900/60 hover:bg-brand-500/10 hover:text-brand-500 text-xs font-bold flex items-center gap-1.5 transition-colors"
                   >
                     <Download size={14} /> Contrato Assinado
-                  </a>
+                  </PrivateFileLink>
                 )}
                 {onOpenOccupationalHealth && (
                   <button
