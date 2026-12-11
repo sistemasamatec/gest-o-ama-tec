@@ -1,8 +1,6 @@
 name: Build Android APK
 
 on:
-  push:
-    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
@@ -11,10 +9,10 @@ jobs:
 
     steps:
     - name: Checkout Código
-      uses: actions/checkout@v4
+      uses: actions/checkout@v6
 
-    - name: Setup Node.js 20
-      uses: actions/setup-node@v4
+    - name: Setup Node.js 22
+      uses: actions/setup-node@v6
       with:
         node-version: '22'
         cache: 'npm'
@@ -26,7 +24,7 @@ jobs:
       run: npm run build
 
     - name: Setup Java 21
-      uses: actions/setup-java@v4
+      uses: actions/setup-java@v5
       with:
         java-version: '21'
         distribution: 'temurin'
@@ -48,13 +46,13 @@ jobs:
     - name: Usar chave fixa
       run: |
         mkdir -p ~/.android
-        cp android/debug.keystore ~/.android/debug.keystore
+        if [ -f android/debug.keystore ]; then cp android/debug.keystore ~/.android/debug.keystore; else echo "Sem chave fixa: o Gradle usa a chave de debug automatica."; fi
     - name: Construir o Aplicativo (APK)
       working-directory: ./android
       run: ./gradlew assembleDebug --stacktrace --info
 
     - name: Disponibilizar o APK para Download
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v6
       with:
         name: Amatec-Gestao-App
         path: android/app/build/outputs/apk/debug/app-debug.apk
