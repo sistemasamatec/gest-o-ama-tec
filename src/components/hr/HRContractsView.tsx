@@ -23,6 +23,7 @@ import { Badge } from "../../ui/Badge";
 import { Employee, EmployeeContract } from "../../types";
 import { safeFmt } from "../../lib/utils";
 import { isEmployeeActiveStatus } from "../../lib/hrManagement";
+import { PrivateFileLink } from "../PrivateFileLink";
 
 interface HRContractsViewProps {
   contracts: EmployeeContract[];
@@ -280,7 +281,7 @@ export const HRContractsView: React.FC<HRContractsViewProps> = ({
                     </td>
                     <td className="py-3 text-right space-x-1.5 whitespace-nowrap">
                       {c.documentUrl && (
-                        <a
+                        <PrivateFileLink
                           href={c.documentUrl}
                           target="_blank"
                           rel="noreferrer"
@@ -288,7 +289,7 @@ export const HRContractsView: React.FC<HRContractsViewProps> = ({
                           title="Descarregar Contrato"
                         >
                           <Download size={13} />
-                        </a>
+                        </PrivateFileLink>
                       )}
                       {c.status === "vigente" && (
                         <button

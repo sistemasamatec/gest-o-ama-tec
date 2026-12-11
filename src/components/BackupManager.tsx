@@ -24,6 +24,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { cleanForFirestore } from "../firebaseUtils";
 
 import { uploadFile } from "../lib/fileStorage";
+import { PrivateFileLink } from "./PrivateFileLink";
 export const BackupManager = ({ darkMode, showToast }: any) => {
   const { currentUserData } = useAuth();
   const [loading, setLoading] = useState(false);
@@ -393,14 +394,14 @@ export const BackupManager = ({ darkMode, showToast }: any) => {
                         </p>
                       </div>
                     </div>
-                    <a 
+                    <PrivateFileLink 
                       href={bkp.url} 
                       target="_blank" 
                       rel="noreferrer"
                       className="px-4 py-2 bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-200 rounded-lg text-xs font-bold transition-colors"
                     >
                       Ver / Transferir
-                    </a>
+                    </PrivateFileLink>
                   </div>
                 ))}
               </div>

@@ -71,6 +71,7 @@ import { db, storage } from "../firebase";
 import { useAudit } from "../hooks/useAudit";
 
 import { uploadFile } from "../lib/fileStorage";
+import { PrivateFileLink } from "./PrivateFileLink";
 export const formatCurrency = (val: number | undefined | null): string => {
   const num = Number(val) || 0;
   return num.toLocaleString("pt-AO", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " Kz";
@@ -1243,7 +1244,7 @@ export function OperationalAccountsView({
                               </span>
                             )}
                             {tx.attachmentUrl && (
-                              <a
+                              <PrivateFileLink
                                 href={tx.attachmentUrl}
                                 target="_blank"
                                 rel="noreferrer"
@@ -1251,7 +1252,7 @@ export function OperationalAccountsView({
                                 title="Ver Comprovativo"
                               >
                                 <Paperclip className="w-3.5 h-3.5" />
-                              </a>
+                              </PrivateFileLink>
                             )}
                           </div>
                           <div className="text-[11px] text-slate-400">

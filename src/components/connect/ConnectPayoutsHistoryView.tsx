@@ -43,6 +43,7 @@ import {
   ConnectPayoutStatus,
 } from "../../types";
 import { ConnectConfirmPayoutModal } from "./ConnectConfirmPayoutModal";
+import { PrivateFileLink } from "../PrivateFileLink";
 
 interface ConnectPayoutsHistoryViewProps {
   currentUserData?: AppUser | null;
@@ -528,7 +529,7 @@ export function ConnectPayoutsHistoryView({
                       <td className="py-4 px-4">
                         {payout.proofUrl ? (
                           <div className="space-y-1">
-                            <a
+                            <PrivateFileLink
                               href={payout.proofUrl}
                               target="_blank"
                               rel="noopener noreferrer"
@@ -536,7 +537,7 @@ export function ConnectPayoutsHistoryView({
                             >
                               <Eye className="w-3.5 h-3.5" />
                               <span>Comprovativo Anexo</span>
-                            </a>
+                            </PrivateFileLink>
                             {payout.paidBy && (
                               <p className="text-[10px] text-slate-400">
                                 Por: <strong className="font-semibold text-slate-600 dark:text-slate-300">{payout.paidBy}</strong>
@@ -679,7 +680,7 @@ export function ConnectPayoutsHistoryView({
                       <FileCheck className="w-4 h-4" />
                       <span>Comprovativo Bancário / Recibo Anexo</span>
                     </div>
-                    <a
+                    <PrivateFileLink
                       href={selectedPayoutForDetails.proofUrl}
                       target="_blank"
                       rel="noopener noreferrer"
@@ -687,7 +688,7 @@ export function ConnectPayoutsHistoryView({
                     >
                       <Eye className="w-3.5 h-3.5" />
                       <span>Abrir Documento</span>
-                    </a>
+                    </PrivateFileLink>
                   </div>
                 )}
 

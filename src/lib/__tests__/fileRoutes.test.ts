@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import express from "express";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { registerFileRoutes, validatePath, MAX_FILE_BYTES } from "../../../server/lib/files/fileRoutes.ts";
+import { registerFileRoutes, validatePath, MAX_FILE_BYTES, signedUrlSecondsFor, SIGNED_URL_SECONDS, SHORT_SIGNED_URL_SECONDS } from "../../../server/lib/files/fileRoutes.ts";
 
 type Seen = { method: string; url: string; headers: http.IncomingHttpHeaders; bytes: number };
 
@@ -189,7 +189,7 @@ describe("envio de ficheiros (Supabase Storage via servidor)", () => {
   });
 });
 
-import { sanitizeStoragePath } from "../fileStorage.ts";
+import { sanitizeStoragePath, extractStoragePathFromUrl } from "../fileStorage.ts";
 describe("sanitizeStoragePath (cliente)", () => {
   it("remove acentos e caracteres inválidos e mantém pastas", () => {
     expect(sanitizeStoragePath("receipts/operational_1_Pagamento é ção, nº1.pdf")).toBe("receipts/operational_1_Pagamento e cao_ n_1.pdf");
@@ -200,5 +200,30 @@ describe("sanitizeStoragePath (cliente)", () => {
     expect(r).not.toContain("..");
     expect(r).not.toContain("//");
     expect(validatePath(r)).not.toBeNull();
+  });
+});
+
+describe("duração dos links de leitura", () => {
+  it("ficheiros sensíveis recebem link de 1 hora", () => {
+    for (const p of ["health_aso/1/a.pdf", "health_epi/1/a.pdf", "receipts/operational_1_a.pdf", "payouts/p1/a.pdf", "backups/db_1.json", "employees/e1/contracts/1_c.pdf"]) {
+      expect(signedUrlSecondsFor(p)).toBe(SHORT_SIGNED_URL_SECONDS);
+    }
+  });
+  it("fotos, stock, património e BI/CV mantêm o link longo", () => {
+    for (const p of ["employees/e1/photo_1.jpg", "employees/e1/bi_1.pdf", "employees/e1/cv_1.pdf", "stock/c1/a.jpg", "patrimony/a.jpg", "candidates/2026/x_cv.pdf", "connect_listings/a.jpg"]) {
+      expect(signedUrlSecondsFor(p)).toBe(SIGNED_URL_SECONDS);
+    }
+  });
+});
+
+describe("extractStoragePathFromUrl (cliente)", () => {
+  it("lê o caminho de um link assinado do Supabase", () => {
+    const u = "https://abc.supabase.co/storage/v1/object/sign/amatec-files/receipts/a%20b.pdf?token=xyz";
+    expect(extractStoragePathFromUrl(u)).toBe("receipts/a b.pdf");
+  });
+  it("ignora links que não são do Supabase", () => {
+    expect(extractStoragePathFromUrl("https://firebasestorage.googleapis.com/v0/b/x/o/receipts%2Fa.pdf?alt=media")).toBeNull();
+    expect(extractStoragePathFromUrl("data:image/png;base64,AAA")).toBeNull();
+    expect(extractStoragePathFromUrl("")).toBeNull();
   });
 });

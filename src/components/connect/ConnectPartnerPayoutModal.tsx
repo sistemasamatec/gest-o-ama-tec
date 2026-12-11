@@ -40,6 +40,7 @@ import {
   ConnectPayoutMethod,
   AppUser,
 } from "../../types";
+import { PrivateFileLink } from "../PrivateFileLink";
 
 interface ConnectPartnerPayoutModalProps {
   partner: ConnectPartner | null;
@@ -598,7 +599,7 @@ export function ConnectPartnerPayoutModal({
                               </>
                             ) : (
                               payout.proofUrl && (
-                                <a
+                                <PrivateFileLink
                                   href={payout.proofUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
@@ -606,7 +607,7 @@ export function ConnectPartnerPayoutModal({
                                 >
                                   <Eye className="w-4 h-4" />
                                   <span>Ver Comprovativo</span>
-                                </a>
+                                </PrivateFileLink>
                               )
                             )}
                           </div>
