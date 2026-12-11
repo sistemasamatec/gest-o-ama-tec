@@ -133,6 +133,7 @@ import L from "leaflet";
 import markerIcon2x from "leaflet/dist/images/marker-icon-2x.png";
 import markerIcon from "leaflet/dist/images/marker-icon.png";
 import markerShadow from "leaflet/dist/images/marker-shadow.png";
+import { PrivateFileLink } from "./PrivateFileLink";
 
 // Fix Leaflet icons
 delete (L.Icon.Default.prototype as any)._getIconUrl;
@@ -2733,7 +2734,7 @@ export function FinanceView({
                       </div>
                     )}
                      {t.attachment && (
-                      <a
+                      <PrivateFileLink
                         href={t.attachment}
                         download={t.attachmentName || `comprovativo_${t.id}`}
                         target="_blank"
@@ -2742,7 +2743,7 @@ export function FinanceView({
                         title="Ver / Descarregar Comprovativo"
                       >
                         <Paperclip size={14} />
-                      </a>
+                      </PrivateFileLink>
                     )}
                     <button
                       onClick={() => onEdit(t.id)}

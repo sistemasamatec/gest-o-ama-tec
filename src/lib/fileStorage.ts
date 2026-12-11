@@ -309,6 +309,36 @@ export async function getSignedFileUrl(path: string): Promise<string> {
   throw new FileUploadError("Não foi possível abrir o ficheiro.");
 }
 
+/**
+ * Extrai o caminho do objeto (ex.: "receipts/a.pdf") de um link guardado do Supabase Storage
+ * (…/storage/v1/object/sign|public|authenticated/<bucket>/<caminho>?token=…).
+ * Devolve null para qualquer outro tipo de link (Firebase, data:, externo).
+ */
+export function extractStoragePathFromUrl(url: string): string | null {
+  if (!url || typeof url !== "string") return null;
+  const m = url.match(/\/storage\/v1\/object\/(?:sign|public|authenticated)\/[^/]+\/([^?#]+)/);
+  if (!m) return null;
+  try {
+    return decodeURIComponent(m[1]);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Devolve um link válido para abrir um ficheiro privado já guardado: se for um link do Supabase,
+ * pede ao servidor um link novo (1 hora); caso contrário, ou se falhar, devolve o link original.
+ */
+export async function resolvePrivateFileUrl(storedUrl: string): Promise<string> {
+  const path = extractStoragePathFromUrl(storedUrl);
+  if (!path) return storedUrl;
+  try {
+    return await getSignedFileUrl(path);
+  } catch {
+    return storedUrl;
+  }
+}
+
 /** Elimina um ficheiro (melhor esforço: nunca rebenta o fluxo do utilizador). */
 export async function deleteFile(path: string): Promise<void> {
   if (!path || path.startsWith("data:")) return;

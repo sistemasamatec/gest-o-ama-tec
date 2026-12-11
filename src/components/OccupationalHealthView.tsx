@@ -79,6 +79,7 @@ import {
 } from "../types";
 
 import { uploadFile } from "../lib/fileStorage";
+import { PrivateFileLink } from "./PrivateFileLink";
 export function OccupationalHealthSkeleton() {
   return (
     <div className="space-y-6 animate-pulse">
@@ -1104,14 +1105,14 @@ export function OccupationalHealthView({ employees, loading: externalLoading }: 
                       <td className="p-4 text-center">
                         <div className="flex items-center justify-center gap-2">
                           {aso.certificateUrl && (
-                            <a
+                            <PrivateFileLink
                               href={aso.certificateUrl}
                               target="_blank"
                               rel="noreferrer"
                               className="inline-flex items-center gap-1 text-brand-500 font-bold hover:underline mr-1"
                             >
                               <Eye size={14} /> Ver
-                            </a>
+                            </PrivateFileLink>
                           )}
                           {canWriteRecords && (
                             <>

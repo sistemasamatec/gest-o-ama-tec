@@ -10,6 +10,25 @@ import rateLimit from "express-rate-limit";
 
 export const MAX_FILE_BYTES = 3 * 1024 * 1024; // limite prático por pedido no Vercel (~4,5 MB com base64)
 export const SIGNED_URL_SECONDS = 60 * 60 * 24 * 365; // links de leitura válidos 1 ano
+export const SHORT_SIGNED_URL_SECONDS = 60 * 60; // 1 hora, para ficheiros sensíveis
+
+/**
+ * Ficheiros sensíveis recebem um link curto no upload. A app pede um link novo ao abrir
+ * (ver PrivateFileLink / getSignedFileUrl). Ficam de fora, de propósito, ficheiros usados em <img>
+ * (fotos, stock, património, anúncios) e BI/CV de colaboradores e CVs de candidatos, que o portal
+ * do colaborador e a admissão ainda abrem diretamente pelo link guardado.
+ */
+const SHORT_LINK_PATTERNS: RegExp[] = [
+  /^backups\//,
+  /^health_aso\//,
+  /^health_epi\//,
+  /^receipts\//,
+  /^payouts\//,
+  /^employees\/[^/]+\/contracts\//,
+];
+
+export const signedUrlSecondsFor = (safePath: string): number =>
+  SHORT_LINK_PATTERNS.some((re) => re.test(safePath)) ? SHORT_SIGNED_URL_SECONDS : SIGNED_URL_SECONDS;
 
 export const ALLOWED_CONTENT_TYPES = [
   "image/jpeg",
@@ -368,7 +387,7 @@ export function registerFileRoutes(app: Express, deps: FileRouteDeps) {
       safePath,
       contentType: normalizedType,
       buffer: buf,
-      expiresIn: SIGNED_URL_SECONDS,
+      expiresIn: signedUrlSecondsFor(safePath),
       fetchImpl: doFetch,
     });
 

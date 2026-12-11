@@ -55,6 +55,7 @@ import {
   normalizeEmployeeStatus,
 } from "../../lib/hrManagement";
 import { DEFAULT_HR_SETTINGS } from "../../constants/payrollRules";
+import { PrivateFileLink } from "../PrivateFileLink";
 
 interface EmployeeDetailViewProps {
   employee: Employee;
@@ -809,14 +810,14 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
                     {c.notes && <p className="text-slate-400 mt-1">{c.notes}</p>}
                   </div>
                   {c.documentUrl && (
-                    <a
+                    <PrivateFileLink
                       href={c.documentUrl}
                       target="_blank"
                       rel="noreferrer"
                       className="px-3 py-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold flex items-center gap-1.5 w-fit"
                     >
                       <Download size={13} /> PDF
-                    </a>
+                    </PrivateFileLink>
                   )}
                 </div>
               ))}
