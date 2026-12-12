@@ -44,6 +44,7 @@ import {
   syncUpdateDoc as updateDoc,
 } from "../../lib/syncOperations";
 import { cleanForFirestore } from "../../firebaseUtils";
+import { isValidPhoneNumber, sanitizePhoneForStorage } from "../../lib/utils";
 import { Timestamp } from "firebase/firestore";
 import {
   ConnectPartner,
@@ -333,7 +334,11 @@ export function ConnectPartnersView({ currentUserData }: ConnectPartnersViewProp
       errors.email = "Formato de email inválido";
     }
 
-    if (!formData.phone.trim()) errors.phone = "Telefone é obrigatório";
+    if (!formData.phone.trim()) {
+      errors.phone = "Telefone é obrigatório";
+    } else if (!isValidPhoneNumber(formData.phone)) {
+      errors.phone = "Formato inválido (Ex: +244 924 509 164 ou 922018397)";
+    }
     if (!formData.location.trim()) errors.location = "Localização é obrigatória";
 
     if (formData.categories.length === 0) {
@@ -366,7 +371,7 @@ export function ConnectPartnersView({ currentUserData }: ConnectPartnersViewProp
         companyName: formData.companyName.trim(),
         nif: formData.nif.trim().toUpperCase(),
         email: formData.email.trim().toLowerCase(),
-        phone: formData.phone.trim(),
+        phone: sanitizePhoneForStorage(formData.phone),
         location: formData.location.trim(),
         categories: formData.categories,
         planTier: formData.planTier,
@@ -1320,7 +1325,7 @@ export function ConnectPartnersView({ currentUserData }: ConnectPartnersViewProp
                       type="text"
                       value={formData.phone}
                       onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                      placeholder="Ex: 923 456 789"
+                      placeholder="Ex: +244 924 509 164 ou 922018397"
                       className={`w-full px-3.5 py-2.5 rounded-xl border bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white text-xs focus:outline-none focus:ring-2 ${
                         formErrors.phone ? "border-red-500 focus:ring-red-500/30" : "border-slate-200 dark:border-slate-800 focus:ring-cyan-500/30"
                       }`}

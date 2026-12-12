@@ -52,6 +52,7 @@ import {
   updateScheduleUnified,
 } from "../../services/schedulingService";
 import { canPerformAction } from "../../utils/rbac";
+import { isValidPhoneNumber, sanitizePhoneForStorage } from "../../lib/utils";
 
 interface ScheduleFormModalProps {
   isOpen: boolean;
@@ -484,6 +485,12 @@ export function ScheduleFormModal({
         if (!newClientName.trim() || !newClientPhone.trim()) {
           return "Nome e telefone são obrigatórios para registar um novo cliente.";
         }
+        if (!isValidPhoneNumber(newClientPhone)) {
+          return "Telefone inválido (Ex: +244 924 509 164 ou 922018397).";
+        }
+        if (newClientWhatsapp.trim() && !isValidPhoneNumber(newClientWhatsapp)) {
+          return "WhatsApp inválido (Ex: +244 924 509 164 ou 922018397).";
+        }
       }
     }
     if (targetStep > 2) {
@@ -545,11 +552,13 @@ export function ScheduleFormModal({
     try {
       let effectiveClientId = selectedClientId;
       if (clientMode === "new") {
+        const cleanPhone = sanitizePhoneForStorage(newClientPhone);
+        const cleanWhatsapp = sanitizePhoneForStorage(newClientWhatsapp) || cleanPhone;
         const res = await resolveOrCreateClient(
           {
             name: newClientName.trim(),
-            phone: newClientPhone.trim(),
-            whatsapp: newClientWhatsapp.trim() || newClientPhone.trim(),
+            phone: cleanPhone,
+            whatsapp: cleanWhatsapp,
             email: newClientEmail.trim(),
             nif: newClientNif.trim() || "999999999",
             clientType: newClientType,
@@ -861,7 +870,7 @@ export function ScheduleFormModal({
                         type="tel"
                         value={newClientPhone}
                         onChange={(e) => setNewClientPhone(e.target.value)}
-                        placeholder="+244 9XX XXX XXX"
+                        placeholder="Ex: +244 924 509 164 ou 922018397"
                         className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white"
                       />
                     </div>
@@ -873,7 +882,7 @@ export function ScheduleFormModal({
                         type="tel"
                         value={newClientWhatsapp}
                         onChange={(e) => setNewClientWhatsapp(e.target.value)}
-                        placeholder="Opcional"
+                        placeholder="Ex: +244 924 509 164 ou 922018397"
                         className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white"
                       />
                     </div>

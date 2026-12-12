@@ -38,6 +38,7 @@ import {
 } from "../lib/schedulingUtils";
 import { canPerformAction } from "../utils/rbac";
 import { dispatchScheduleNotification } from "./notificationService";
+import { sanitizePhoneForStorage } from "../lib/utils";
 
 export class SchedulingServiceError extends Error {
   statusCode: number;
@@ -200,12 +201,14 @@ export async function resolveOrCreateClient(
   }
 
   const nowIso = new Date().toISOString();
-  const phoneDigits = normalizePhoneDigits(input.phone);
+  const sanitizedPhone = sanitizePhoneForStorage(input.phone);
+  const sanitizedWhatsapp = sanitizePhoneForStorage(input.whatsapp || input.phone);
+  const phoneDigits = normalizePhoneDigits(sanitizedPhone);
   const newClientPayload = cleanUndefined({
     name: input.name.trim(),
-    phone: input.phone.trim(),
+    phone: sanitizedPhone,
     phoneNormalized: phoneDigits,
-    whatsapp: (input.whatsapp || input.phone).trim(),
+    whatsapp: sanitizedWhatsapp,
     email: (input.email || "").trim(),
     nif: (input.nif || "999999999").trim(),
     clientType: input.clientType || "singular",

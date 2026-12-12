@@ -13,6 +13,9 @@ import {
   Calendar,
   Paperclip,
   Link,
+  Search,
+  Check,
+  Users,
 } from "lucide-react";
 import { motion } from "motion/react";
 import {
@@ -27,7 +30,7 @@ import {
   UserRole,
   ServiceOrder,
 } from "../types";
-import { calculatePayroll, parseInputNumber, safeStringDate } from "../lib/utils";
+import { calculatePayroll, parseInputNumber, safeStringDate, isValidPhoneNumber, sanitizePhoneForStorage } from "../lib/utils";
 import { getDefaultVatRate, getDefaultExemption } from "../lib/taxRegime";
 import { MultiImageUpload } from "./FormFields";
 import { ImageUploader } from "./ImageUploader";
@@ -139,7 +142,25 @@ export function AddForm({
   const [showDuplicateModal, setShowDuplicateModal] = useState(false);
   const [duplicateInvoice, setDuplicateInvoice] = useState<any>(null);
   const [pendingSubmitData, setPendingSubmitData] = useState<any>(null);
+  const [showInvoiceClientSearch, setShowInvoiceClientSearch] = useState(false);
+  const [invoiceClientSearchQuery, setInvoiceClientSearchQuery] = useState("");
+  const invoiceClientSearchInputRef = useRef<HTMLInputElement>(null);
   const lastAutoFilled = useRef<string>("");
+
+  const filteredInvoiceClients = useMemo(() => {
+    const q = invoiceClientSearchQuery.trim().toLowerCase();
+    if (!q) return clients.slice(0, 12);
+    return clients
+      .filter(
+        (c) =>
+          (c.name && c.name.toLowerCase().includes(q)) ||
+          (c.nif && c.nif.toLowerCase().includes(q)) ||
+          (c.phone && c.phone.toLowerCase().includes(q)) ||
+          (c.whatsapp && c.whatsapp.toLowerCase().includes(q)) ||
+          (c.email && c.email.toLowerCase().includes(q)),
+      )
+      .slice(0, 20);
+  }, [clients, invoiceClientSearchQuery]);
 
   const equipmentBrands = useMemo(() => Array.from(new Set(equipment.map(e => e.brand).filter(Boolean))), [equipment]);
   const dynamicEquipmentTypes = useMemo(() => {
@@ -169,7 +190,12 @@ export function AddForm({
             ...prev,
             name: contact.name?.[0] || prev.name || "",
             email: contact.email?.[0] || prev.email || "",
-            phone: contact.tel?.[0]?.replace(/[^\d+]/g, "") || prev.phone || "",
+            phone:
+              sanitizePhoneForStorage(
+                contact.tel?.[0]?.replace(/[^\d+\s()-]/g, "") || "",
+              ) ||
+              prev.phone ||
+              "",
           }));
         }
       } catch (ex) {
@@ -196,6 +222,8 @@ export function AddForm({
 
   useEffect(() => {
     lastAutoFilled.current = "";
+    setShowInvoiceClientSearch(false);
+    setInvoiceClientSearchQuery("");
     if (initialData) {
       if (
         tab === "os" &&
@@ -274,8 +302,12 @@ export function AddForm({
         newErrors.email = "E-mail inválido";
       }
 
-      if (data.phone && !/^\d{9,}$/.test(data.phone)) {
-        newErrors.phone = "Telefone deve ter pelo menos 9 dígitos";
+      if (data.phone && !isValidPhoneNumber(data.phone)) {
+        newErrors.phone = "Telefone inválido (Ex: +244 924 509 164 ou 922018397)";
+      }
+
+      if (data.whatsapp && !isValidPhoneNumber(data.whatsapp)) {
+        newErrors.whatsapp = "WhatsApp inválido (Ex: +244 924 509 164 ou 922018397)";
       }
 
       if (data.clientType === "empresa" && !data.nif) {
@@ -286,6 +318,12 @@ export function AddForm({
 
       if (!data.clientType)
         newErrors.clientType = "Tipo de cliente é obrigatório";
+    }
+
+    if (tab === "suppliers") {
+      if (data.phone && !isValidPhoneNumber(data.phone)) {
+        newErrors.phone = "Telefone inválido (Ex: +244 924 509 164 ou 922018397)";
+      }
     }
 
     if (tab === "equipment") {
@@ -366,6 +404,9 @@ export function AddForm({
       if (data.biNumber && !/^\d{9}[A-Z]{2}\d{3}$/.test(data.biNumber)) {
         newErrors.biNumber = "BI Inválido (Ex: 123456789LA012)";
       }
+      if (data.phone && !isValidPhoneNumber(data.phone)) {
+        newErrors.phone = "Telefone inválido (Ex: +244 924 509 164 ou 922018397)";
+      }
     }
 
     if (tab === "payroll") {
@@ -406,6 +447,9 @@ export function AddForm({
         if (!data.name) newErrors.name = "Nome é obrigatório";
         if (!data.position) newErrors.position = "Cargo é obrigatório";
         if (!data.status) newErrors.status = "Estado é obrigatório";
+        if (data.phone && !isValidPhoneNumber(data.phone)) {
+          newErrors.phone = "Telefone inválido (Ex: +244 924 509 164 ou 922018397)";
+        }
       }
     }
 
@@ -774,6 +818,19 @@ export function AddForm({
           };
         }
 
+        if (typeof finalData.phone === "string") {
+          finalData = {
+            ...finalData,
+            phone: sanitizePhoneForStorage(finalData.phone),
+          };
+        }
+        if (typeof finalData.whatsapp === "string") {
+          finalData = {
+            ...finalData,
+            whatsapp: sanitizePhoneForStorage(finalData.whatsapp),
+          };
+        }
+
         await onSave(finalData);
         // The parent component (App.tsx) handles the toast notification
         // We just need to go back immediately for a simpler flow
@@ -880,7 +937,7 @@ export function AddForm({
               <div className="grid grid-cols-2 gap-3">
                 <InputField
                   label="Telefone"
-                  placeholder="Ex: 912345678"
+                  placeholder="Ex: +244 924 509 164 ou 922018397"
                   value={formData.phone}
                   error={getFieldError("phone")}
                   onChange={(v) => handleFieldChange("phone", v)}
@@ -888,9 +945,11 @@ export function AddForm({
                 />
                 <InputField
                   label="WhatsApp"
-                  placeholder="Ex: 912345678"
+                  placeholder="Ex: +244 924 509 164 ou 922018397"
                   value={formData.whatsapp}
+                  error={getFieldError("whatsapp")}
                   onChange={(v) => handleFieldChange("whatsapp", v)}
+                  onBlur={() => handleBlur("whatsapp")}
                 />
               </div>
             </div>
@@ -2291,8 +2350,11 @@ export function AddForm({
               />
               <InputField
                 label="Telefone"
+                placeholder="Ex: +244 924 509 164 ou 922018397"
                 value={formData.phone}
+                error={getFieldError("phone")}
                 onChange={(v) => handleFieldChange("phone", v)}
+                onBlur={() => handleBlur("phone")}
               />
             </div>
 
@@ -2752,10 +2814,137 @@ export function AddForm({
                   <option value="Recibo">Recibo</option>
                 </select>
               </div>
-              <div className="space-y-1">
-                <label className="text-[10px] font-bold text-slate-400 uppercase">
-                  Cliente
-                </label>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-[10px] font-bold text-slate-400 uppercase">
+                    Cliente
+                  </label>
+                  {!isEdit && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !showInvoiceClientSearch;
+                        setShowInvoiceClientSearch(next);
+                        if (next) {
+                          setTimeout(() => invoiceClientSearchInputRef.current?.focus(), 20);
+                        }
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                        showInvoiceClientSearch
+                          ? "bg-indigo-600 text-white shadow-sm"
+                          : "bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/50"
+                      }`}
+                    >
+                      <Search size={13} />
+                      {showInvoiceClientSearch ? "Fechar Pesquisa" : "Pesquisar Cliente"}
+                    </button>
+                  )}
+                </div>
+
+                {showInvoiceClientSearch && !isEdit && (
+                  <div className="p-3 bg-white dark:bg-slate-800 rounded-xl border border-indigo-200 dark:border-indigo-800/60 shadow-lg space-y-2.5">
+                    <div className="relative">
+                      <Search
+                        size={14}
+                        className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                      />
+                      <input
+                        ref={invoiceClientSearchInputRef}
+                        type="text"
+                        value={invoiceClientSearchQuery}
+                        onChange={(e) => setInvoiceClientSearchQuery(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") setShowInvoiceClientSearch(false);
+                        }}
+                        placeholder={`Pesquisar por nome, NIF ou telefone (${clients.length} clientes)...`}
+                        className="w-full pl-9 pr-8 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-800 dark:text-slate-100 outline-none focus:border-indigo-400"
+                      />
+                      {invoiceClientSearchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setInvoiceClientSearchQuery("")}
+                          aria-label="Limpar pesquisa"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                        >
+                          <X size={13} />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-700/60 rounded-lg border border-slate-100 dark:border-slate-700/60">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormData({
+                            ...formData,
+                            clientId: "DIRECT_SALE",
+                            clientName: "Consumidor Final",
+                            clientNif: "999999999",
+                            clientAddress: "",
+                          });
+                          setShowInvoiceClientSearch(false);
+                          setInvoiceClientSearchQuery("");
+                        }}
+                        className="w-full px-3 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center justify-between transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2">
+                          <Users size={13} className="text-indigo-500 shrink-0" />
+                          <div>
+                            <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                              Venda Direta (Consumidor Final)
+                            </p>
+                            <p className="text-[10px] text-slate-400">
+                              NIF: 999999999
+                            </p>
+                          </div>
+                        </div>
+                        {formData.clientId === "DIRECT_SALE" && (
+                          <Check size={14} className="text-emerald-500 shrink-0" />
+                        )}
+                      </button>
+
+                      {filteredInvoiceClients.length === 0 ? (
+                        <div className="p-3 text-center text-xs text-slate-400">
+                          Nenhum cliente encontrado com "{invoiceClientSearchQuery}".
+                        </div>
+                      ) : (
+                        filteredInvoiceClients.map((c) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => {
+                              setFormData({
+                                ...formData,
+                                clientId: c.id,
+                                clientName: c.name,
+                                clientNif: c.nif,
+                                clientAddress: c.address,
+                              });
+                              setShowInvoiceClientSearch(false);
+                              setInvoiceClientSearchQuery("");
+                            }}
+                            className="w-full px-3 py-2 text-left hover:bg-indigo-50/50 dark:hover:bg-slate-700/50 flex items-center justify-between transition-colors cursor-pointer"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                                {c.name}
+                              </p>
+                              <p className="text-[10px] text-slate-400 truncate">
+                                NIF: {c.nif || "Sem NIF"}
+                                {c.phone ? ` · Tel: ${c.phone}` : ""}
+                                {c.email ? ` · ${c.email}` : ""}
+                              </p>
+                            </div>
+                            {formData.clientId === c.id && (
+                              <Check size={14} className="text-emerald-500 shrink-0 ml-2" />
+                            )}
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 <select
                   disabled={isEdit}
                   className={`w-full bg-slate-50 border ${getFieldError("clientId") ? "border-red-500" : "border-slate-100"} rounded-xl p-3 text-sm text-slate-700 outline-none focus:border-indigo-300 transition-colors ${isEdit ? "opacity-60 cursor-not-allowed bg-slate-100 dark:bg-slate-800/60" : ""}`}
@@ -3308,8 +3497,11 @@ export function AddForm({
               <div className="grid grid-cols-2 gap-3">
                 <InputField
                   label="Telefone"
+                  placeholder="Ex: +244 924 509 164 ou 922018397"
                   value={formData.phone}
+                  error={getFieldError("phone")}
                   onChange={(v) => handleFieldChange("phone", v)}
+                  onBlur={() => handleBlur("phone")}
                 />
                 <InputField
                   label="E-mail"
@@ -3850,9 +4042,11 @@ export function AddForm({
                 />
                 <InputField
                   label="Telefone"
-                  placeholder="Ex: 912345678"
+                  placeholder="Ex: +244 924 509 164 ou 922018397"
                   value={formData.phone}
+                  error={getFieldError("phone")}
                   onChange={(v) => handleFieldChange("phone", v)}
+                  onBlur={() => handleBlur("phone")}
                 />
               </div>
               <div className="space-y-1">

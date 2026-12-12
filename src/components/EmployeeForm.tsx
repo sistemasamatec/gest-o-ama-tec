@@ -5,6 +5,7 @@ import { Camera, Upload, X, Save, FileText, User, Briefcase, ChevronLeft, Image 
 import { ref } from "firebase/storage";
 import { Employee, AppUser, Department, JobRole, WorkSchedule } from '../types';
 import { normalizeEmployeeStatus } from '../lib/hrManagement';
+import { isValidPhoneNumber, sanitizePhoneForStorage } from '../lib/utils';
 
 // Helper component for standard fields in EmployeeForm
 const FormInput = ({ label, name, type = 'text', value, onChange, error, placeholder }: any) => (
@@ -221,6 +222,9 @@ export function EmployeeForm({
     if (!formData.biNumber?.trim()) newErrors.biNumber = 'O Número de Identificação é obrigatório.';
     if (!formData.function?.trim()) newErrors.function = 'O Cargo/Função é obrigatório.';
     if (!formData.role?.trim()) newErrors.role = 'O Nível de Acesso (Role) é obrigatório.';
+    if (formData.phone?.trim() && !isValidPhoneNumber(formData.phone)) {
+      newErrors.phone = 'Formato inválido (Ex: +244 924 509 164 ou 922018397).';
+    }
 
     setErrors(newErrors);
     return newErrors;
@@ -299,6 +303,7 @@ export function EmployeeForm({
 
       const finalData: Partial<Employee> = {
         ...formData,
+        phone: formData.phone ? sanitizePhoneForStorage(formData.phone) : formData.phone,
         status: normalizedStatus,
         department: selectedDept?.name || formData.department || '',
         supervisorName: selectedSupervisor?.name || formData.supervisorName || '',
@@ -494,7 +499,8 @@ export function EmployeeForm({
                       name="phone"
                       value={formData.phone || ''}
                       onChange={handleChange}
-                      placeholder="+244 9XX XXX XXX"
+                      error={errors.phone}
+                      placeholder="Ex: +244 924 509 164 ou 922018397"
                     />
                     <FormInput
                       label="E-mail"

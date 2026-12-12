@@ -1,4 +1,4 @@
-import { safeOpen, calculatePayroll, formatNotificationMessage, safeStringDate, exportPayrollToExcel } from './lib/utils';
+import { safeOpen, calculatePayroll, formatNotificationMessage, safeStringDate, exportPayrollToExcel, sanitizePhoneForStorage } from './lib/utils';
 import { createIdempotentTransaction, getAccountIdForPaymentMethod, updateFinancialAccountBalance, DEFAULT_ACCOUNTS, calculateAccountBalances } from './lib/financialAccounts';
 /**
  * @license
@@ -3694,10 +3694,14 @@ function App() {
       const batch = writeBatch(db);
       newClients.forEach((client) => {
         const docRef = doc(collection(db, "clients"));
-        const rawPhone = client.phone || client.whatsapp || "";
+        const cleanPhone = client.phone ? sanitizePhoneForStorage(client.phone) : "";
+        const cleanWhatsapp = client.whatsapp ? sanitizePhoneForStorage(client.whatsapp) : "";
+        const rawPhone = cleanPhone || cleanWhatsapp || "";
         const cleanDigits = String(rawPhone).replace(/\D/g, "");
         batch.set(docRef, {
           ...client,
+          ...(cleanPhone ? { phone: cleanPhone } : {}),
+          ...(cleanWhatsapp ? { whatsapp: cleanWhatsapp } : {}),
           ...(cleanDigits ? { phoneNormalized: cleanDigits } : {}),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -4341,8 +4345,15 @@ function App() {
           updatedAt: serverTimestamp(),
         };
 
+        if (typeof docData.phone === "string") {
+          docData.phone = sanitizePhoneForStorage(docData.phone);
+        }
+        if (typeof docData.whatsapp === "string") {
+          docData.whatsapp = sanitizePhoneForStorage(docData.whatsapp);
+        }
+
         if (collectionName === "clients") {
-          const rawPhone = data.phone || data.whatsapp || data.telefone || "";
+          const rawPhone = docData.phone || docData.whatsapp || docData.telefone || "";
           const cleanDigits = String(rawPhone).replace(/\D/g, "");
           if (cleanDigits) {
             docData.phoneNormalized = cleanDigits;
@@ -5290,8 +5301,15 @@ function App() {
       // Clean updateData globally to strip undefined, preventing Firestore crash
       const cleanUpdateData = cleanForFirestore(updateDataRaw);
 
+      if (typeof cleanUpdateData.phone === "string") {
+        cleanUpdateData.phone = sanitizePhoneForStorage(cleanUpdateData.phone);
+      }
+      if (typeof cleanUpdateData.whatsapp === "string") {
+        cleanUpdateData.whatsapp = sanitizePhoneForStorage(cleanUpdateData.whatsapp);
+      }
+
       if (collectionName === "clients") {
-        const rawPhone = data.phone || data.whatsapp || data.telefone || "";
+        const rawPhone = cleanUpdateData.phone || cleanUpdateData.whatsapp || data.telefone || "";
         const cleanDigits = String(rawPhone).replace(/\D/g, "");
         if (cleanDigits) {
           cleanUpdateData.phoneNormalized = cleanDigits;
@@ -5599,10 +5617,15 @@ function App() {
         if (matched) {
           resolvedClientId = matched.id;
         } else {
+          const cleanPhone = sanitizePhoneForStorage(booking.clientPhone || "");
+          const cleanWhatsapp = sanitizePhoneForStorage(booking.clientWhatsapp || booking.clientPhone || "");
           const newClientRef = await addDoc(collection(db, "clients"), {
             name: booking.clientName || "Cliente",
-            phone: booking.clientPhone || "",
-            whatsapp: booking.clientWhatsapp || booking.clientPhone || "",
+            phone: cleanPhone,
+            whatsapp: cleanWhatsapp,
+            ...(cleanPhone || cleanWhatsapp
+              ? { phoneNormalized: (cleanPhone || cleanWhatsapp).replace(/\D/g, "") }
+              : {}),
             email: booking.clientEmail || "",
             clientType: "singular",
             companyId: currentUserData?.companyId || "amatec",

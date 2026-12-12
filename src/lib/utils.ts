@@ -584,3 +584,32 @@ export const safeStringDate = (val: any): string => {
   return String(val);
 };
 
+/**
+ * Preserves the user's chosen phone format (e.g. "+244 924 509 164" or "922018397")
+ * while trimming outer whitespace and collapsing repeated internal spaces.
+ */
+export const sanitizePhoneForStorage = (value: unknown): string => {
+  if (typeof value !== "string") {
+    if (value === null || value === undefined) return "";
+    return String(value).trim().replace(/\s+/g, " ");
+  }
+  return value.trim().replace(/\s+/g, " ");
+};
+
+/**
+ * Validates Angolan and international phone numbers, accepting both spaced
+ * international formats (e.g. "+244 924 509 164") and 9-digit local numbers
+ * (e.g. "922018397"). Empty values return true (required checks are separate).
+ */
+export const isValidPhoneNumber = (value: unknown): boolean => {
+  const cleaned = sanitizePhoneForStorage(value);
+  if (!cleaned) return true;
+  if (!/^\+?[\d\s()-]+$/.test(cleaned)) return false;
+  if (cleaned.indexOf("+", 1) !== -1) return false;
+
+  const digits = cleaned.replace(/\D/g, "");
+  if (digits.startsWith("244")) {
+    return digits.length === 12;
+  }
+  return digits.length >= 9 && digits.length <= 15;
+};
