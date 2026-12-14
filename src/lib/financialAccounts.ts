@@ -416,6 +416,12 @@ export function calculateCashReconciliationSnapshot(
  * Se um lote falhar, a sessão permanece "open" para permitir auditoria
  * e recuperação, em vez de afirmar falsamente que o fecho foi concluído.
  */
+function getNextDateString(dateString: string): string {
+  const next = new Date(`${dateString}T00:00:00.000Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  return next.toISOString().slice(0, 10);
+}
+
 export function getLuandaDateString(date: Date = new Date()): string {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Africa/Luanda",
@@ -461,10 +467,15 @@ export async function createCashReconciliationSession(
   const closingDayStart = new Date(`${sessionData.closingDate}T00:00:00.000+01:00`);
   const closingDayEnd = new Date(closingDayStart);
   closingDayEnd.setUTCDate(closingDayEnd.getUTCDate() + 1);
-  const [stringDateSnapshot, timestampDateSnapshot] = await Promise.all([
+  const [dateOnlySnapshot, isoDateSnapshot, timestampDateSnapshot] = await Promise.all([
     getDocs(query(
       transactionsRef,
       where("date", "==", sessionData.closingDate),
+    )),
+    getDocs(query(
+      transactionsRef,
+      where("date", ">=", `${sessionData.closingDate}T00:00:00`),
+      where("date", "<", `${getNextDateString(sessionData.closingDate)}T00:00:00`),
     )),
     getDocs(query(
       transactionsRef,
@@ -472,8 +483,8 @@ export async function createCashReconciliationSession(
       where("date", "<", Timestamp.fromDate(closingDayEnd)),
     )),
   ]);
-  const transactionDocsById = new Map<string, (typeof stringDateSnapshot.docs)[number]>();
-  [...stringDateSnapshot.docs, ...timestampDateSnapshot.docs].forEach((docSnap) => {
+  const transactionDocsById = new Map<string, (typeof dateOnlySnapshot.docs)[number]>();
+  [...dateOnlySnapshot.docs, ...isoDateSnapshot.docs, ...timestampDateSnapshot.docs].forEach((docSnap) => {
     transactionDocsById.set(docSnap.id, docSnap);
   });
   const allClosingDayTransactions = Array.from(transactionDocsById.values());
@@ -484,8 +495,9 @@ export async function createCashReconciliationSession(
 
     // Não misturar filiais. Registos legados sem branchId continuam elegíveis
     // para a filial principal; registos explicitamente noutra filial são excluídos.
-    if (sessionData.branchId && data.branchId &&
-        data.branchId !== sessionData.branchId) return false;
+    const transactionBranchId = data.branchId || null;
+    const sessionBranchId = sessionData.branchId || null;
+    if (transactionBranchId && transactionBranchId !== sessionBranchId) return false;
 
     // Quando ambos os documentos identificam a empresa, exigir correspondência.
     if (sessionData.companyId && data.companyId &&
