@@ -414,6 +414,37 @@ export async function createCashReconciliationSession(
     return !data.isLockedForAudit;
   });
 
+  // Os totais do fecho são do dia conciliado, não acumulados desde sempre.
+  const dailyTotals = eligible.reduce((totals, docSnap) => {
+    const data = docSnap.data();
+    const status = String(data.status || "").toLowerCase();
+    if (["pending", "rejected", "estornado", "anulado", "cancelled"].includes(status) || data.isReversal === true) {
+      return totals;
+    }
+
+    const amount = Math.abs(Number(data.amount) || 0);
+    if (data.isInternalTransfer || data.type === "transfer_in" || data.type === "transfer_out") {
+      if (data.type === "transfer_in" || Number(data.amount) > 0) totals.transfersIn += amount;
+      else totals.transfersOut += amount;
+    } else if (data.type === "income" || data.type === "receita") {
+      totals.income += amount;
+    } else if (data.type === "expense" || data.type === "despesa") {
+      totals.expense += amount;
+    }
+    return totals;
+  }, { income: 0, expense: 0, transfersIn: 0, transfersOut: 0 });
+
+  const dailyNet = dailyTotals.income - dailyTotals.expense +
+    dailyTotals.transfersIn - dailyTotals.transfersOut;
+  const reconciledSession = {
+    ...sessionData,
+    openingBalance: sessionData.expectedCashBalance - dailyNet,
+    totalCashIncome: dailyTotals.income,
+    totalCashExpenses: dailyTotals.expense,
+    totalTransfersIn: dailyTotals.transfersIn,
+    totalTransfersOut: dailyTotals.transfersOut,
+  };
+
   // Firestore limita cada WriteBatch a 500 operações. Reservamos margem
   // para futuras escritas auxiliares e processamos no máximo 450 por lote.
   const batchSize = 450;
