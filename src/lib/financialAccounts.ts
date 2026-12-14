@@ -381,17 +381,6 @@ export async function createCashReconciliationSession(
   const recDocRef = doc(collection(db, "cash_reconciliations"));
   const finalStatus = sessionData.status;
   const createdAt = new Date().toISOString();
-  const initialSession = {
-    ...sessionData,
-    status: "open" as const,
-    createdAt,
-    updatedAt: createdAt,
-  };
-
-  // Registar primeiro a sessão para que qualquer bloqueio parcial tenha
-  // sempre uma referência de auditoria recuperável.
-  await setDoc(recDocRef, initialSession);
-
   const q = query(
     collection(db, "transactions"),
     where("date", "==", sessionData.closingDate)
@@ -445,6 +434,15 @@ export async function createCashReconciliationSession(
     totalTransfersOut: dailyTotals.transfersOut,
   };
 
+  // Registar primeiro a sessão calculada como "open" para que qualquer
+  // bloqueio parcial tenha sempre uma referência de auditoria recuperável.
+  await setDoc(recDocRef, {
+    ...reconciledSession,
+    status: "open",
+    createdAt,
+    updatedAt: createdAt,
+  });
+
   // Firestore limita cada WriteBatch a 500 operações. Reservamos margem
   // para futuras escritas auxiliares e processamos no máximo 450 por lote.
   const batchSize = 450;
@@ -471,7 +469,7 @@ export async function createCashReconciliationSession(
 
   return {
     id: recDocRef.id,
-    ...sessionData,
+    ...reconciledSession,
     createdAt,
   };
 }
