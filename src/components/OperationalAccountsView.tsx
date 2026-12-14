@@ -50,6 +50,7 @@ import {
   createIdempotentTransaction,
   updateFinancialAccountBalance,
   createCashReconciliationSession,
+  getLuandaDateString,
   getAccountIdForPaymentMethod,
   reassignTransactionAccount
 } from "../lib/financialAccounts";
@@ -686,7 +687,7 @@ export function OperationalAccountsView({
     try {
       setLoading(true);
       const now = new Date();
-      const dateStr = now.toISOString().split("T")[0];
+      const dateStr = getLuandaDateString(now);
       const sessionCode = `REC-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
 
       const sessionPayload: Omit<CashReconciliationSession, "id"> = {
