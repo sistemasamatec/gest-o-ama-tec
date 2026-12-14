@@ -11,7 +11,8 @@ import {
   updateDoc,
   writeBatch,
   increment,
-  runTransaction
+  runTransaction,
+  Timestamp
 } from "firebase/firestore";
 import { FinancialAccount, Transaction, AccountTransfer, CashReconciliationSession } from "../types";
 
@@ -422,12 +423,29 @@ export async function createCashReconciliationSession(
   const recDocRef = doc(collection(db, "cash_reconciliations"));
   const finalStatus = sessionData.status;
   const createdAt = new Date().toISOString();
-  const q = query(
-    collection(db, "transactions"),
-    where("date", "==", sessionData.closingDate)
-  );
-  const snap = await getDocs(q);
-  const eligible = snap.docs.filter((docSnap) => {
+  const transactionsRef = collection(db, "transactions");
+  // Compatibilidade com o histórico: existem documentos com date como YYYY-MM-DD
+  // e registos legados onde date foi persistido como Firestore Timestamp.
+  const closingDayStart = new Date(`${sessionData.closingDate}T00:00:00.000Z`);
+  const closingDayEnd = new Date(closingDayStart);
+  closingDayEnd.setUTCDate(closingDayEnd.getUTCDate() + 1);
+  const [stringDateSnapshot, timestampDateSnapshot] = await Promise.all([
+    getDocs(query(
+      transactionsRef,
+      where("date", "==", sessionData.closingDate),
+    )),
+    getDocs(query(
+      transactionsRef,
+      where("date", ">=", Timestamp.fromDate(closingDayStart)),
+      where("date", "<", Timestamp.fromDate(closingDayEnd)),
+    )),
+  ]);
+  const transactionDocsById = new Map<string, (typeof stringDateSnapshot.docs)[number]>();
+  [...stringDateSnapshot.docs, ...timestampDateSnapshot.docs].forEach((docSnap) => {
+    transactionDocsById.set(docSnap.id, docSnap);
+  });
+  const allClosingDayTransactions = Array.from(transactionDocsById.values());
+  const eligible = allClosingDayTransactions.filter((docSnap) => {
     const data = docSnap.data();
     const targetAccount = data.accountId || getAccountIdForPaymentMethod(data.paymentMethod);
     if (targetAccount !== sessionData.accountId) return false;
