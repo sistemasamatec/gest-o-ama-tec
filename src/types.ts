@@ -621,6 +621,7 @@ export interface CashReconciliationSession {
   totalBankTransferIn?: number;
   totalCardIn?: number;
   status: 'open' | 'closed' | 'adjusted';
+  requestedFinalStatus?: 'closed' | 'adjusted';
   notes?: string;
   branchId?: string;
   isTestData?: boolean;
