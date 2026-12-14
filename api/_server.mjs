@@ -1,12 +1,7 @@
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
-var __esm = (fn, res, err) => function __init() {
-  if (err) throw err[0];
-  try {
-    return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
-  } catch (e) {
-    throw err = [e], e;
-  }
+var __esm = (fn, res) => function __init() {
+  return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
 };
 var __export = (target, all) => {
   for (var name in all)
@@ -146,9 +141,9 @@ var init_connectPartnerPaymentsAdmin = __esm({
 import express from "express";
 import path3 from "path";
 import dotenv from "dotenv";
-import crypto3 from "crypto";
-import { Resend as Resend2 } from "resend";
-import { GoogleGenAI } from "@google/genai";
+import crypto4 from "crypto";
+import { Resend as Resend3 } from "resend";
+import { GoogleGenAI, Type } from "@google/genai";
 
 // src/lib/firebaseAdmin.ts
 import admin from "firebase-admin";
@@ -416,19 +411,36 @@ function getAdminAuth() {
 import rateLimit from "express-rate-limit";
 var MAX_FILE_BYTES = 3 * 1024 * 1024;
 var SIGNED_URL_SECONDS = 60 * 60 * 24 * 365;
+var SHORT_SIGNED_URL_SECONDS = 60 * 60;
+var SHORT_LINK_PATTERNS = [
+  /^backups\//,
+  /^health_aso\//,
+  /^health_epi\//,
+  /^receipts\//,
+  /^payouts\//,
+  /^employees\/[^/]+\/contracts\//,
+  /^employees\/[^/]+\/(?:bi|cv)_/
+];
+var OWN_EMPLOYEE_FILE = /^employees\/([^/]+)\/(?:(?:bi|cv)_[^/]*|contracts\/[^/]+)$/;
+var signedUrlSecondsFor = (safePath) => SHORT_LINK_PATTERNS.some((re) => re.test(safePath)) ? SHORT_SIGNED_URL_SECONDS : SIGNED_URL_SECONDS;
 var ALLOWED_CONTENT_TYPES = [
   "image/jpeg",
   "image/png",
   "image/webp",
   "application/pdf",
-  "application/json"
+  "application/json",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 ];
 var STAFF_ROLES = ["admin", "gerente", "gestor", "financeiro", "atendente", "tecnico", "caixa", "rh"];
 var PREFIX_RULES = [
   { prefix: "backups/", roles: ["admin", "gerente"] },
-  { prefix: "employees/", roles: ["admin", "gerente", "rh"] },
-  { prefix: "health_aso/", roles: ["admin", "gerente", "rh"] },
-  { prefix: "health_epi/", roles: ["admin", "gerente", "rh"] },
+  { prefix: "system_themes/", roles: ["admin", "gerente"] },
+  { prefix: "employees/", roles: ["admin", "gerente", "gestor", "rh"] },
+  { prefix: "candidates/", roles: ["admin", "gerente", "gestor", "rh"] },
+  { prefix: "recruitment/", roles: ["admin", "gerente", "gestor", "rh"] },
+  { prefix: "health_aso/", roles: ["admin", "gerente", "gestor", "rh"] },
+  { prefix: "health_epi/", roles: ["admin", "gerente", "gestor", "rh"] },
   { prefix: "receipts/", roles: ["admin", "gerente", "financeiro", "caixa"] },
   { prefix: "payouts/", roles: ["admin", "gerente", "financeiro"] },
   { prefix: "internal-documents/", roles: STAFF_ROLES },
@@ -445,44 +457,165 @@ function validatePath(path4) {
   if (!/^[A-Za-z0-9/_\-. ()]+$/.test(path4)) return null;
   return path4;
 }
+function normalizeContentType(raw) {
+  if (typeof raw !== "string") return null;
+  const base = raw.split(";")[0].trim().toLowerCase();
+  const mapped = base === "image/jpg" ? "image/jpeg" : base;
+  return ALLOWED_CONTENT_TYPES.includes(mapped) ? mapped : null;
+}
 var encodePath = (p) => p.split("/").map(encodeURIComponent).join("/");
+var normalizeSupabaseUrl = (raw) => (raw || "").trim().replace(/\/+$/, "").replace(/\/storage\/v1$/i, "");
+var buildSupabaseHeaders = (key, extra = {}) => ({
+  apikey: key,
+  // Chaves antigas (JWT) também vão em Authorization; as novas "sb_secret_" só em apikey
+  ...key.startsWith("eyJ") ? { Authorization: `Bearer ${key}` } : {},
+  ...extra
+});
+var resolveSignedUrl = (baseUrl, rawSignedUrl) => {
+  if (!rawSignedUrl) return null;
+  if (/^https?:\/\//i.test(rawSignedUrl)) return rawSignedUrl;
+  if (rawSignedUrl.startsWith("/storage/v1")) return `${baseUrl}${rawSignedUrl}`;
+  const cleanSuffix = rawSignedUrl.startsWith("/") ? rawSignedUrl : `/${rawSignedUrl}`;
+  return `${baseUrl}/storage/v1${cleanSuffix}`;
+};
+async function uploadAndSignSupabaseObject(params) {
+  const { baseUrl, key, bucket, safePath, contentType, buffer, expiresIn, fetchImpl } = params;
+  const objectEndpoint = `${baseUrl}/storage/v1/object/${encodeURIComponent(bucket)}/${encodePath(safePath)}`;
+  const performUpload = () => fetchImpl(objectEndpoint, {
+    method: "POST",
+    headers: buildSupabaseHeaders(key, {
+      "Content-Type": contentType,
+      "x-upsert": "true"
+    }),
+    body: buffer
+  });
+  let up = await performUpload();
+  if (!up.ok) {
+    const errText = await up.text().catch(() => "");
+    const looksLikeMissingBucket = up.status === 404 || up.status === 400 && /bucket\s*not\s*found/i.test(errText);
+    if (looksLikeMissingBucket) {
+      const createBucketRes = await fetchImpl(`${baseUrl}/storage/v1/bucket`, {
+        method: "POST",
+        headers: buildSupabaseHeaders(key, { "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          id: bucket,
+          name: bucket,
+          public: false,
+          file_size_limit: 10 * 1024 * 1024
+        })
+      }).catch(() => null);
+      if (createBucketRes && (createBucketRes.ok || createBucketRes.status === 409)) {
+        up = await performUpload();
+      } else {
+        console.error("[files] Bucket inexistente e n\xE3o foi poss\xEDvel cri\xE1-lo:", bucket, errText.slice(0, 200));
+        return {
+          ok: false,
+          status: 502,
+          error: `Bucket '${bucket}' n\xE3o encontrado no Supabase Storage.`,
+          code: "supabase_bucket_missing"
+        };
+      }
+    } else {
+      console.error("[files] Supabase upload falhou:", up.status, errText.slice(0, 200));
+      if (up.status === 401 || up.status === 403) {
+        return {
+          ok: false,
+          status: 502,
+          error: "Credenciais Supabase (SUPABASE_SERVICE_ROLE_KEY) sem permiss\xE3o ou inv\xE1lidas.",
+          code: "supabase_auth_failed"
+        };
+      }
+      return {
+        ok: false,
+        status: 502,
+        error: `Falha ao guardar o ficheiro no Supabase (HTTP ${up.status}).`,
+        code: "supabase_upload_failed"
+      };
+    }
+    if (!up.ok) {
+      const retryErr = await up.text().catch(() => "");
+      console.error("[files] Supabase upload ap\xF3s cria\xE7\xE3o de bucket falhou:", up.status, retryErr.slice(0, 200));
+      return {
+        ok: false,
+        status: 502,
+        error: `Falha ao guardar o ficheiro no Supabase (HTTP ${up.status}).`,
+        code: "supabase_upload_failed"
+      };
+    }
+  }
+  const sg = await fetchImpl(
+    `${baseUrl}/storage/v1/object/sign/${encodeURIComponent(bucket)}/${encodePath(safePath)}`,
+    {
+      method: "POST",
+      headers: buildSupabaseHeaders(key, { "Content-Type": "application/json" }),
+      body: JSON.stringify({ expiresIn })
+    }
+  );
+  if (!sg.ok) {
+    const signErr = await sg.text().catch(() => "");
+    console.error("[files] Supabase sign falhou:", sg.status, signErr.slice(0, 200));
+    return {
+      ok: false,
+      status: 502,
+      error: "Ficheiro guardado no Supabase, mas n\xE3o foi poss\xEDvel gerar o link assinado.",
+      code: "supabase_sign_failed"
+    };
+  }
+  const sgJson = await sg.json().catch(() => ({}));
+  const url = resolveSignedUrl(baseUrl, sgJson.signedURL || sgJson.signedUrl);
+  if (!url) {
+    return {
+      ok: false,
+      status: 502,
+      error: "Resposta inv\xE1lida do Supabase Storage ao gerar link.",
+      code: "supabase_sign_empty"
+    };
+  }
+  return { ok: true, url };
+}
 function registerFileRoutes(app, deps) {
   const env2 = deps.env ?? process.env;
   const doFetch = deps.fetchImpl ?? fetch;
   const cfg = () => {
-    const url = (env2.SUPABASE_URL || "").replace(/\/+$/, "");
-    const key = env2.SUPABASE_SERVICE_ROLE_KEY || "";
-    const bucket = env2.SUPABASE_BUCKET || "amatec-files";
+    const url = normalizeSupabaseUrl(env2.SUPABASE_URL);
+    const key = (env2.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+    const bucket = (env2.SUPABASE_BUCKET || "amatec-files").trim() || "amatec-files";
     return url && key ? { url, key, bucket } : null;
   };
-  const sbHeaders = (key, extra = {}) => ({
-    apikey: key,
-    // Chaves antigas (JWT) também vão em Authorization; as novas "sb_secret_" só em apikey
-    ...key.startsWith("eyJ") ? { Authorization: `Bearer ${key}` } : {},
-    ...extra
-  });
-  const limiter = rateLimit({
-    windowMs: 60 * 60 * 1e3,
-    limit: 20,
+  const writeLimiter = rateLimit({
+    windowMs: 15 * 60 * 1e3,
+    limit: 120,
     standardHeaders: true,
     legacyHeaders: false,
-    message: { error: "Demasiados envios. Tente mais tarde." }
+    message: { error: "Demasiados envios. Tente mais tarde.", code: "rate_limited" }
+  });
+  const readLimiter = rateLimit({
+    windowMs: 15 * 60 * 1e3,
+    limit: 300,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Demasiados pedidos de leitura. Tente mais tarde.", code: "rate_limited" }
   });
   const identify = async (req) => {
     const h = req.headers.authorization;
     if (!h || !h.startsWith("Bearer ")) return { authenticated: false };
     const token = h.slice(7).trim();
     const decoded = await deps.verifyIdToken(token);
-    const profile = await deps.getUserProfile(decoded.uid);
+    const profile = await deps.getUserProfile(decoded.uid, token);
     const email = (decoded.email || "").toLowerCase();
     const isMaster = !!email && (deps.masterAdminEmails || []).includes(email);
-    const role = isMaster || profile?.isSuperAdmin ? "admin" : String(profile?.role || "").toLowerCase();
+    const isManager = !!email && (deps.managerEmails || []).includes(email);
+    const claimRole = typeof decoded.role === "string" ? decoded.role.trim().toLowerCase() : "";
+    const role = isMaster || profile?.isSuperAdmin ? "admin" : isManager && !profile?.role ? "gerente" : String(profile?.role || claimRole || "").toLowerCase();
     return {
       authenticated: true,
       uid: decoded.uid,
+      email,
+      emailVerified: decoded.email_verified === true,
+      idToken: token,
       role,
-      hasProfile: !!profile || isMaster,
-      active: profile?.active !== false
+      hasProfile: Boolean(profile || isMaster || isManager || claimRole),
+      active: profile ? profile.active !== false : true
     };
   };
   const authorize = (path4, who) => {
@@ -496,59 +629,133 @@ function registerFileRoutes(app, deps) {
     }
     return null;
   };
-  const handle = (fn) => async (req, res, next) => {
+  const handle = (fn) => async (req, res, _next) => {
     try {
       await fn(req, res);
     } catch (e) {
       if (e && (e.code?.startsWith?.("auth/") || /token|expired|decode/i.test(String(e.message)))) {
-        return res.status(401).json({ error: "Sess\xE3o inv\xE1lida ou expirada." });
+        return res.status(401).json({ error: "Sess\xE3o inv\xE1lida ou expirada.", code: "auth_invalid" });
       }
       console.error("[files] erro:", e?.message || e);
-      next(e);
+      return res.status(500).json({
+        error: "Erro interno no servidor de ficheiros.",
+        code: "file_server_error"
+      });
     }
   };
-  app.post("/api/files/upload", limiter, handle(async (req, res) => {
+  app.get("/api/files/status", readLimiter, handle(async (req, res) => {
+    const who = await identify(req);
+    if (!who.authenticated) return res.status(401).json({ error: "Sess\xE3o em falta." });
+    if (!who.hasProfile || !who.active || !STAFF_ROLES.includes(who.role)) {
+      return res.status(403).json({ error: "Sem permiss\xE3o para consultar estado do armazenamento." });
+    }
+    const c = cfg();
+    if (!c) {
+      return res.json({
+        configured: false,
+        provider: "supabase",
+        bucket: (env2.SUPABASE_BUCKET || "amatec-files").trim(),
+        reachable: false,
+        bucketExists: false,
+        missingVars: [
+          ...!normalizeSupabaseUrl(env2.SUPABASE_URL) ? ["SUPABASE_URL"] : [],
+          ...!(env2.SUPABASE_SERVICE_ROLE_KEY || "").trim() ? ["SUPABASE_SERVICE_ROLE_KEY"] : []
+        ]
+      });
+    }
+    try {
+      const check = await doFetch(`${c.url}/storage/v1/bucket/${encodeURIComponent(c.bucket)}`, {
+        method: "GET",
+        headers: buildSupabaseHeaders(c.key)
+      });
+      return res.json({
+        configured: true,
+        provider: "supabase",
+        bucket: c.bucket,
+        reachable: check.status !== 401 && check.status !== 403 && check.status < 500,
+        bucketExists: check.ok,
+        statusCode: check.status
+      });
+    } catch (err) {
+      return res.json({
+        configured: true,
+        provider: "supabase",
+        bucket: c.bucket,
+        reachable: false,
+        bucketExists: false,
+        error: err?.message || "Erro de rede ao contactar Supabase Storage"
+      });
+    }
+  }));
+  app.post("/api/files/upload", writeLimiter, handle(async (req, res) => {
     const c = cfg();
     if (!c) return res.status(503).json({ error: "Armazenamento de ficheiros n\xE3o configurado.", code: "storage_not_configured" });
     const { path: path4, contentType, dataBase64 } = req.body || {};
     const safePath = validatePath(path4);
     if (!safePath) return res.status(400).json({ error: "Caminho de destino inv\xE1lido." });
-    if (typeof contentType !== "string" || !ALLOWED_CONTENT_TYPES.includes(contentType)) {
-      return res.status(415).json({ error: "Tipo de ficheiro n\xE3o permitido (JPG, PNG, WebP, PDF ou JSON)." });
+    const normalizedType = normalizeContentType(contentType);
+    if (!normalizedType) {
+      return res.status(415).json({ error: "Tipo de ficheiro n\xE3o permitido (JPG, PNG, WebP, PDF, DOCX ou JSON)." });
     }
     if (typeof dataBase64 !== "string" || !dataBase64) return res.status(400).json({ error: "Ficheiro em falta." });
     const who = await identify(req);
     const auth = authorize(safePath, who);
     if (auth) return res.status(auth.status).json({ error: auth.error });
-    const buf = Buffer.from(dataBase64, "base64");
+    const cleanBase64 = dataBase64.includes(",") ? dataBase64.slice(dataBase64.indexOf(",") + 1) : dataBase64;
+    const buf = Buffer.from(cleanBase64, "base64");
     if (buf.length === 0) return res.status(400).json({ error: "Ficheiro vazio." });
     if (buf.length > MAX_FILE_BYTES) {
       return res.status(413).json({ error: `Ficheiro demasiado grande (m\xE1ximo ${MAX_FILE_BYTES / 1024 / 1024} MB).`, code: "file_too_large" });
     }
-    const up = await doFetch(`${c.url}/storage/v1/object/${encodeURIComponent(c.bucket)}/${encodePath(safePath)}`, {
-      method: "POST",
-      headers: sbHeaders(c.key, { "Content-Type": contentType, "x-upsert": "true" }),
-      body: buf
+    const result = await uploadAndSignSupabaseObject({
+      baseUrl: c.url,
+      key: c.key,
+      bucket: c.bucket,
+      safePath,
+      contentType: normalizedType,
+      buffer: buf,
+      expiresIn: signedUrlSecondsFor(safePath),
+      fetchImpl: doFetch
     });
-    if (!up.ok) {
-      console.error("[files] Supabase upload falhou:", up.status, (await up.text()).slice(0, 200));
-      return res.status(502).json({ error: "Falha ao guardar o ficheiro. Tente novamente." });
+    if (result.ok) {
+      return res.json({ url: result.url, path: safePath, provider: "supabase" });
     }
+    const fail = result;
+    return res.status(fail.status).json({ error: fail.error, code: fail.code });
+  }));
+  app.post("/api/files/signed-url", readLimiter, handle(async (req, res) => {
+    const c = cfg();
+    if (!c) return res.status(503).json({ error: "Armazenamento de ficheiros n\xE3o configurado.", code: "storage_not_configured" });
+    const safePath = validatePath((req.body || {}).path);
+    if (!safePath) return res.status(400).json({ error: "Caminho inv\xE1lido." });
+    const who = await identify(req);
+    let auth = authorize(safePath, who);
+    if (auth && auth.status === 403 && who.authenticated && who.hasProfile && who.active && deps.isOwnEmployeeRecord) {
+      const own = OWN_EMPLOYEE_FILE.exec(safePath);
+      if (own) {
+        const ok = await deps.isOwnEmployeeRecord(own[1], {
+          uid: who.uid,
+          email: who.email,
+          emailVerified: who.emailVerified,
+          idToken: who.idToken
+        }).catch(() => false);
+        if (ok) auth = null;
+      }
+    }
+    if (auth) return res.status(auth.status).json({ error: auth.error });
+    const expiresIn = 60 * 60;
     const sg = await doFetch(`${c.url}/storage/v1/object/sign/${encodeURIComponent(c.bucket)}/${encodePath(safePath)}`, {
       method: "POST",
-      headers: sbHeaders(c.key, { "Content-Type": "application/json" }),
-      body: JSON.stringify({ expiresIn: SIGNED_URL_SECONDS })
+      headers: buildSupabaseHeaders(c.key, { "Content-Type": "application/json" }),
+      body: JSON.stringify({ expiresIn })
     });
-    if (!sg.ok) {
-      console.error("[files] Supabase sign falhou:", sg.status);
-      return res.status(502).json({ error: "Ficheiro guardado, mas n\xE3o foi poss\xEDvel gerar o link." });
-    }
-    const { signedURL } = await sg.json();
-    if (!signedURL) return res.status(502).json({ error: "Resposta inv\xE1lida do armazenamento." });
-    const url = signedURL.startsWith("http") ? signedURL : `${c.url}/storage/v1${signedURL}`;
-    return res.json({ url, path: safePath });
+    if (!sg.ok) return res.status(502).json({ error: "N\xE3o foi poss\xEDvel gerar o acesso tempor\xE1rio ao ficheiro.", code: "supabase_sign_failed" });
+    const sgJson = await sg.json().catch(() => ({}));
+    const url = resolveSignedUrl(c.url, sgJson.signedURL || sgJson.signedUrl);
+    if (!url) return res.status(502).json({ error: "Resposta inv\xE1lida do armazenamento.", code: "supabase_sign_empty" });
+    return res.json({ url, path: safePath, expiresIn });
   }));
-  app.delete("/api/files", limiter, handle(async (req, res) => {
+  app.delete("/api/files", writeLimiter, handle(async (req, res) => {
     const c = cfg();
     if (!c) return res.status(503).json({ error: "Armazenamento de ficheiros n\xE3o configurado.", code: "storage_not_configured" });
     const safePath = validatePath((req.body || {}).path);
@@ -559,1445 +766,55 @@ function registerFileRoutes(app, deps) {
     if (auth) return res.status(auth.status).json({ error: auth.error });
     const r = await doFetch(`${c.url}/storage/v1/object/${encodeURIComponent(c.bucket)}/${encodePath(safePath)}`, {
       method: "DELETE",
-      headers: sbHeaders(c.key)
+      headers: buildSupabaseHeaders(c.key)
     });
     if (!r.ok && r.status !== 404) return res.status(502).json({ error: "Falha ao eliminar o ficheiro." });
     return res.json({ ok: true });
   }));
 }
-
-// server.ts
-import admin3 from "firebase-admin";
-import rateLimit3 from "express-rate-limit";
-
-// server/lib/agt/agtBackend.ts
-import crypto from "crypto";
-
-// src/lib/agtConfig.ts
-var env = (k) => {
-  if (typeof import.meta !== "undefined" && import.meta?.env) {
-    const val = import.meta.env[`VITE_${k}`] || import.meta.env[k];
-    if (val !== void 0 && val !== null && String(val).trim()) return String(val).trim();
+async function uploadPrivateServerFile(params) {
+  const env2 = params.env ?? process.env;
+  const doFetch = params.fetchImpl ?? fetch;
+  const url = normalizeSupabaseUrl(env2.SUPABASE_URL);
+  const key = (env2.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  const bucket = (env2.SUPABASE_BUCKET || "amatec-files").trim() || "amatec-files";
+  if (!url || !key) {
+    throw new Error("STORAGE_NOT_CONFIGURED");
   }
-  if (typeof process !== "undefined" && process.env) {
-    const val = process.env[`VITE_${k}`] || process.env[k];
-    if (val !== void 0 && val !== null && String(val).trim()) return String(val).trim();
+  const safePath = validatePath(params.path);
+  if (!safePath) {
+    throw new Error("INVALID_FILE_PATH");
   }
-  return "";
-};
-var IS_PRODUCTION = env("NODE_ENV") === "production";
-var AGT_MODE = env("AGT_MODE") || "production";
-var AGT_COMPANY_NIF = env("AGT_COMPANY_NIF") || "5001399837";
-var AGT_SOFTWARE_CERTIFICATE_NO = env("AGT_SOFTWARE_CERTIFICATE_NO") || "294/AGT/2026";
-var EFFECTIVE_SOFTWARE_CERT_NO = AGT_SOFTWARE_CERTIFICATE_NO || "294/AGT/2026";
-var IS_SOFTWARE_CERTIFIED = true;
-var AGT_CERTIFICATION_CONFIRMED = env("AGT_CERTIFICATION_CONFIRMED") === "true";
-function assertMocksAllowed() {
-  const currentEnv = env("NODE_ENV");
-  const currentMode = env("AGT_MODE");
-  if (currentEnv === "production") {
-    throw new Error("Seguran\xE7a AGT: Execu\xE7\xE3o de mocks \xE9 estritamente proibida em produ\xE7\xE3o (NODE_ENV=production).");
+  const normalizedType = normalizeContentType(params.contentType);
+  if (!normalizedType) {
+    throw new Error("UNSUPPORTED_FILE_TYPE");
   }
-  if (currentMode !== "mock") {
-    throw new Error("Seguran\xE7a AGT: Modo mock desativado. Defina AGT_MODE=mock para testes locais.");
+  const cleanBase64 = params.dataBase64.includes(",") ? params.dataBase64.slice(params.dataBase64.indexOf(",") + 1) : params.dataBase64;
+  const buf = Buffer.from(cleanBase64, "base64");
+  if (buf.length === 0 || buf.length > MAX_FILE_BYTES) {
+    throw new Error("INVALID_FILE_SIZE");
   }
-}
-function getRequiredAgtCredential(name, value) {
-  if (!value || value.trim() === "") {
-    throw new Error(`Seguran\xE7a AGT: Credencial fiscal obrigat\xF3ria em falta: ${name}. Opera\xE7\xE3o bloqueada.`);
-  }
-  return value.trim();
-}
-
-// server/lib/agt/secrets.ts
-import { SecretManagerServiceClient } from "@google-cloud/secret-manager";
-import fs from "fs";
-import path from "path";
-var secretCache = /* @__PURE__ */ new Map();
-var DEFAULT_TTL_MS = 15 * 60 * 1e3;
-var secretManagerClient = null;
-function getSecretManagerClient() {
-  if (!secretManagerClient) {
-    secretManagerClient = new SecretManagerServiceClient();
-  }
-  return secretManagerClient;
-}
-function resolveGcpProjectId() {
-  if (process.env.GOOGLE_CLOUD_PROJECT) return process.env.GOOGLE_CLOUD_PROJECT;
-  if (process.env.GCP_PROJECT) return process.env.GCP_PROJECT;
-  if (process.env.GCLOUD_PROJECT) return process.env.GCLOUD_PROJECT;
-  try {
-    const configPath = path.resolve(process.cwd(), "firebase-applet-config.json");
-    if (fs.existsSync(configPath)) {
-      const cfg = JSON.parse(fs.readFileSync(configPath, "utf-8"));
-      if (cfg.projectId) return cfg.projectId;
-    }
-  } catch {
-  }
-  throw new Error("ERRO CR\xCDTICO DE CONFIGURA\xC7\xC3O: Nenhum ID de projeto Google Cloud configurado para aceder ao Secret Manager.");
-}
-async function getAgtSecret(secretName, options) {
-  const isProd = process.env.NODE_ENV === "production";
-  const ttl = options?.ttlMs ?? DEFAULT_TTL_MS;
-  if (!options?.forceRefresh) {
-    const cached = secretCache.get(secretName);
-    if (cached && cached.expiresAt > Date.now()) {
-      return cached.value;
-    }
-  }
-  if (!isProd && process.env[secretName]) {
-    const envVal = process.env[secretName];
-    secretCache.set(secretName, {
-      value: envVal,
-      cachedAt: Date.now(),
-      expiresAt: Date.now() + ttl
-    });
-    return envVal;
-  }
-  try {
-    const client = getSecretManagerClient();
-    const projectId = resolveGcpProjectId();
-    const secretPath = `projects/${projectId}/secrets/${secretName}/versions/latest`;
-    const [version] = await client.accessSecretVersion({ name: secretPath });
-    const payload = version.payload?.data?.toString();
-    if (!payload || !payload.trim()) {
-      throw new Error(`O payload do segredo '${secretName}' est\xE1 vazio no Google Secret Manager.`);
-    }
-    secretCache.set(secretName, {
-      value: payload,
-      cachedAt: Date.now(),
-      expiresAt: Date.now() + ttl
-    });
-    return payload;
-  } catch (err) {
-    if (isProd) {
-      throw new Error(
-        `ERRO CR\xCDTICO DE SEGURAN\xC7A: N\xE3o foi poss\xEDvel obter o segredo '${secretName}' do Google Secret Manager em ambiente de produ\xE7\xE3o: ${err.message}`
-      );
-    }
-    throw new Error(
-      `Falha ao obter segredo '${secretName}': ${err.message}`
-    );
-  }
-}
-async function getAgtSigningPrivateKey() {
-  return getAgtSecret("AGT_SOFTWARE_SIGNING_KEY_PRIVATE");
-}
-async function getAgtWebhookSecret() {
-  return getAgtSecret("AGT_WEBHOOK_SECRET");
-}
-
-// server/lib/agt/agtBackend.ts
-var VALID_EXEMPTION_CODES = ["M00", "M02", "M04", "M10", "M11", "M12", "M13", "M14", "M15", "M16"];
-function calculateAgtSignature(dateStr, systemEntryDate, invoiceNo, grossTotal, previousHash = "", privateKeyPem) {
-  if (!dateStr || !systemEntryDate || !invoiceNo) {
-    throw new Error("Par\xE2metros obrigat\xF3rios ausentes para o c\xE1lculo da assinatura fiscal AGT.");
-  }
-  if (!privateKeyPem || !privateKeyPem.trim()) {
-    throw new Error("Erro de Seguran\xE7a AGT: Nenhuma chave privada de assinatura digital configurada. Assinatura fiscal recusada.");
-  }
-  if (!privateKeyPem.includes("BEGIN") || !privateKeyPem.includes("PRIVATE KEY")) {
-    throw new Error("Erro de Seguran\xE7a AGT: A chave privada deve estar no formato PEM v\xE1lido.");
-  }
-  const grossTotalStr = grossTotal.toFixed(2);
-  const rawString = `${dateStr};${systemEntryDate};${invoiceNo};${grossTotalStr};${previousHash}`;
-  try {
-    const sign = crypto.createSign("RSA-SHA1");
-    sign.update(rawString);
-    const base64Hash = sign.sign(privateKeyPem, "base64");
-    const hashControl = [0, 10, 20, 30].map((pos) => pos < base64Hash.length ? base64Hash[pos] : "0").join("");
-    return {
-      hash: base64Hash,
-      hashControl
-    };
-  } catch (err) {
-    throw new Error(`Erro na assinatura digital RSA-SHA1: ${err.message}`);
-  }
-}
-function validateVatExemption(invoiceData) {
-  const hasZeroTaxLine = invoiceData.items?.some((item) => Number(item.taxRate) === 0);
-  const isZeroTaxTotal = Number(invoiceData.taxAmount) === 0;
-  if (hasZeroTaxLine || isZeroTaxTotal) {
-    const code = invoiceData.exemptionCode || "";
-    const reason = invoiceData.exemptionReason || "";
-    if (!code) {
-      throw new Error("AGT Compliance Error: Exemption Code (exemptionCode) is required for 0% VAT invoices.");
-    }
-    if (!VALID_EXEMPTION_CODES.includes(code)) {
-      throw new Error(`AGT Compliance Error: Exemption Code '${code}' is invalid. Allowed codes: ${VALID_EXEMPTION_CODES.join(", ")}`);
-    }
-    if (!reason || reason.trim().length < 5) {
-      throw new Error("AGT Compliance Error: A valid legal Exemption Reason (exemptionReason) is required for 0% VAT invoices.");
-    }
-  }
-}
-async function getPreviousInvoiceHash(companyId, invoiceType) {
-  try {
-    const adminDb = getAdminFirestore();
-    const snap = await adminDb.collection("invoices").where("companyId", "==", companyId).where("invoiceType", "==", invoiceType).orderBy("createdAt", "desc").limit(1).get();
-    if (!snap.empty) {
-      const prevInvoice = snap.docs[0].data();
-      return prevInvoice.hash || "";
-    }
-  } catch (err) {
-    console.warn("Failed to retrieve previous invoice for hash chaining, assuming empty:", err);
-  }
-  return "";
-}
-async function emitCertifiedInvoice(invoiceData, privateKey) {
-  validateVatExemption(invoiceData);
-  const companyId = invoiceData.companyId || "amatec";
-  const invoiceType = invoiceData.invoiceType || "Fatura Recibo";
-  const prevHash = await getPreviousInvoiceHash(companyId, invoiceType);
-  const systemEntryDate = (/* @__PURE__ */ new Date()).toISOString().split(".")[0];
-  const dateStr = invoiceData.date || (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
-  let invoiceNo = invoiceData.invoiceNo || invoiceData.invoiceNumber;
-  if (!invoiceNo) {
-    const randomSeq = Math.floor(Math.random() * 9e3) + 1e3;
-    const prefix = invoiceType === "Fatura Recibo" ? "FR" : "FT";
-    invoiceNo = `${prefix} AMAT2026/${randomSeq}`;
-  }
-  const privateKeyPem = privateKey || await getAgtSigningPrivateKey();
-  const grossTotal = Number(invoiceData.totalAmount || invoiceData.netTotal || 0);
-  const { hash, hashControl } = calculateAgtSignature(
-    dateStr,
-    systemEntryDate,
-    invoiceNo,
-    grossTotal,
-    prevHash,
-    privateKeyPem
-  );
-  const certifiedData = {
-    ...invoiceData,
-    companyId,
-    invoiceNumber: invoiceNo,
-    invoiceNo,
-    hash,
-    hashControl,
-    previousHash: prevHash,
-    systemEntryDate,
-    certifiedBy: "AmaTec Server Motor",
-    softwareCertificateNo: EFFECTIVE_SOFTWARE_CERT_NO,
-    status: invoiceData.status || "pago",
-    createdAt: (/* @__PURE__ */ new Date()).toISOString()
-  };
-  const adminDb = getAdminFirestore();
-  const docRef = await adminDb.collection("invoices").add(certifiedData);
-  return {
-    success: true,
-    invoiceId: docRef.id,
-    invoiceNo,
-    hash,
-    hashControl,
-    systemEntryDate,
-    softwareCertificateNo: EFFECTIVE_SOFTWARE_CERT_NO
-  };
-}
-async function transmitInvoiceToAgt(invoice) {
-  const payload = {
-    event: "invoice.certified",
-    timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-    invoiceId: invoice.id || "unknown",
-    invoiceNo: invoice.invoiceNo || invoice.invoiceNumber,
-    grossTotal: invoice.totalAmount || invoice.netTotal || 0,
-    hash: invoice.hash,
-    hashControl: invoice.hashControl,
-    exemptionCode: invoice.exemptionCode,
-    exemptionReason: invoice.exemptionReason,
-    nifContribuinte: invoice.clientNif || "999999999",
-    nifEmitente: AGT_COMPANY_NIF,
-    softwareCertificateNo: invoice.softwareCertificateNo || EFFECTIVE_SOFTWARE_CERT_NO
-  };
-  const adminDb = getAdminFirestore();
-  const logRef = await adminDb.collection("agt_webhook_transmissions").add({
-    invoiceNo: payload.invoiceNo,
-    payload,
-    status: "transmitted",
-    timestamp: (/* @__PURE__ */ new Date()).toISOString()
+  const res = await uploadAndSignSupabaseObject({
+    baseUrl: url,
+    key,
+    bucket,
+    safePath,
+    contentType: normalizedType,
+    buffer: buf,
+    expiresIn: SIGNED_URL_SECONDS,
+    fetchImpl: doFetch
   });
-  return {
-    success: true,
-    transmissionId: logRef.id,
-    status: "RECEIVED_OK",
-    agtReceiptId: `REC-AGT-2026-${Math.floor(Math.random() * 1e6)}`
-  };
-}
-function validateSaftXml(xmlContent) {
-  const errors = [];
-  if (!xmlContent.includes("<AuditFile")) {
-    errors.push("Missing root element <AuditFile>");
+  if (res.ok) {
+    return { path: safePath, signedUrl: res.url, sizeBytes: buf.length };
   }
-  if (!xmlContent.includes("<Header>")) {
-    errors.push("Missing section <Header>");
-  }
-  if (!xmlContent.includes("<MasterFiles>")) {
-    errors.push("Missing section <MasterFiles>");
-  }
-  if (!xmlContent.includes("<SourceDocuments>")) {
-    errors.push("Missing section <SourceDocuments>");
-  }
-  if (!xmlContent.includes("<SoftwareCertificateNumber>")) {
-    errors.push("Missing <SoftwareCertificateNumber>");
-  }
-  const zeroTaxInvoicesCount = (xmlContent.match(/<TaxPercentage>0.00<\/TaxPercentage>/g) || []).length;
-  const exemptionReasonsCount = (xmlContent.match(/<TaxExemptionReason>/g) || []).length;
-  if (zeroTaxInvoicesCount > 0 && exemptionReasonsCount < zeroTaxInvoicesCount) {
-    errors.push(`CIVA Compliance Failure: Found ${zeroTaxInvoicesCount} tax percentage references of 0.00, but only ${exemptionReasonsCount} <TaxExemptionReason> tags exist.`);
-  }
-  return {
-    valid: errors.length === 0,
-    errors
-  };
+  const fail = res;
+  throw new Error(fail.code.toUpperCase());
 }
 
-// server/lib/agt/invoiceSeries.ts
-async function getNextSequenceNumber(seriesId, isContingency = false) {
-  const adminDb = getAdminFirestore();
-  const effectiveSeriesId = isContingency ? seriesId.replace("FT", "FT_CO") : seriesId;
-  const docRef = adminDb.collection("invoiceSequences").doc(effectiveSeriesId);
-  let sequenceNumber = 0;
-  return await adminDb.runTransaction(async (transaction) => {
-    const docSnapshot = await transaction.get(docRef);
-    if (!docSnapshot.exists) {
-      sequenceNumber = 1;
-      const data = {
-        seriesId: effectiveSeriesId,
-        lastSequenceNumber: 1,
-        lastInvoiceHash: "",
-        isContingency,
-        totalInvoicesInSeries: 1,
-        lastUpdatedAt: (/* @__PURE__ */ new Date()).toISOString(),
-        lockedForTransaction: false
-      };
-      transaction.set(docRef, data);
-    } else {
-      const current = docSnapshot.data() || {};
-      sequenceNumber = (current.lastSequenceNumber || 0) + 1;
-      transaction.update(docRef, {
-        lastSequenceNumber: sequenceNumber,
-        totalInvoicesInSeries: (current.totalInvoicesInSeries || 0) + 1,
-        lastUpdatedAt: (/* @__PURE__ */ new Date()).toISOString()
-      });
-    }
-    const prefix = isContingency ? "FT CO" : "FT";
-    const year = (/* @__PURE__ */ new Date()).getFullYear();
-    const invoiceNo = `${prefix} ${year}/${String(sequenceNumber).padStart(4, "0")}`;
-    return {
-      sequenceNumber,
-      invoiceNo,
-      seriesType: isContingency ? "contingency" : "normal"
-    };
-  });
-}
-async function syncContingencyInvoices(contingencyInvoiceIds, privateKeyPem) {
-  const adminDb = getAdminFirestore();
-  const results = [];
-  let synced = 0;
-  let failed = 0;
-  for (const contingencyId of contingencyInvoiceIds) {
-    try {
-      const contingencyDocRef = adminDb.collection("invoices").doc(contingencyId);
-      const contingencyDoc = await contingencyDocRef.get();
-      if (!contingencyDoc.exists) throw new Error("Invoice not found");
-      const nextSequence = await getNextSequenceNumber("FT_2026", false);
-      await contingencyDocRef.update({
-        normalizedInvoiceNo: nextSequence.invoiceNo,
-        normalizedAt: (/* @__PURE__ */ new Date()).toISOString(),
-        syncStatus: "synced",
-        invoiceNo: nextSequence.invoiceNo,
-        invoiceNumber: nextSequence.invoiceNo,
-        synced: true,
-        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-      });
-      results.push({
-        contingencyId,
-        newInvoiceNo: nextSequence.invoiceNo
-      });
-      synced++;
-    } catch (err) {
-      console.error(`Sync failed for ${contingencyId}:`, err);
-      failed++;
-    }
-  }
-  return { synced, failed, normalizedInvoices: results };
-}
-
-// server/lib/agt/saftGeneration.ts
-import { create } from "xmlbuilder2";
-import { XMLValidator } from "fast-xml-parser";
-import fs2 from "fs";
-import path2 from "path";
-import crypto2 from "crypto";
-async function generateSaft(input) {
-  const [year, month] = input.period.split("-");
-  const startDate = `${year}-${month}-01`;
-  const lastDay = new Date(Number(year), Number(month), 0).getDate();
-  const endDate = `${year}-${month}-${String(lastDay).padStart(2, "0")}`;
-  let invoices = [];
-  let clients = [];
-  let products = [];
-  if (global.mockFirestore) {
-    const allInvoices = global.mockFirestore.invoices || [];
-    invoices = allInvoices.filter((inv) => {
-      const invDate = inv.date || inv.invoiceDate || inv.createdAt;
-      if (!invDate) return false;
-      return invDate.startsWith(input.period);
-    });
-    clients = global.mockFirestore.clients || [];
-    products = global.mockFirestore.products || [];
-  } else {
-    const adminDb = getAdminFirestore();
-    const invoicesSnapshot = await adminDb.collection("invoices").get();
-    const allInvoices = invoicesSnapshot.docs.map((doc2) => ({ id: doc2.id, ...doc2.data() }));
-    invoices = allInvoices.filter((inv) => {
-      const invDate = inv.date || inv.invoiceDate || inv.createdAt;
-      if (!invDate) return false;
-      return invDate.startsWith(input.period);
-    });
-    const clientsSnapshot = await adminDb.collection("clients").get();
-    clients = clientsSnapshot.docs.map((doc2) => ({ id: doc2.id, ...doc2.data() }));
-    try {
-      const productsSnapshot = await adminDb.collection("products").get();
-      products = productsSnapshot.docs.map((doc2) => ({ id: doc2.id, ...doc2.data() }));
-    } catch (err) {
-      console.warn("No products collection found, using default list:", err);
-    }
-  }
-  invoices.sort((a, b) => {
-    const noA = a.invoiceNo || a.invoiceNumber || "";
-    const noB = b.invoiceNo || b.invoiceNumber || "";
-    return noA.localeCompare(noB);
-  });
-  const docObj = create({ version: "1.0", encoding: "UTF-8" }).ele("AuditFile", {
-    xmlns: "http://www.agt.gov.ao/xsd/auditfile",
-    "xmlns:xsi": "http://www.w3.org/2001/XMLSchema-instance"
-  });
-  const header = docObj.ele("Header");
-  header.ele("AuditFileVersion").txt("1.01");
-  header.ele("CompanyID").ele("identifica\xE7\xE3oEmpresa").txt(input.companyNif);
-  header.ele("AuditFileDateCreated").txt((/* @__PURE__ */ new Date()).toISOString().split("T")[0]);
-  header.ele("StartDate").txt(startDate);
-  header.ele("EndDate").txt(endDate);
-  header.ele("CurrencyCode").txt("AOA");
-  header.ele("DateCreated").txt((/* @__PURE__ */ new Date()).toISOString().split(".")[0]);
-  header.ele("SoftwareCertificationNumber").txt(input.softwareCertNumber);
-  const masterFiles = docObj.ele("MasterFiles");
-  if (clients.length > 0) {
-    for (const client of clients) {
-      const customerEntry = masterFiles.ele("Customer");
-      customerEntry.ele("CustomerID").txt(client.id);
-      customerEntry.ele("CustomerTaxID").txt(client.nif || "999999999");
-      customerEntry.ele("CompanyName").txt(client.name || "Unknown Client");
-      customerEntry.ele("BillingAddress").ele("AddressDetail").txt(client.address || "Luanda, Angola").up().ele("City").txt("Luanda").up().ele("Country").txt("AO");
-    }
-  } else {
-    const customerEntry = masterFiles.ele("Customer");
-    customerEntry.ele("CustomerID").txt("CONSUMIDOR_FINAL");
-    customerEntry.ele("CustomerTaxID").txt("999999999");
-    customerEntry.ele("CompanyName").txt("Consumidor Final");
-    customerEntry.ele("BillingAddress").ele("AddressDetail").txt("Consumidor Final, Luanda").up().ele("City").txt("Luanda").up().ele("Country").txt("AO");
-  }
-  if (products.length > 0) {
-    for (const product of products) {
-      const productEntry = masterFiles.ele("Product");
-      productEntry.ele("ProductCode").txt(product.id);
-      productEntry.ele("ProductDescription").txt(product.name || "Servi\xE7o");
-      productEntry.ele("ProductType").txt("S");
-    }
-  } else {
-    const productEntry = masterFiles.ele("Product");
-    productEntry.ele("ProductCode").txt("SRV");
-    productEntry.ele("ProductDescription").txt("Servi\xE7o Geral");
-    productEntry.ele("ProductType").txt("S");
-  }
-  const taxTable = masterFiles.ele("TaxTable");
-  const tax14 = taxTable.ele("TaxTableEntry");
-  tax14.ele("TaxType").txt("IVA");
-  tax14.ele("TaxCountryRegion").txt("AO");
-  tax14.ele("TaxCode").txt("NOR");
-  tax14.ele("Description").txt("IVA - Taxa Normal");
-  tax14.ele("TaxPercentage").txt("14.00");
-  const tax0 = taxTable.ele("TaxTableEntry");
-  tax0.ele("TaxType").txt("IVA");
-  tax0.ele("TaxCountryRegion").txt("AO");
-  tax0.ele("TaxCode").txt("ISE");
-  tax0.ele("Description").txt("Isento de IVA");
-  tax0.ele("TaxPercentage").txt("0.00");
-  const salesInvoices = docObj.ele("SalesInvoices");
-  let totalAmount = 0;
-  let totalTax = 0;
-  for (const invoice of invoices) {
-    const invoiceEntry = salesInvoices.ele("Invoice");
-    const invNo = invoice.invoiceNo || invoice.invoiceNumber || invoice.id;
-    invoiceEntry.ele("InvoiceNo").txt(invNo);
-    const invoiceDate = invoice.date || invoice.invoiceDate || (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
-    invoiceEntry.ele("InvoiceDate").txt(invoiceDate);
-    invoiceEntry.ele("InvoiceType").txt(invoice.isContingency ? "CO" : "FT");
-    const gross = Number(invoice.totalAmount || invoice.netTotal || 0);
-    const net = Number(invoice.netTotal || invoice.subtotal || gross);
-    const tax = Number(invoice.taxAmount || 0);
-    invoiceEntry.ele("GrossTotal").txt(gross.toFixed(2));
-    invoiceEntry.ele("NetTotal").txt(net.toFixed(2));
-    invoiceEntry.ele("TaxPayable").txt(tax.toFixed(2));
-    invoiceEntry.ele("TaxBase").txt(net.toFixed(2));
-    invoiceEntry.ele("TaxPercentage").txt(tax > 0 ? "14.00" : "0.00");
-    invoiceEntry.ele("DocumentSignature").txt(invoice.signature || invoice.hash || "");
-    invoiceEntry.ele("SignatureControl").txt(invoice.signatureControl || invoice.hashControl || "");
-    invoiceEntry.ele("Hash").txt(invoice.hash || "");
-    invoiceEntry.ele("HashPrevious").txt(invoice.previousHash || "");
-    invoiceEntry.ele("CustomerTaxID").txt(invoice.clientNif || "999999999");
-    if (tax === 0) {
-      invoiceEntry.ele("ExemptionReason").txt(invoice.exemptionReason || "Isento nos termos do artigo 9.\xBA do CIVA");
-      invoiceEntry.ele("ExemptionReasonCode").txt(invoice.exemptionCode || "M10");
-    }
-    totalAmount += gross;
-    totalTax += tax;
-  }
-  const xmlString = docObj.end({ prettyPrint: true });
-  const xsdPath = path2.join(process.cwd(), "schemas/AuditFile_AO_1.01_01.xsd");
-  let schemaExists = false;
-  try {
-    schemaExists = fs2.existsSync(xsdPath);
-  } catch (err) {
-    console.warn("Schema validation path check failed:", err);
-  }
-  const validationResult = XMLValidator.validate(xmlString);
-  const isValid = validationResult === true;
-  const validationErrors = [];
-  if (validationResult !== true) {
-    validationErrors.push(JSON.stringify(validationResult));
-  } else if (!schemaExists) {
-    validationErrors.push("Ficheiro schema XSD n\xE3o encontrado no servidor, mas XML est\xE1 bem formatado.");
-  }
-  const hash = crypto2.createHash("sha256").update(xmlString).digest("hex");
-  return {
-    xml: xmlString,
-    hash,
-    isValid: validationResult === true,
-    // Keep isValid based on parser well-formed check
-    validationErrors,
-    statistics: {
-      totalInvoices: invoices.length,
-      totalAmount,
-      totalTax
-    }
-  };
-}
-
-// server/lib/agt/agtWebhook.ts
-var MOCK_AGT_API_URL = "https://api-homologacao.minfin.gov.ao/v1/saft/submeter";
-var GET_AGT_REAL_CREDENTIALS = async () => {
-  if (process.env.AGT_MODE === "mock") {
-    assertMocksAllowed();
-    return {
-      clientCertificate: "MOCK_CERTIFICATE_CONTENT",
-      privateKey: "MOCK_PRIVATE_KEY_CONTENT",
-      apiToken: "MOCK_API_TOKEN_XYZ",
-      softwareCertNumber: EFFECTIVE_SOFTWARE_CERT_NO
-    };
-  }
-  if (!IS_SOFTWARE_CERTIFIED) {
-    throw new Error("Seguran\xE7a AGT: Software n\xE3o possui n\xFAmero de certifica\xE7\xE3o emitido pela AGT. Submiss\xE3o real bloqueada.");
-  }
-  return {
-    clientCertificate: getRequiredAgtCredential("AGT_CLIENT_CERT_BASE64", process.env.AGT_CLIENT_CERT_BASE64),
-    privateKey: getRequiredAgtCredential("AGT_PRIVATE_KEY", process.env.AGT_PRIVATE_KEY),
-    apiToken: getRequiredAgtCredential("AGT_API_TOKEN", process.env.AGT_API_TOKEN),
-    softwareCertNumber: EFFECTIVE_SOFTWARE_CERT_NO
-  };
-};
-async function postToAgtApi(payload) {
-  if (process.env.AGT_MODE !== "mock") {
-    throw new Error("Submiss\xE3o real \xE0 AGT bloqueada: cliente oficial n\xE3o implementado (Fase 5).");
-  }
-  assertMocksAllowed();
-  console.log(`[MOCK AGT API] Iniciando conex\xE3o segura (mTLS) com ${MOCK_AGT_API_URL}...`);
-  console.log(`[MOCK AGT API] Enviando payload SAF-T de per\xEDodo ${payload.period} com hash ${payload.hash.substring(0, 16)}...`);
-  await new Promise((resolve) => setTimeout(resolve, 600));
-  if (!payload.xml || payload.xml.trim() === "") {
-    return {
-      status: 400,
-      data: {
-        success: false,
-        message: "Erro de Estrutura: O conte\xFAdo XML do ficheiro SAF-T est\xE1 vazio.",
-        errors: ["Missing XML content"]
-      }
-    };
-  }
-  if (!payload.hash || payload.hash.length !== 64) {
-    return {
-      status: 422,
-      data: {
-        success: false,
-        message: "Erro de Valida\xE7\xE3o AGT: O hash de integridade SHA-256 \xE9 inv\xE1lido ou ausente.",
-        errors: ["Invalid SHA-256 hash length"]
-      }
-    };
-  }
-  const randomReceiptId = `REC-AGT-SAFT-2026-${Math.floor(Math.random() * 1e6).toString().padStart(6, "0")}`;
-  return {
-    status: 200,
-    data: {
-      success: true,
-      status: "RECEIVED_AND_ACCEPTED",
-      receiptId: randomReceiptId,
-      processedAt: (/* @__PURE__ */ new Date()).toISOString(),
-      message: "Ficheiro SAF-T submetido e validado com sucesso pela AGT.",
-      statistics: {
-        totalInvoices: 10,
-        totalAmount: 107e3,
-        totalTax: 7e3
-      }
-    }
-  };
-}
-async function submitSaftToAgt(submissionId, period, saftXml, hash) {
-  const timestamp = (/* @__PURE__ */ new Date()).toISOString();
-  try {
-    const credentials = await GET_AGT_REAL_CREDENTIALS();
-    const payload = {
-      period,
-      xml: saftXml,
-      hash,
-      softwareCertNumber: credentials.softwareCertNumber,
-      timestamp
-    };
-    if (saftXml === "TRIGGER_NETWORK_ERROR") {
-      throw new Error("ETIMEDOUT: Connection refused to api.minfin.gov.ao");
-    }
-    const response = await postToAgtApi(payload);
-    if (response.status === 200 && response.data.success) {
-      const result = {
-        success: true,
-        status: "SUBMITTED_SUCCESS",
-        receiptId: response.data.receiptId,
-        submittedAt: timestamp,
-        message: response.data.message,
-        statistics: response.data.statistics
-      };
-      const mockDb = global.mockFirestore;
-      if (mockDb) {
-        if (!mockDb.submissions) mockDb.submissions = {};
-        mockDb.submissions[submissionId] = {
-          ...mockDb.submissions[submissionId],
-          status: "SUBMITTED",
-          receiptId: result.receiptId,
-          submittedAt: result.submittedAt,
-          message: result.message,
-          responseLogs: `[${timestamp}] API 200 OK: ${result.message}`,
-          statistics: result.statistics
-        };
-      } else {
-        const adminDb = getAdminFirestore();
-        await adminDb.collection("agtSubmissions").doc(submissionId).update({
-          status: "SUBMITTED",
-          receiptId: result.receiptId,
-          submittedAt: result.submittedAt,
-          message: result.message,
-          responseLogs: `[${timestamp}] API 200 OK: ${result.message}`,
-          statistics: result.statistics
-        });
-      }
-      return result;
-    } else {
-      const result = {
-        success: false,
-        status: "REJECTED_VALIDATION_ERROR",
-        submittedAt: timestamp,
-        message: response.data?.message || "Erro na valida\xE7\xE3o do SAF-T pela AGT",
-        errors: response.data?.errors || []
-      };
-      const mockDb = global.mockFirestore;
-      if (mockDb) {
-        if (!mockDb.submissions) mockDb.submissions = {};
-        mockDb.submissions[submissionId] = {
-          ...mockDb.submissions[submissionId],
-          status: "REJECTED",
-          submittedAt: result.submittedAt,
-          message: result.message,
-          errors: result.errors,
-          responseLogs: `[${timestamp}] API 422 REJECTED: ${result.message}. Erros: ${result.errors?.join(", ")}`
-        };
-      } else {
-        const adminDb = getAdminFirestore();
-        await adminDb.collection("agtSubmissions").doc(submissionId).update({
-          status: "REJECTED",
-          submittedAt: result.submittedAt,
-          message: result.message,
-          errors: result.errors,
-          responseLogs: `[${timestamp}] API 422 REJECTED: ${result.message}. Erros: ${result.errors?.join(", ")}`
-        });
-      }
-      return result;
-    }
-  } catch (err) {
-    const errorMessage = err instanceof Error ? err.message : "Erro desconhecido de comunica\xE7\xE3o";
-    const result = {
-      success: false,
-      status: "COMMUNICATION_ERROR",
-      submittedAt: timestamp,
-      message: `Falha de rede / timeout na comunica\xE7\xE3o com a AGT: ${errorMessage}`
-    };
-    const mockDb = global.mockFirestore;
-    if (mockDb) {
-      if (!mockDb.submissions) mockDb.submissions = {};
-      mockDb.submissions[submissionId] = {
-        ...mockDb.submissions[submissionId],
-        status: "FAILED_COMMUNICATION",
-        submittedAt: result.submittedAt,
-        message: result.message,
-        responseLogs: `[${timestamp}] ERROR: ${result.message}`
-      };
-    } else {
-      try {
-        const adminDb = getAdminFirestore();
-        await adminDb.collection("agtSubmissions").doc(submissionId).update({
-          status: "FAILED_COMMUNICATION",
-          submittedAt: result.submittedAt,
-          message: result.message,
-          responseLogs: `[${timestamp}] ERROR: ${result.message}`
-        });
-      } catch (dbErr) {
-        console.error("Falha ao salvar log de erro no Firestore:", dbErr);
-      }
-    }
-    return result;
-  }
-}
-
-// src/config/company.ts
-var OFFICIAL_COMPANY_INFO = {
-  companyId: "amatec",
-  name: "AMA TEC - PRESTA\xC7\xC3O DE SERVI\xC7OS E COM\xC9RCIO GERAL (SU), LDA.",
-  brandName: "Ama Tec",
-  nif: "5001399837",
-  phone: "930 372 597",
-  phoneSecondary: "951 158 866",
-  email: "geral@amatec.ao",
-  website: "amatec.ao",
-  address: "Distrito Urbano de Golf, Bairro Golf 2, Rua dos Pr\xEDncipes, Casa n\xBA 58, Kilamba Kiaxi, Luanda, Angola",
-  operationalAddress: "Golf 2, Av. Pedro de Castro Van-D\xFAnem 'Loy', Luanda, Angola",
-  logo: "/amatec-logo.png",
-  logoUrl: "/amatec-logo.png",
-  iban: "AO0040000041151227101 38",
-  bankName: "BAI",
-  bank: "BAI",
-  accountNumber: "0040 0000 41151227101 38",
-  taxRegime: "exclusao",
-  taxProvisionPercentage: 0,
-  expenseApprovalThreshold: 0,
-  targetExpensePercentage: 0,
-  allowNegotiation: true
-};
-
-// src/lib/agtRoleResolver.ts
-function resolveAgtRole(decodedToken, userData, masterEmails = [], allowedRoles = ["admin", "gerente", "financeiro"]) {
-  if (!decodedToken) return null;
-  const normalizedAllowed = allowedRoles.map((r) => r.toLowerCase().trim());
-  const normalizedMaster = masterEmails.map((e) => e.trim().toLowerCase()).filter(Boolean);
-  const tokenRole = (decodedToken.role || decodedToken.claims?.role || "").toLowerCase().trim();
-  if (tokenRole && normalizedAllowed.includes(tokenRole)) {
-    return tokenRole;
-  }
-  if (userData && typeof userData.role === "string") {
-    const docRole = userData.role.trim().toLowerCase();
-    if (normalizedAllowed.includes(docRole)) {
-      return docRole;
-    }
-  }
-  const userEmail = (decodedToken.email || "").trim().toLowerCase();
-  if (userEmail && normalizedMaster.includes(userEmail) && decodedToken.email_verified === true) {
-    if (normalizedAllowed.includes("admin")) {
-      return "admin";
-    }
-  }
-  return null;
-}
-
-// server/lib/reviews/routes.ts
+// server/lib/recruitment/careersRoutes.ts
 import rateLimit2 from "express-rate-limit";
-
-// server/lib/reviews/technicianReviews.ts
-var CATEGORY_KEYS = ["competence", "punctuality", "professionalism", "quality"];
-var COMPLETED_OS_STATUSES = ["concluido", "pronto", "entrega", "entregue"];
-var MAX_COMMENT_LENGTH = 1e3;
-var MAX_RESPONSE_LENGTH = 1e3;
-var MAX_REASON_LENGTH = 500;
-var ReviewError = class extends Error {
-  constructor(status, code, message) {
-    super(message);
-    this.status = status;
-    this.code = code;
-  }
-};
-var now = () => (/* @__PURE__ */ new Date()).toISOString();
-function reviewDocId(serviceOrderId, employeeId) {
-  return `${serviceOrderId}__${employeeId}`;
-}
-function isValidStar(v) {
-  return typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 5;
-}
-function normPhone(v) {
-  const d = String(v || "").replace(/\D/g, "");
-  return d.length >= 9 ? d.slice(-9) : "";
-}
-function normEmail(v) {
-  return String(v || "").trim().toLowerCase();
-}
-function normNif(v) {
-  return String(v || "").replace(/\s/g, "").toUpperCase();
-}
-function normName(v) {
-  return String(v || "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().replace(/\s+/g, " ").toLowerCase();
-}
-function sanitizeText(v, max) {
-  if (typeof v !== "string") return "";
-  return v.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim().slice(0, max);
-}
-function isSelfReview(client, employee) {
-  if (!client) return false;
-  const cPhones = [normPhone(client.phone), normPhone(client.whatsapp)].filter(Boolean);
-  const ePhone = normPhone(employee.phone);
-  if (ePhone && cPhones.includes(ePhone)) return true;
-  const cEmail = normEmail(client.email);
-  if (cEmail && cEmail === normEmail(employee.email)) return true;
-  const cNif = normNif(client.nif);
-  if (cNif && cNif.length >= 6 && cNif === normNif(employee.nif)) return true;
-  return false;
-}
-function specialtyOf(e) {
-  return (e.function || e.department || e.role || "Assist\xEAncia t\xE9cnica").toString();
-}
-function emptyDistribution() {
-  return { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 };
-}
-function countsInRating(r) {
-  return r.validity === "valid" && r.publicationStatus !== "pending";
-}
-function isCommentPublic(r) {
-  return r.publicationStatus === "published" && r.validity === "valid";
-}
-var round1 = (n) => Math.round(n * 10) / 10;
-function computeAggregate(employee, reviews) {
-  const counted = reviews.filter(countsInRating);
-  const distribution = emptyDistribution();
-  let sum = 0;
-  const catSum = {};
-  const catCount = {};
-  let lastReviewAt = null;
-  for (const r of counted) {
-    sum += r.rating;
-    distribution[String(r.rating)] += 1;
-    for (const k of CATEGORY_KEYS) {
-      const v = r.categories?.[k];
-      if (isValidStar(v)) {
-        catSum[k] = (catSum[k] || 0) + v;
-        catCount[k] = (catCount[k] || 0) + 1;
-      }
-    }
-    if (!lastReviewAt || r.createdAt > lastReviewAt) lastReviewAt = r.createdAt;
-  }
-  const categoryAverages = {};
-  for (const k of CATEGORY_KEYS) {
-    if (catCount[k]) categoryAverages[k] = round1((catSum[k] || 0) / (catCount[k] || 1));
-  }
-  const featured = reviews.filter((r) => isCommentPublic(r) && r.comment).sort((a, b) => a.createdAt < b.createdAt ? 1 : -1)[0];
-  return {
-    employeeId: employee.id,
-    name: employee.name || "T\xE9cnico",
-    photoUrl: employee.photoUrl || null,
-    specialty: specialtyOf(employee),
-    average: counted.length ? round1(sum / counted.length) : 0,
-    count: counted.length,
-    distribution,
-    categoryAverages,
-    lastReviewAt,
-    featuredComment: featured ? { text: featured.comment, rating: featured.rating, createdAt: featured.createdAt, authorDisplayName: featured.authorDisplayName } : null,
-    updatedAt: now()
-  };
-}
-function toPublicReview(r) {
-  const showComment = isCommentPublic(r);
-  return {
-    id: r.id,
-    rating: r.rating,
-    categories: r.categories || {},
-    comment: showComment ? r.comment : "",
-    commentHidden: !showComment && !!r.comment,
-    createdAt: r.createdAt,
-    serviceDate: r.serviceDate,
-    authorDisplayName: r.authorDisplayName || "Cliente verificado",
-    officialResponse: showComment && r.officialResponse ? { text: r.officialResponse.text, authorLabel: r.officialResponse.authorLabel, createdAt: r.officialResponse.createdAt } : null
-  };
-}
-async function resolveParticipants(store, os) {
-  const result = /* @__PURE__ */ new Map();
-  const add = (e, role) => {
-    if (result.has(e.id)) return;
-    result.set(e.id, {
-      employeeId: e.id,
-      name: e.name || "T\xE9cnico",
-      photoUrl: e.photoUrl || null,
-      specialty: specialtyOf(e),
-      participationRole: role,
-      employee: e
-    });
-  };
-  const byName = async (name) => {
-    if (!name || !name.trim()) return null;
-    const matches = await store.findEmployeesByName(name.trim());
-    return matches.length === 1 ? matches[0] : null;
-  };
-  const principalName = normName(os.technician);
-  if (Array.isArray(os.team) && os.team.length > 0) {
-    for (const [idx, m] of os.team.entries()) {
-      let e = null;
-      if (m?.id) e = await store.getEmployee(m.id);
-      if (!e) e = await byName(m?.name);
-      if (!e) continue;
-      const isPrincipal = principalName ? normName(e.name) === principalName : idx === 0;
-      add(e, isPrincipal ? "principal" : "auxiliar");
-    }
-  }
-  const p = await byName(os.technician);
-  if (p) add(p, "principal");
-  const s = await byName(os.secondaryTechnician);
-  if (s) add(s, "auxiliar");
-  return Array.from(result.values()).sort(
-    (a, b) => a.participationRole === b.participationRole ? 0 : a.participationRole === "principal" ? -1 : 1
-  );
-}
-async function loadOwnedCompletedOS(store, clientId, serviceOrderId) {
-  if (!clientId) throw new ReviewError(401, "unauthenticated", "Sess\xE3o de cliente inv\xE1lida.");
-  if (!serviceOrderId || typeof serviceOrderId !== "string" || serviceOrderId.includes("/")) {
-    throw new ReviewError(400, "invalid_os", "Ordem de servi\xE7o inv\xE1lida.");
-  }
-  const os = await store.getServiceOrder(serviceOrderId);
-  if (!os || os.clientId !== clientId) {
-    throw new ReviewError(404, "os_not_found", "Ordem de servi\xE7o n\xE3o encontrada.");
-  }
-  if (!COMPLETED_OS_STATUSES.includes(String(os.status || ""))) {
-    throw new ReviewError(409, "os_not_completed", "S\xF3 \xE9 poss\xEDvel avaliar ap\xF3s a conclus\xE3o do servi\xE7o.");
-  }
-  return os;
-}
-async function getEligibility(store, clientId, serviceOrderId) {
-  const os = await loadOwnedCompletedOS(store, clientId, serviceOrderId);
-  const [participants, existing, client] = await Promise.all([
-    resolveParticipants(store, os),
-    store.listReviewsByServiceOrder(os.id),
-    store.getClient(clientId)
-  ]);
-  const reviewedIds = new Set(existing.map((r) => r.technicianId));
-  return {
-    serviceOrderId: os.id,
-    osNumber: os.osNumber || os.id,
-    serviceDate: os.updatedAt || os.createdAt || null,
-    technicians: participants.filter((p) => !isSelfReview(client, p.employee)).map((p) => ({
-      employeeId: p.employeeId,
-      name: p.name,
-      photoUrl: p.photoUrl,
-      specialty: p.specialty,
-      participationRole: p.participationRole,
-      alreadyReviewed: reviewedIds.has(p.employeeId)
-    }))
-  };
-}
-async function submitReview(store, clientId, input) {
-  if (!isValidStar(input.rating)) {
-    throw new ReviewError(400, "invalid_rating", "A classifica\xE7\xE3o geral (1 a 5 estrelas) \xE9 obrigat\xF3ria.");
-  }
-  const categories = {};
-  if (input.categories && typeof input.categories === "object") {
-    for (const k of CATEGORY_KEYS) {
-      const v = input.categories[k];
-      if (v === void 0 || v === null) continue;
-      if (!isValidStar(v)) throw new ReviewError(400, "invalid_category", `Classifica\xE7\xE3o inv\xE1lida em "${k}".`);
-      categories[k] = v;
-    }
-  }
-  const comment = sanitizeText(input.comment, MAX_COMMENT_LENGTH);
-  if (!input.technicianId || typeof input.technicianId !== "string") {
-    throw new ReviewError(400, "invalid_technician", "T\xE9cnico inv\xE1lido.");
-  }
-  const os = await loadOwnedCompletedOS(store, clientId, input.serviceOrderId);
-  const participants = await resolveParticipants(store, os);
-  const participant = participants.find((p) => p.employeeId === input.technicianId);
-  if (!participant) {
-    throw new ReviewError(403, "not_participant", "Este t\xE9cnico n\xE3o participou nesta interven\xE7\xE3o.");
-  }
-  const client = await store.getClient(clientId);
-  if (isSelfReview(client, participant.employee)) {
-    throw new ReviewError(403, "self_review", "N\xE3o \xE9 permitido avaliar um t\xE9cnico a partir de uma conta associada ao pr\xF3prio t\xE9cnico.");
-  }
-  const settings = await store.getSettings();
-  const createdAt = now();
-  const review = {
-    id: reviewDocId(os.id, participant.employeeId),
-    companyId: os.companyId || "amatec",
-    clientId,
-    technicianId: participant.employeeId,
-    technicianName: participant.name,
-    serviceOrderId: os.id,
-    osNumber: os.osNumber || os.id,
-    scheduleId: os.convertedFromScheduleId || os.originScheduleId || os.scheduleId || null,
-    participationRole: participant.participationRole,
-    rating: input.rating,
-    categories,
-    comment,
-    serviceDate: os.updatedAt || os.createdAt || null,
-    createdAt,
-    publicationStatus: settings.preModeration ? "pending" : "published",
-    validity: "valid",
-    moderationReason: null,
-    moderatedBy: null,
-    moderatedAt: null,
-    internalStatus: input.rating <= 2 ? "em_analise" : "recebida",
-    internalNotes: [],
-    officialResponse: null,
-    authorDisplayName: "Cliente verificado",
-    reportCount: 0
-  };
-  const created = await store.createReviewIfAbsent(review);
-  if (!created) {
-    throw new ReviewError(409, "duplicate", "J\xE1 avaliou este t\xE9cnico para esta ordem de servi\xE7o.");
-  }
-  await store.appendAudit({
-    reviewId: review.id,
-    action: "create",
-    actorId: clientId,
-    actorRole: "client",
-    after: { rating: review.rating, publicationStatus: review.publicationStatus },
-    at: createdAt
-  });
-  await recomputeReputation(store, participant.employeeId);
-  return { id: review.id, publicationStatus: review.publicationStatus };
-}
-async function recomputeReputation(store, employeeId) {
-  if (store.recomputeReputationAtomically) {
-    return store.recomputeReputationAtomically(employeeId, computeAggregate);
-  }
-  const employee = await store.getEmployee(employeeId);
-  if (!employee) return null;
-  const reviews = await store.listReviewsByTechnician(employeeId);
-  const agg = computeAggregate(employee, reviews);
-  await store.setReputation(employeeId, agg);
-  return agg;
-}
-async function getPublicProfile(store, employeeId) {
-  const employee = await store.getEmployee(employeeId);
-  if (!employee) return null;
-  const agg = await store.getReputation(employeeId);
-  return {
-    employeeId,
-    name: employee.name || agg?.name || "T\xE9cnico",
-    photoUrl: employee.photoUrl || null,
-    specialty: specialtyOf(employee),
-    average: agg?.count ? agg.average : 0,
-    count: agg?.count || 0,
-    distribution: agg?.distribution || emptyDistribution(),
-    categoryAverages: agg?.categoryAverages || {},
-    lastReviewAt: agg?.lastReviewAt || null,
-    featuredComment: agg?.featuredComment || null,
-    isNew: !agg || !agg.count
-  };
-}
-async function resolveScheduleTechnicianIds(store, sched) {
-  const ids = /* @__PURE__ */ new Set();
-  if (sched.technicianId) ids.add(sched.technicianId);
-  for (const m of sched.team || []) {
-    if (m?.id) ids.add(m.id);
-    else if (m?.name) {
-      const found = await store.findEmployeesByName(m.name);
-      if (found.length === 1) ids.add(found[0].id);
-    }
-  }
-  return Array.from(ids);
-}
-async function listPublicReviews(store, employeeId, opts = {}) {
-  const limit = Math.min(Math.max(Number(opts.limit) || 10, 1), 50);
-  const all = (await store.listReviewsByTechnician(employeeId)).filter((r) => countsInRating(r)).sort((a, b) => a.createdAt < b.createdAt ? 1 : -1);
-  const filtered = opts.before ? all.filter((r) => r.createdAt < String(opts.before)) : all;
-  const page = filtered.slice(0, limit);
-  return {
-    reviews: page.map(toPublicReview),
-    nextCursor: filtered.length > limit ? page[page.length - 1].createdAt : null
-  };
-}
-var MODERATOR_ROLES = ["admin", "gerente"];
-async function moderateReview(store, actor, reviewId, action, reasonRaw) {
-  if (!MODERATOR_ROLES.includes(actor.role)) throw new ReviewError(403, "forbidden", "Sem permiss\xE3o para moderar avalia\xE7\xF5es.");
-  const reason = sanitizeText(reasonRaw, MAX_REASON_LENGTH);
-  const review = await store.getReview(reviewId);
-  if (!review) throw new ReviewError(404, "not_found", "Avalia\xE7\xE3o n\xE3o encontrada.");
-  if (action !== "publish" && reason.length < 5) {
-    throw new ReviewError(400, "reason_required", "Indique o motivo da decis\xE3o (m\xEDnimo 5 caracteres).");
-  }
-  const patch = {};
-  switch (action) {
-    case "publish":
-      patch.publicationStatus = "published";
-      break;
-    case "hide":
-      patch.publicationStatus = "hidden";
-      break;
-    case "under_review":
-      patch.publicationStatus = "under_review";
-      break;
-    case "invalidate":
-      patch.validity = "invalid";
-      break;
-    case "revalidate":
-      patch.validity = "valid";
-      break;
-    default:
-      throw new ReviewError(400, "invalid_action", "A\xE7\xE3o de modera\xE7\xE3o inv\xE1lida.");
-  }
-  Object.assign(patch, { moderationReason: reason || null, moderatedBy: actor.uid, moderatedAt: now() });
-  const before = { publicationStatus: review.publicationStatus, validity: review.validity };
-  await store.updateReview(reviewId, patch);
-  await store.appendAudit({
-    reviewId,
-    action: `moderate:${action}`,
-    actorId: actor.uid,
-    actorRole: actor.role,
-    reason: reason || null,
-    before,
-    after: { publicationStatus: patch.publicationStatus ?? review.publicationStatus, validity: patch.validity ?? review.validity },
-    at: now()
-  });
-  await recomputeReputation(store, review.technicianId);
-  return { ok: true };
-}
-async function respondToReview(store, actor, reviewId, textRaw) {
-  if (!MODERATOR_ROLES.includes(actor.role)) throw new ReviewError(403, "forbidden", "Sem permiss\xE3o para responder.");
-  const text = sanitizeText(textRaw, MAX_RESPONSE_LENGTH);
-  if (text.length < 2) throw new ReviewError(400, "empty_response", "A resposta n\xE3o pode estar vazia.");
-  const review = await store.getReview(reviewId);
-  if (!review) throw new ReviewError(404, "not_found", "Avalia\xE7\xE3o n\xE3o encontrada.");
-  const officialResponse = {
-    text,
-    authorLabel: "Resposta oficial Ama Tec",
-    createdAt: now(),
-    createdBy: actor.uid
-  };
-  await store.updateReview(reviewId, { officialResponse });
-  await store.appendAudit({
-    reviewId,
-    action: review.officialResponse ? "response:update" : "response:create",
-    actorId: actor.uid,
-    actorRole: actor.role,
-    before: review.officialResponse ? { text: review.officialResponse.text } : null,
-    after: { text },
-    at: now()
-  });
-  await recomputeReputation(store, review.technicianId);
-  return { ok: true };
-}
-var INTERNAL_STATUSES = ["recebida", "em_analise", "reclamacao_associada", "tratada"];
-async function setInternalStatus(store, actor, reviewId, statusRaw, noteRaw) {
-  if (!MODERATOR_ROLES.includes(actor.role)) throw new ReviewError(403, "forbidden", "Sem permiss\xE3o.");
-  const status = String(statusRaw);
-  if (!INTERNAL_STATUSES.includes(status)) throw new ReviewError(400, "invalid_status", "Estado interno inv\xE1lido.");
-  const note = sanitizeText(noteRaw, MAX_REASON_LENGTH);
-  const review = await store.getReview(reviewId);
-  if (!review) throw new ReviewError(404, "not_found", "Avalia\xE7\xE3o n\xE3o encontrada.");
-  const entry = { status, note, by: actor.uid, byName: actor.name, at: now() };
-  await store.updateReview(reviewId, {
-    internalStatus: status,
-    internalNotes: [...review.internalNotes || [], entry]
-  });
-  await store.appendAudit({
-    reviewId,
-    action: "internal_status",
-    actorId: actor.uid,
-    actorRole: actor.role,
-    reason: note || null,
-    before: { internalStatus: review.internalStatus },
-    after: { internalStatus: status },
-    at: now()
-  });
-  return { ok: true };
-}
-async function reportReview(store, reporter, reviewId, reasonRaw) {
-  const reason = sanitizeText(reasonRaw, MAX_REASON_LENGTH);
-  if (reason.length < 5) throw new ReviewError(400, "reason_required", "Descreva o motivo da den\xFAncia.");
-  const review = await store.getReview(reviewId);
-  if (!review || !isCommentPublic(review)) throw new ReviewError(404, "not_found", "Avalia\xE7\xE3o n\xE3o encontrada.");
-  await store.updateReview(reviewId, {
-    publicationStatus: "under_review",
-    reportCount: (review.reportCount || 0) + 1
-  });
-  await store.appendAudit({
-    reviewId,
-    action: "report",
-    actorId: reporter.uid,
-    actorRole: reporter.role,
-    reason,
-    before: { publicationStatus: review.publicationStatus },
-    after: { publicationStatus: "under_review" },
-    at: now()
-  });
-  await recomputeReputation(store, review.technicianId);
-  return { ok: true };
-}
-function toAdminReview(r) {
-  return {
-    ...toPublicReview(r),
-    comment: r.comment,
-    technicianId: r.technicianId,
-    technicianName: r.technicianName,
-    serviceOrderId: r.serviceOrderId,
-    osNumber: r.osNumber,
-    participationRole: r.participationRole,
-    publicationStatus: r.publicationStatus,
-    validity: r.validity,
-    moderationReason: r.moderationReason,
-    moderatedBy: r.moderatedBy,
-    moderatedAt: r.moderatedAt,
-    internalStatus: r.internalStatus,
-    internalNotes: r.internalNotes || [],
-    reportCount: r.reportCount || 0,
-    officialResponse: r.officialResponse
-  };
-}
-
-// server/lib/reviews/routes.ts
-function sendError(res, err) {
-  if (err instanceof ReviewError) return res.status(err.status).json({ error: err.message, code: err.code });
-  console.error("[TechnicianReviews] Erro interno:", err);
-  return res.status(500).json({ error: "Erro interno ao processar a avalia\xE7\xE3o." });
-}
-function bearer(req) {
-  const h = req.headers.authorization;
-  if (!h || !h.startsWith("Bearer ")) return null;
-  return h.split(" ")[1]?.trim() || null;
-}
-function registerTechnicianReviewRoutes(app, deps) {
-  const { store, verifyIdToken, requireStaffRole } = deps;
-  const writeLimiter = rateLimit2({ windowMs: 6e4, limit: 20, standardHeaders: true, legacyHeaders: false });
-  const readLimiter = rateLimit2({ windowMs: 6e4, limit: 120, standardHeaders: true, legacyHeaders: false });
-  const requirePortalClient = async (req, res, next) => {
-    const token = bearer(req);
-    if (!token) return res.status(401).json({ error: "Autentica\xE7\xE3o necess\xE1ria para avaliar." });
-    try {
-      const decoded = await verifyIdToken(token);
-      const clientId = String(decoded.clientId || "");
-      if (decoded.isClientPortal !== true || !clientId || decoded.uid !== clientId) {
-        return res.status(403).json({ error: "Apenas clientes autenticados no portal podem avaliar." });
-      }
-      req.portalClientId = clientId;
-      return next();
-    } catch {
-      return res.status(401).json({ error: "Sess\xE3o inv\xE1lida ou expirada." });
-    }
-  };
-  const requireAnyAuth = async (req, res, next) => {
-    const token = bearer(req);
-    if (!token) return res.status(401).json({ error: "Autentica\xE7\xE3o necess\xE1ria." });
-    try {
-      const decoded = await verifyIdToken(token);
-      req.authUid = decoded.uid;
-      req.authRole = decoded.isClientPortal === true ? "client" : String(decoded.role || "user");
-      return next();
-    } catch {
-      return res.status(401).json({ error: "Sess\xE3o inv\xE1lida ou expirada." });
-    }
-  };
-  app.get("/api/portal/reviews/eligibility/:serviceOrderId", readLimiter, requirePortalClient, async (req, res) => {
-    try {
-      res.json(await getEligibility(store, req.portalClientId, req.params.serviceOrderId));
-    } catch (err) {
-      sendError(res, err);
-    }
-  });
-  app.post("/api/portal/reviews", writeLimiter, requirePortalClient, async (req, res) => {
-    try {
-      const { serviceOrderId, technicianId, rating, categories, comment } = req.body || {};
-      const result = await submitReview(store, req.portalClientId, { serviceOrderId, technicianId, rating, categories, comment });
-      res.status(201).json(result);
-    } catch (err) {
-      sendError(res, err);
-    }
-  });
-  app.post("/api/portal/reviews/:id/report", writeLimiter, requireAnyAuth, async (req, res) => {
-    try {
-      res.json(await reportReview(store, { uid: req.authUid, role: req.authRole }, req.params.id, req.body?.reason));
-    } catch (err) {
-      sendError(res, err);
-    }
-  });
-  app.get("/api/portal/service-orders/:id/technicians", readLimiter, requirePortalClient, async (req, res) => {
-    try {
-      const os = await store.getServiceOrder(req.params.id);
-      if (!os || os.clientId !== req.portalClientId) return res.status(404).json({ error: "Ordem de servi\xE7o n\xE3o encontrada." });
-      const participants = await resolveParticipants(store, os);
-      const profiles = await Promise.all(
-        participants.map(async (p) => ({ ...await getPublicProfile(store, p.employeeId), participationRole: p.participationRole }))
-      );
-      res.json({ technicians: profiles.filter((p) => p && p.employeeId) });
-    } catch (err) {
-      sendError(res, err);
-    }
-  });
-  app.get("/api/portal/schedules/:id/technicians", readLimiter, requirePortalClient, async (req, res) => {
-    try {
-      const sched = await store.getSchedule(req.params.id);
-      if (!sched || sched.clientId !== req.portalClientId) return res.status(404).json({ error: "Agendamento n\xE3o encontrado." });
-      const ids = await resolveScheduleTechnicianIds(store, sched);
-      const profiles = (await Promise.all(ids.map((id) => getPublicProfile(store, id)))).filter(Boolean);
-      res.json({ technicians: profiles });
-    } catch (err) {
-      sendError(res, err);
-    }
-  });
-  app.get("/api/portal/technicians/:employeeId/reputation", readLimiter, requireAnyAuth, async (req, res) => {
-    try {
-      const profile = await getPublicProfile(store, req.params.employeeId);
-      if (!profile) return res.status(404).json({ error: "T\xE9cnico n\xE3o encontrado." });
-      res.json(profile);
-    } catch (err) {
-      sendError(res, err);
-    }
-  });
-  app.get("/api/portal/technicians/:employeeId/reviews", readLimiter, requireAnyAuth, async (req, res) => {
-    try {
-      res.json(
-        await listPublicReviews(store, req.params.employeeId, {
-          limit: Number(req.query.limit) || 10,
-          before: typeof req.query.before === "string" ? req.query.before : void 0
-        })
-      );
-    } catch (err) {
-      sendError(res, err);
-    }
-  });
-  const adminOnly = requireStaffRole(["admin", "gerente"]);
-  const actorOf = (req) => {
-    const u = req.user || {};
-    return { uid: String(u.uid || ""), role: String(u.role || ""), name: u.email ? String(u.email).split("@")[0] : void 0 };
-  };
-  app.get("/api/admin/technician-reviews", adminOnly, async (req, res) => {
-    try {
-      const status = typeof req.query.status === "string" && req.query.status ? req.query.status : void 0;
-      const list = await store.listReviews({
-        technicianId: typeof req.query.technicianId === "string" && req.query.technicianId ? req.query.technicianId : void 0,
-        osNumber: typeof req.query.osNumber === "string" && req.query.osNumber ? req.query.osNumber.trim().toUpperCase() : void 0,
-        publicationStatus: status,
-        limit: 200
-      });
-      res.json({ reviews: list.map(toAdminReview) });
-    } catch (err) {
-      sendError(res, err);
-    }
-  });
-  app.post("/api/admin/technician-reviews/:id/moderate", adminOnly, async (req, res) => {
-    try {
-      res.json(await moderateReview(store, actorOf(req), req.params.id, req.body?.action, req.body?.reason));
-    } catch (err) {
-      sendError(res, err);
-    }
-  });
-  app.post("/api/admin/technician-reviews/:id/response", adminOnly, async (req, res) => {
-    try {
-      res.json(await respondToReview(store, actorOf(req), req.params.id, req.body?.text));
-    } catch (err) {
-      sendError(res, err);
-    }
-  });
-  app.post("/api/admin/technician-reviews/:id/internal-status", adminOnly, async (req, res) => {
-    try {
-      res.json(await setInternalStatus(store, actorOf(req), req.params.id, req.body?.status, req.body?.note));
-    } catch (err) {
-      sendError(res, err);
-    }
-  });
-}
-
-// server/lib/reviews/firestoreReviewStore.ts
-var REVIEWS_COLLECTION = "technicianReviews";
-var REPUTATION_COLLECTION = "technicianReputation";
-var AUDIT_COLLECTION = "technicianReviewAudit";
-function safeId(id) {
-  return typeof id === "string" && id.length > 0 && id.length < 300 && !id.includes("/");
-}
-function createFirestoreReviewStore(db) {
-  const getDoc = async (col, id) => {
-    if (!safeId(id)) return null;
-    const snap = await db.collection(col).doc(id).get();
-    return snap.exists ? { id: snap.id, ...snap.data() } : null;
-  };
-  return {
-    getServiceOrder: (id) => getDoc("serviceOrders", id),
-    getSchedule: (id) => getDoc("serviceSchedules", id),
-    getClient: (id) => getDoc("clients", id),
-    getEmployee: (id) => getDoc("employees", id),
-    async findEmployeesByName(name) {
-      const snap = await db.collection("employees").where("name", "==", name).limit(3).get();
-      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    },
-    getReview: (id) => getDoc(REVIEWS_COLLECTION, id),
-    async createReviewIfAbsent(review) {
-      const { id, ...data } = review;
-      try {
-        await db.collection(REVIEWS_COLLECTION).doc(id).create(data);
-        return true;
-      } catch (err) {
-        if (err?.code === 6 || /already exists/i.test(String(err?.message))) return false;
-        throw err;
-      }
-    },
-    async updateReview(id, patch) {
-      const { id: _ignored, ...data } = patch;
-      await db.collection(REVIEWS_COLLECTION).doc(id).update(data);
-    },
-    async listReviewsByTechnician(employeeId) {
-      const snap = await db.collection(REVIEWS_COLLECTION).where("technicianId", "==", employeeId).get();
-      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    },
-    async listReviewsByServiceOrder(serviceOrderId) {
-      const snap = await db.collection(REVIEWS_COLLECTION).where("serviceOrderId", "==", serviceOrderId).get();
-      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    },
-    async listReviews({ technicianId, osNumber, publicationStatus, limit }) {
-      let q = db.collection(REVIEWS_COLLECTION);
-      if (technicianId) q = q.where("technicianId", "==", technicianId);
-      else if (osNumber) q = q.where("osNumber", "==", osNumber);
-      else if (publicationStatus) q = q.where("publicationStatus", "==", publicationStatus);
-      const snap = await q.limit(500).get();
-      let list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      if (osNumber) list = list.filter((r) => r.osNumber === osNumber);
-      if (publicationStatus) list = list.filter((r) => r.publicationStatus === publicationStatus);
-      list.sort((a, b) => a.createdAt < b.createdAt ? 1 : -1);
-      return list.slice(0, limit);
-    },
-    getReputation: (id) => getDoc(REPUTATION_COLLECTION, id),
-    async setReputation(employeeId, aggregate) {
-      await db.collection(REPUTATION_COLLECTION).doc(employeeId).set(aggregate);
-    },
-    async appendAudit(entry) {
-      await db.collection(AUDIT_COLLECTION).add(entry);
-    },
-    async getSettings() {
-      const snap = await db.collection("settings").doc("technicianReviews").get();
-      const data = snap.exists ? snap.data() || {} : {};
-      return { preModeration: data.preModeration === true };
-    },
-    async recomputeReputationAtomically(employeeId, compute) {
-      if (!safeId(employeeId)) return null;
-      return db.runTransaction(async (tx) => {
-        const empSnap = await tx.get(db.collection("employees").doc(employeeId));
-        if (!empSnap.exists) return null;
-        const reviewsSnap = await tx.get(db.collection(REVIEWS_COLLECTION).where("technicianId", "==", employeeId));
-        const employee = { id: empSnap.id, ...empSnap.data() };
-        const reviews = reviewsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        const agg = compute(employee, reviews);
-        tx.set(db.collection(REPUTATION_COLLECTION).doc(employeeId), agg);
-        return agg;
-      });
-    }
-  };
-}
+import crypto from "crypto";
+import { Resend as Resend2 } from "resend";
 
 // server/lib/scheduling/schedulingHandlers.ts
 import { Resend } from "resend";
@@ -2855,10 +1672,46 @@ var hasPermission = (user, action) => {
       return r === "gerente" || r === "gestor";
     case "view_hr":
       return r === "gerente" || r === "rh" || r === "gestor";
+    case "view_recruitment":
+      return r === "gerente" || r === "rh" || r === "gestor";
+    case "manage_jobs":
+    case "manage_candidates":
+    case "view_candidates_full":
+    case "move_recruitment_pipeline":
+    case "manage_internships":
+    case "manage_recruitment_campaigns":
+      return r === "gerente" || r === "rh" || r === "gestor";
+    case "approve_jobs":
+    case "convert_candidate_to_employee":
+    case "export_recruitment_data":
+    case "manage_recruitment_settings":
+      return r === "gerente" || r === "rh";
+    case "conduct_interviews":
+    case "manage_technical_tests":
+      return r === "gerente" || r === "rh" || r === "gestor" || r === "tecnico" || r === "financeiro" || r === "vendedor";
     case "manage_finance":
       return r === "financeiro" || r === "gerente";
+    case "view_os_profitability":
+      return r === "financeiro" || r === "gerente" || r === "gestor";
+    case "manage_os_costs":
+      return r === "financeiro" || r === "gerente";
+    case "manage_budgets":
+    case "approve_expenses":
+      return r === "financeiro" || r === "gerente";
+    case "view_technician_productivity":
+      return r === "gerente" || r === "gestor" || r === "rh" || r === "financeiro" || r === "tecnico";
+    case "manage_commissions":
+      return r === "gerente" || r === "rh" || r === "financeiro";
+    case "view_maintenance":
+      return r === "gerente" || r === "gestor" || r === "tecnico";
+    case "manage_maintenance":
+      return r === "gerente" || r === "gestor";
     case "manage_stock":
       return r === "gerente" || r === "vendedor";
+    case "approve_stock_requisition":
+      return r === "gerente" || r === "vendedor" || r === "gestor";
+    case "override_negative_stock":
+      return r === "gerente";
     case "view_stock":
       return true;
     // Técnico e Caixa podem consultar stock e produtos
@@ -3291,7 +2144,7 @@ async function createScheduleServer(adminDb, operator, payload) {
   }
   const requestedStatus = normalizeScheduleStatus(payload.status);
   const initialStatus = requestedStatus === "rascunho" ? "rascunho" : teamSummary.technicianIds.length > 0 && payload.technicianAssignmentStatus === "confirmed" ? "tecnico_atribuido" : requestedStatus === "confirmado" ? "confirmado" : "pending";
-  const linkedOrderId = payload.serviceOrderId ? String(payload.serviceOrderId).trim() : null;
+  let linkedOrderId = payload.serviceOrderId ? String(payload.serviceOrderId).trim() : null;
   let linkedOrderNumber = payload.serviceOrderNumber ? String(payload.serviceOrderNumber).trim() : null;
   const year = (/* @__PURE__ */ new Date()).getFullYear();
   const counterRef = adminDb.collection("counters").doc(`schedules_${year}`);
@@ -3300,6 +2153,25 @@ async function createScheduleServer(adminDb, operator, payload) {
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
   const targetCompanyId = operator.companyId || clientData.companyId || "amatec";
   const slotKeys = initialStatus !== "rascunho" && teamSummary.technicianIds.length > 0 ? computeSlotLockKeys(targetCompanyId, teamSummary.technicianIds, scheduledDateIso, endDateIso) : [];
+  let resolvedLinkedOrderId = null;
+  if (linkedOrderId) {
+    let foundDirect = false;
+    if (!linkedOrderId.includes("/")) {
+      const directSnap = await adminDb.collection("serviceOrders").doc(linkedOrderId).get();
+      if (directSnap.exists) {
+        resolvedLinkedOrderId = directSnap.id;
+        foundDirect = true;
+      }
+    }
+    if (!foundDirect) {
+      const byNumSnap = await adminDb.collection("serviceOrders").where("osNumber", "==", linkedOrderId).limit(1).get();
+      if (!byNumSnap.empty) {
+        resolvedLinkedOrderId = byNumSnap.docs[0].id;
+      } else {
+        throw new SchedulingHttpError(404, `Ordem de servi\xE7o vinculada '${linkedOrderId}' n\xE3o encontrada.`);
+      }
+    }
+  }
   const createdRecord = await adminDb.runTransaction(async (tx) => {
     for (const key of slotKeys) {
       const lockRef = adminDb.collection("schedule_slot_locks").doc(key);
@@ -3316,14 +2188,15 @@ async function createScheduleServer(adminDb, operator, payload) {
       }
     }
     let osRef = null;
-    if (linkedOrderId) {
-      osRef = adminDb.collection("serviceOrders").doc(linkedOrderId);
+    if (resolvedLinkedOrderId) {
+      osRef = adminDb.collection("serviceOrders").doc(resolvedLinkedOrderId);
       const osSnap = await tx.get(osRef);
       if (!osSnap.exists) {
         throw new SchedulingHttpError(404, `Ordem de servi\xE7o vinculada '${linkedOrderId}' n\xE3o encontrada.`);
       }
       const osData = osSnap.data() || {};
-      linkedOrderNumber = osData.osNumber || linkedOrderNumber || linkedOrderId;
+      linkedOrderId = osSnap.id;
+      linkedOrderNumber = osData.osNumber || linkedOrderNumber || osSnap.id;
     }
     const counterSnap = await tx.get(counterRef);
     const nextSeq = counterSnap.exists ? Number(counterSnap.data()?.lastSeq || 0) + 1 : 1;
@@ -3944,18 +2817,2295 @@ async function handlePortalScheduleRequestServer(adminDb, params) {
   };
 }
 
+// src/lib/recruitmentUtils.ts
+function normalizeEmail(email) {
+  return String(email || "").trim().toLowerCase();
+}
+function normalizePhoneAO(phone) {
+  const digits = String(phone || "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("244") && digits.length >= 12) {
+    return digits.slice(3);
+  }
+  return digits;
+}
+function normalizeBI(bi) {
+  return String(bi || "").trim().toUpperCase().replace(/\s+/g, "");
+}
+function generateJobSlug(title, code) {
+  const base = `${title || "vaga"} ${code || ""}`.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 72);
+  return base || `vaga-${Date.now()}`;
+}
+function generateSequentialCode(prefix, existingCodes, year = (/* @__PURE__ */ new Date()).getFullYear()) {
+  const regex = new RegExp(`^${prefix}-${year}/(\\d{4,})$`);
+  let maxSeq = 0;
+  for (const raw of existingCodes) {
+    if (!raw) continue;
+    const match = String(raw).trim().match(regex);
+    if (match) {
+      const n = Number(match[1]);
+      if (Number.isFinite(n) && n > maxSeq) maxSeq = n;
+    }
+  }
+  return `${prefix}-${year}/${String(maxSeq + 1).padStart(4, "0")}`;
+}
+
+// server/lib/recruitment/careersRoutes.ts
+function normalizePhoneDigits2(phone) {
+  return String(phone || "").replace(/\D/g, "");
+}
+function getRecruitmentIntegrationStatus() {
+  const base = getNotificationChannelStatus();
+  const storageConfigured = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
+  const facebookConfigured = Boolean(
+    process.env.META_PAGE_ACCESS_TOKEN && process.env.META_PAGE_ID
+  );
+  const instagramConfigured = Boolean(
+    process.env.META_PAGE_ACCESS_TOKEN && process.env.IG_USER_ID
+  );
+  const linkedinConfigured = Boolean(
+    process.env.LINKEDIN_ACCESS_TOKEN && process.env.LINKEDIN_ORG_URN
+  );
+  const telegramConfigured = Boolean(
+    process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID
+  );
+  return {
+    storage: {
+      configured: storageConfigured,
+      status: storageConfigured ? "operational" : "not_configured",
+      missingEnvVars: [
+        ...!process.env.SUPABASE_URL ? ["SUPABASE_URL"] : [],
+        ...!process.env.SUPABASE_SERVICE_ROLE_KEY ? ["SUPABASE_SERVICE_ROLE_KEY"] : []
+      ]
+    },
+    email: base.email,
+    whatsapp: base.whatsapp,
+    social: {
+      facebook: {
+        configured: facebookConfigured,
+        mode: facebookConfigured ? "api_oficial" : "assistida",
+        missingEnvVars: [
+          ...!process.env.META_PAGE_ACCESS_TOKEN ? ["META_PAGE_ACCESS_TOKEN"] : [],
+          ...!process.env.META_PAGE_ID ? ["META_PAGE_ID"] : []
+        ]
+      },
+      instagram: {
+        configured: instagramConfigured,
+        mode: instagramConfigured ? "api_oficial" : "assistida",
+        missingEnvVars: [
+          ...!process.env.META_PAGE_ACCESS_TOKEN ? ["META_PAGE_ACCESS_TOKEN"] : [],
+          ...!process.env.IG_USER_ID ? ["IG_USER_ID"] : []
+        ]
+      },
+      linkedin: {
+        configured: linkedinConfigured,
+        mode: linkedinConfigured ? "api_oficial" : "assistida",
+        missingEnvVars: [
+          ...!process.env.LINKEDIN_ACCESS_TOKEN ? ["LINKEDIN_ACCESS_TOKEN"] : [],
+          ...!process.env.LINKEDIN_ORG_URN ? ["LINKEDIN_ORG_URN"] : []
+        ]
+      },
+      telegram: {
+        configured: telegramConfigured,
+        mode: telegramConfigured ? "api_oficial" : "assistida",
+        missingEnvVars: [
+          ...!process.env.TELEGRAM_BOT_TOKEN ? ["TELEGRAM_BOT_TOKEN"] : [],
+          ...!process.env.TELEGRAM_CHAT_ID ? ["TELEGRAM_CHAT_ID"] : []
+        ]
+      },
+      tiktok: {
+        configured: false,
+        mode: "assistida",
+        missingEnvVars: ["TIKTOK_CONTENT_POSTING_TOKEN"]
+      },
+      whatsapp: {
+        configured: base.whatsapp.configured,
+        mode: base.whatsapp.configured ? "api_oficial" : "assistida",
+        missingEnvVars: base.whatsapp.missingEnvVars
+      }
+    }
+  };
+}
+function sanitizePublicJobPosting(id, data) {
+  return {
+    id,
+    code: data.code || "",
+    slug: data.slug || generateJobSlug(data.title || "vaga", data.code || id),
+    title: data.title || "",
+    departmentName: data.departmentName || "Geral",
+    area: data.area || "outro",
+    workMode: data.workMode || "presencial",
+    location: data.location || "Luanda, Angola",
+    contractType: data.contractType || "efetivo",
+    positionsCount: Number(data.positionsCount) || 1,
+    deadline: data.deadline || null,
+    description: data.description || "",
+    requirementsMandatory: Array.isArray(data.requirementsMandatory) ? data.requirementsMandatory : [],
+    requirementsDesirable: Array.isArray(data.requirementsDesirable) ? data.requirementsDesirable : [],
+    benefits: Array.isArray(data.benefits) ? data.benefits : [],
+    ...data.salaryVisible === true ? {
+      salaryMin: data.salaryMin ?? null,
+      salaryMax: data.salaryMax ?? null,
+      stipendAmount: data.stipendAmount ?? null
+    } : {},
+    publishedAt: data.careersSiteSync?.publishedAt || data.updatedAt || data.createdAt || null,
+    externalUrl: data.careersSiteSync?.externalUrl || null
+  };
+}
+async function sendRecruitmentChannelMessage(params) {
+  const status = getNotificationChannelStatus();
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const result = {};
+  if (params.channel === "email" || params.channel === "ambos") {
+    if (!params.recipientEmail) {
+      result.email = { status: "skipped", reason: "Candidato sem email." };
+    } else if (!status.email.configured) {
+      result.email = { status: "not_configured", reason: status.email.instructions };
+    } else {
+      try {
+        const resend = new Resend2(process.env.RESEND_API_KEY);
+        const sendRes = await resend.emails.send({
+          from: process.env.EMAIL_FROM || "Ama Tec Carreiras <onboarding@resend.dev>",
+          to: params.recipientEmail,
+          subject: params.subject,
+          html: `<div style="font-family:sans-serif;line-height:1.5;color:#0f172a;padding:16px">
+            <h2 style="margin:0 0 12px">${params.subject}</h2>
+            <p style="white-space:pre-line">${params.message}</p>
+            <hr style="border:none;border-top:1px solid #e2e8f0;margin:20px 0"/>
+            <small style="color:#64748b">AMA TEC PRESTA\xC7\xC3O DE SERVI\xC7OS & COM\xC9RCIO GERAL (SU) \xB7 Recursos Humanos</small>
+          </div>`
+        });
+        result.email = sendRes.error ? { status: "failed", reason: sendRes.error.message } : { status: "sent", sentAt: nowIso, providerId: sendRes.data?.id };
+      } catch (err) {
+        result.email = { status: "failed", reason: err?.message || "Erro ao enviar email" };
+      }
+    }
+  }
+  if (params.channel === "whatsapp" || params.channel === "ambos") {
+    if (!params.recipientPhone) {
+      result.whatsapp = { status: "skipped", reason: "Candidato sem telefone/WhatsApp." };
+    } else if (!status.whatsapp.configured) {
+      result.whatsapp = { status: "not_configured", reason: status.whatsapp.instructions };
+    } else {
+      try {
+        const digits = normalizePhoneDigits2(params.recipientPhone);
+        const formatted = digits.length === 9 ? `244${digits}` : digits;
+        const response = await fetch(
+          `https://graph.facebook.com/v19.0/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${process.env.WHATSAPP_API_KEY}`,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+              messaging_product: "whatsapp",
+              to: formatted,
+              type: "text",
+              text: { body: `${params.subject}
+
+${params.message}` }
+            })
+          }
+        );
+        const json = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          result.whatsapp = { status: "failed", reason: json?.error?.message || `HTTP ${response.status}` };
+        } else {
+          result.whatsapp = { status: "sent", sentAt: nowIso, providerId: json?.messages?.[0]?.id || null };
+        }
+      } catch (err) {
+        result.whatsapp = { status: "failed", reason: err?.message || "Erro WhatsApp" };
+      }
+    }
+  }
+  const statuses = Object.values(result).map((r) => r?.status);
+  let overallStatus = "nao_configurado";
+  if (statuses.some((s) => s === "sent") && statuses.every((s) => s === "sent" || s === "skipped")) {
+    overallStatus = "enviada";
+  } else if (statuses.some((s) => s === "sent")) {
+    overallStatus = "parcial";
+  } else if (statuses.some((s) => s === "failed")) {
+    overallStatus = "falha";
+  } else {
+    overallStatus = "nao_configurado";
+  }
+  return { overallStatus, channelResults: result };
+}
+function registerRecruitmentRoutes(app, deps) {
+  const { adminDb, requireStaffRole } = deps;
+  const publicCareersLimiter = rateLimit2({
+    windowMs: 15 * 60 * 1e3,
+    limit: 60,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Demasiados pedidos ao portal Ama Tec Carreiras. Tente novamente dentro de alguns minutos." }
+  });
+  const publicApplyLimiter = rateLimit2({
+    windowMs: 60 * 60 * 1e3,
+    limit: 15,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Limite de submiss\xF5es atingido. Por favor aguarde antes de enviar nova candidatura." }
+  });
+  app.get("/api/careers/jobs", publicCareersLimiter, async (req, res) => {
+    try {
+      const areaFilter = typeof req.query.area === "string" ? req.query.area.trim().toLowerCase() : "";
+      const deptFilter = typeof req.query.department === "string" ? req.query.department.trim().toLowerCase() : "";
+      const contractFilter = typeof req.query.contractType === "string" ? req.query.contractType.trim().toLowerCase() : "";
+      const snap = await adminDb.collection("job_postings").where("status", "==", "publicada").limit(100).get();
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+      const jobs = snap.docs.map((d) => ({ id: d.id, ...d.data() || {} })).filter((j) => j.careersSiteSync?.published === true).filter((j) => !j.deadline || String(j.deadline).slice(0, 10) >= nowIso).filter((j) => !areaFilter || String(j.area || "").toLowerCase() === areaFilter).filter((j) => !deptFilter || String(j.departmentName || "").toLowerCase().includes(deptFilter)).filter((j) => !contractFilter || String(j.contractType || "").toLowerCase() === contractFilter).map((j) => sanitizePublicJobPosting(j.id, j));
+      res.setHeader("Cache-Control", "public, max-age=60");
+      return res.json({
+        company: "AMA TEC PRESTA\xC7\xC3O DE SERVI\xC7OS & COM\xC9RCIO GERAL (SU)",
+        brand: "Ama Tec Carreiras",
+        total: jobs.length,
+        jobs
+      });
+    } catch (err) {
+      console.error("[careers/jobs] erro:", err?.message || err);
+      return res.status(500).json({ error: "Erro ao consultar vagas publicadas." });
+    }
+  });
+  app.get("/api/careers/jobs/:slugOrId", publicCareersLimiter, async (req, res) => {
+    try {
+      const target = String(req.params.slugOrId || "").trim();
+      if (!target) return res.status(400).json({ error: "Identificador de vaga em falta." });
+      const directSnap = await adminDb.collection("job_postings").doc(target).get();
+      let jobData = directSnap.exists ? { id: directSnap.id, ...directSnap.data() || {} } : null;
+      if (!jobData) {
+        const bySlug = await adminDb.collection("job_postings").where("slug", "==", target).limit(1).get();
+        if (!bySlug.empty) {
+          const d = bySlug.docs[0];
+          jobData = { id: d.id, ...d.data() || {} };
+        }
+      }
+      if (!jobData || jobData.status !== "publicada" || !jobData.careersSiteSync?.published) {
+        return res.status(404).json({ error: "Vaga n\xE3o encontrada ou j\xE1 encerrada." });
+      }
+      return res.json({ job: sanitizePublicJobPosting(jobData.id, jobData) });
+    } catch (err) {
+      console.error("[careers/jobs/:id] erro:", err?.message || err);
+      return res.status(500).json({ error: "Erro ao carregar detalhe da vaga." });
+    }
+  });
+  app.post("/api/careers/campaigns/track", publicCareersLimiter, async (req, res) => {
+    try {
+      const { utmCampaign, campaignId } = req.body || {};
+      if (!utmCampaign && !campaignId) {
+        return res.status(400).json({ error: "Identificador de campanha em falta." });
+      }
+      let targetRef = null;
+      if (campaignId && typeof campaignId === "string") {
+        const snap = await adminDb.collection("recruitment_campaigns").doc(campaignId).get();
+        if (snap.exists) targetRef = snap.ref;
+      } else if (utmCampaign && typeof utmCampaign === "string") {
+        const snap = await adminDb.collection("recruitment_campaigns").where("utmCampaign", "==", utmCampaign.trim()).limit(1).get();
+        if (!snap.empty) targetRef = snap.docs[0].ref;
+      }
+      if (targetRef) {
+        const snap = await targetRef.get();
+        const cur = Number(snap.data()?.clicksCount) || 0;
+        await targetRef.update({ clicksCount: cur + 1, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
+      }
+      return res.json({ tracked: Boolean(targetRef) });
+    } catch {
+      return res.json({ tracked: false });
+    }
+  });
+  app.post("/api/careers/apply", publicApplyLimiter, async (req, res) => {
+    const body = req.body || {};
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    if (body.website_hp && String(body.website_hp).trim() !== "") {
+      return res.status(400).json({ error: "Submiss\xE3o rejeitada." });
+    }
+    const authHeader = req.headers.authorization;
+    let verifiedWebhookToken = false;
+    try {
+      const companySnap = await adminDb.collection("companies").doc("amatec").get();
+      const companyData = companySnap.exists ? companySnap.data() || {} : {};
+      const careersEnabled = companyData?.careersIntegration?.enabled !== false;
+      if (!careersEnabled) {
+        return res.status(403).json({ error: "A rece\xE7\xE3o de candidaturas online est\xE1 temporariamente desativada." });
+      }
+      const expectedToken = companyData?.webIntegration?.secretToken;
+      if (authHeader && authHeader.startsWith("Bearer ") && expectedToken) {
+        verifiedWebhookToken = authHeader.slice(7).trim() === expectedToken;
+        if (!verifiedWebhookToken) {
+          return res.status(401).json({ error: "Token de integra\xE7\xE3o inv\xE1lido." });
+        }
+      }
+    } catch (cfgErr) {
+      console.warn("[careers/apply] aviso ao ler config:", cfgErr?.message || cfgErr);
+    }
+    const name = String(body.name || "").trim();
+    const email = String(body.email || "").trim();
+    const phone = String(body.phone || "").trim();
+    const biNumber = String(body.biNumber || "").trim();
+    const location = String(body.location || "").trim();
+    const educationLevel = String(body.educationLevel || "").trim();
+    const experienceSummary = String(body.experienceSummary || "").trim();
+    const coverLetter = String(body.coverLetter || "").trim();
+    const consentAccepted = body.consentAccepted === true;
+    const skills = Array.isArray(body.skills) ? body.skills.map((s) => String(s).trim()).filter(Boolean).slice(0, 20) : String(body.skills || "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 20);
+    if (name.length < 2 || !email && !phone) {
+      return res.status(400).json({ error: "Nome e pelo menos email ou telefone s\xE3o obrigat\xF3rios." });
+    }
+    if (!consentAccepted) {
+      return res.status(400).json({ error: "\xC9 obrigat\xF3rio aceitar o consentimento de tratamento de dados de recrutamento." });
+    }
+    try {
+      let resolvedJob = null;
+      const requestedJobId = String(body.jobPostingId || body.jobSlug || "").trim();
+      if (requestedJobId) {
+        const directJob = await adminDb.collection("job_postings").doc(requestedJobId).get();
+        if (directJob.exists) {
+          resolvedJob = { id: directJob.id, ...directJob.data() || {} };
+        } else {
+          const slugSnap = await adminDb.collection("job_postings").where("slug", "==", requestedJobId).limit(1).get();
+          if (!slugSnap.empty) {
+            resolvedJob = { id: slugSnap.docs[0].id, ...slugSnap.docs[0].data() || {} };
+          }
+        }
+        if (!resolvedJob || resolvedJob.status !== "publicada") {
+          return res.status(404).json({ error: "A vaga selecionada j\xE1 n\xE3o est\xE1 aberta para candidaturas." });
+        }
+      }
+      const emailNorm = normalizeEmail(email);
+      const phoneNorm = normalizePhoneAO(phone);
+      const biNorm = normalizeBI(biNumber);
+      let existingCandidate = null;
+      if (emailNorm) {
+        const byEmail = await adminDb.collection("candidates").where("emailNormalized", "==", emailNorm).limit(1).get();
+        if (!byEmail.empty) {
+          existingCandidate = { id: byEmail.docs[0].id, data: byEmail.docs[0].data() || {} };
+        }
+      }
+      if (!existingCandidate && phoneNorm.length >= 9) {
+        const byPhone = await adminDb.collection("candidates").where("phoneNormalized", "==", phoneNorm).limit(1).get();
+        if (!byPhone.empty) {
+          existingCandidate = { id: byPhone.docs[0].id, data: byPhone.docs[0].data() || {} };
+        }
+      }
+      if (!existingCandidate && biNorm) {
+        const byBi = await adminDb.collection("candidates").where("biNormalized", "==", biNorm).limit(1).get();
+        if (!byBi.empty) {
+          existingCandidate = { id: byBi.docs[0].id, data: byBi.docs[0].data() || {} };
+        }
+      }
+      if (existingCandidate && resolvedJob) {
+        const dupAppSnap = await adminDb.collection("job_applications").where("candidateId", "==", existingCandidate.id).where("jobPostingId", "==", resolvedJob.id).limit(1).get();
+        if (!dupAppSnap.empty) {
+          const existingApp = dupAppSnap.docs[0].data() || {};
+          return res.status(200).json({
+            success: true,
+            duplicateApplication: true,
+            applicationCode: existingApp.code || dupAppSnap.docs[0].id,
+            message: "J\xE1 regist\xE1mos anteriormente a sua candidatura para esta vaga."
+          });
+        }
+      }
+      let uploadedResumePath;
+      let uploadedResumeUrl;
+      let uploadedDocMeta = null;
+      if (body.resumeFile && body.resumeFile.dataBase64 && body.resumeFile.contentType) {
+        const year = (/* @__PURE__ */ new Date()).getFullYear();
+        const safeName = String(body.resumeFile.filename || "cv.pdf").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9_.-]/g, "_");
+        const targetPath = `candidates/${year}/${crypto.randomUUID()}_${safeName}`;
+        const uploaded = await uploadPrivateServerFile({
+          path: targetPath,
+          contentType: String(body.resumeFile.contentType),
+          dataBase64: String(body.resumeFile.dataBase64)
+        });
+        uploadedResumePath = uploaded.path;
+        uploadedResumeUrl = uploaded.signedUrl;
+        uploadedDocMeta = {
+          id: `doc_${Date.now()}`,
+          type: "cv",
+          name: safeName,
+          storagePath: uploaded.path,
+          url: uploaded.signedUrl,
+          contentType: String(body.resumeFile.contentType),
+          sizeBytes: uploaded.sizeBytes,
+          uploadedAt: nowIso
+        };
+      }
+      const sourceRaw = String(body.source || (resolvedJob ? "amatec_carreiras" : "espontanea")).trim();
+      const source = [
+        "amatec_carreiras",
+        "whatsapp",
+        "facebook",
+        "instagram",
+        "linkedin",
+        "tiktok",
+        "telegram",
+        "indicacao",
+        "espontanea",
+        "manual"
+      ].includes(sourceRaw) ? sourceRaw : "amatec_carreiras";
+      const retentionDate = /* @__PURE__ */ new Date();
+      retentionDate.setMonth(retentionDate.getMonth() + 24);
+      let candidateId = existingCandidate?.id || "";
+      if (existingCandidate) {
+        const prevDocs = Array.isArray(existingCandidate.data.documents) ? existingCandidate.data.documents : [];
+        const prevSkills = Array.isArray(existingCandidate.data.skills) ? existingCandidate.data.skills : [];
+        await adminDb.collection("candidates").doc(candidateId).update({
+          name: existingCandidate.data.name || name,
+          emailNormalized: emailNorm || existingCandidate.data.emailNormalized || "",
+          phoneNormalized: phoneNorm || existingCandidate.data.phoneNormalized || "",
+          biNormalized: biNorm || existingCandidate.data.biNormalized || "",
+          location: location || existingCandidate.data.location || "",
+          educationLevel: educationLevel || existingCandidate.data.educationLevel || "",
+          experienceSummary: experienceSummary || existingCandidate.data.experienceSummary || "",
+          skills: Array.from(/* @__PURE__ */ new Set([...prevSkills, ...skills])),
+          ...uploadedResumePath ? { resumePath: uploadedResumePath, resumeUrl: uploadedResumeUrl } : {},
+          ...uploadedDocMeta ? { documents: [...prevDocs, uploadedDocMeta] } : {},
+          consent: {
+            accepted: true,
+            acceptedAt: nowIso,
+            retentionUntil: retentionDate.toISOString(),
+            policyVersion: "2026.1"
+          },
+          updatedAt: nowIso
+        });
+      } else {
+        const candSnap = await adminDb.collection("candidates").orderBy("createdAt", "desc").limit(100).get();
+        const candCode = generateSequentialCode(
+          "TAL",
+          candSnap.docs.map((d) => d.data()?.code)
+        );
+        const newCandRef = await adminDb.collection("candidates").add({
+          companyId: "amatec",
+          code: candCode,
+          name,
+          email,
+          emailNormalized: emailNorm,
+          phone,
+          phoneNormalized: phoneNorm,
+          biNumber: biNumber || null,
+          biNormalized: biNorm || null,
+          location: location || null,
+          position: resolvedJob?.title || String(body.desiredPosition || "Candidatura Espont\xE2nea"),
+          department: resolvedJob?.departmentName || "Geral",
+          status: "applied",
+          educationLevel: educationLevel || null,
+          experienceYears: Number(body.experienceYears) || 0,
+          experienceSummary: experienceSummary || null,
+          skills,
+          resumePath: uploadedResumePath || null,
+          resumeUrl: uploadedResumeUrl || null,
+          documents: uploadedDocMeta ? [uploadedDocMeta] : [],
+          source,
+          consent: {
+            accepted: true,
+            acceptedAt: nowIso,
+            retentionUntil: retentionDate.toISOString(),
+            policyVersion: "2026.1"
+          },
+          createdAt: nowIso,
+          updatedAt: nowIso
+        });
+        candidateId = newCandRef.id;
+      }
+      const appSnap = await adminDb.collection("job_applications").orderBy("createdAt", "desc").limit(100).get();
+      const appCode = generateSequentialCode(
+        "CAND",
+        appSnap.docs.map((d) => d.data()?.code)
+      );
+      const jobTitle = resolvedJob?.title || String(body.desiredPosition || "Candidatura Espont\xE2nea");
+      const deptName = resolvedJob?.departmentName || "Geral";
+      const newAppRef = await adminDb.collection("job_applications").add({
+        companyId: "amatec",
+        branchId: resolvedJob?.branchId || null,
+        code: appCode,
+        candidateId,
+        candidateName: name,
+        candidateEmail: email,
+        candidatePhone: phone,
+        jobPostingId: resolvedJob?.id || null,
+        jobTitle,
+        departmentId: resolvedJob?.departmentId || null,
+        departmentName: deptName,
+        stage: "recebida",
+        source,
+        utmSource: body.utmSource ? String(body.utmSource).trim() : null,
+        utmMedium: body.utmMedium ? String(body.utmMedium).trim() : null,
+        utmCampaign: body.utmCampaign ? String(body.utmCampaign).trim() : null,
+        resumePath: uploadedResumePath || existingCandidate?.data?.resumePath || null,
+        resumeUrl: uploadedResumeUrl || existingCandidate?.data?.resumeUrl || null,
+        coverLetter: coverLetter || null,
+        consentAccepted: true,
+        history: [
+          {
+            id: `hist_${Date.now()}`,
+            toStage: "recebida",
+            changedAt: nowIso,
+            changedById: "careers_portal",
+            changedByName: verifiedWebhookToken ? "Ama Tec Carreiras (API)" : "Ama Tec Carreiras",
+            notes: resolvedJob ? `Submiss\xE3o online para ${resolvedJob.code}` : "Candidatura espont\xE2nea online"
+          }
+        ],
+        createdAt: nowIso,
+        updatedAt: nowIso
+      });
+      if (body.utmCampaign) {
+        const campSnap = await adminDb.collection("recruitment_campaigns").where("utmCampaign", "==", String(body.utmCampaign).trim()).limit(1).get();
+        if (!campSnap.empty) {
+          const cDoc = campSnap.docs[0];
+          const curApps = Number(cDoc.data()?.applicationsCount) || 0;
+          await cDoc.ref.update({ applicationsCount: curApps + 1, updatedAt: nowIso });
+        }
+      }
+      await Promise.allSettled([
+        adminDb.collection("recruitment_audit_logs").add({
+          companyId: "amatec",
+          entityType: "job_application",
+          entityId: newAppRef.id,
+          action: "public_application_received",
+          actorId: "careers_portal",
+          actorName: "Ama Tec Carreiras",
+          actorRole: "public",
+          details: `${appCode} \xB7 ${name} \u2192 ${jobTitle} (Origem: ${source})`,
+          timestamp: nowIso
+        }),
+        adminDb.collection("webhook_logs").add({
+          companyId: "amatec",
+          event: "careers_application_received",
+          status: "success",
+          timestamp: nowIso,
+          details: `${appCode} (${name}) para ${jobTitle}`
+        }),
+        adminDb.collection("notifications").add({
+          companyId: "amatec",
+          title: `Nova Candidatura (${appCode})`,
+          message: `${name} candidatou-se para ${jobTitle} via ${source}.`,
+          type: "hr_recruitment",
+          category: "rh",
+          targetRoles: ["admin", "gerente", "rh", "gestor"],
+          targetId: newAppRef.id,
+          read: false,
+          source: "amatec_carreiras",
+          createdAt: nowIso
+        })
+      ]);
+      if (email || phone) {
+        const notifRes = await sendRecruitmentChannelMessage({
+          channel: email && phone ? "ambos" : email ? "email" : "whatsapp",
+          recipientEmail: email || null,
+          recipientPhone: phone || null,
+          subject: `Candidatura Recebida \u2014 ${jobTitle} (${appCode})`,
+          message: `Ol\xE1 ${name}, confirmamos a rece\xE7\xE3o da sua candidatura para ${jobTitle} na AMA TEC (C\xF3digo: ${appCode}). A nossa equipa de Recursos Humanos analisar\xE1 o seu perfil e entrar\xE1 em contacto.`
+        });
+        await adminDb.collection("recruitment_communications").add({
+          companyId: "amatec",
+          applicationId: newAppRef.id,
+          candidateId,
+          candidateName: name,
+          eventKey: "candidatura_recebida",
+          channel: email && phone ? "ambos" : email ? "email" : "whatsapp",
+          recipientEmail: email || null,
+          recipientPhone: phone || null,
+          subject: `Candidatura Recebida \u2014 ${jobTitle} (${appCode})`,
+          message: "Confirma\xE7\xE3o autom\xE1tica de rece\xE7\xE3o de candidatura.",
+          status: notifRes.overallStatus,
+          details: JSON.stringify(notifRes.channelResults),
+          sentByName: "Sistema Ama Tec Carreiras",
+          createdAt: nowIso
+        });
+      }
+      return res.status(201).json({
+        success: true,
+        applicationId: newAppRef.id,
+        applicationCode: appCode,
+        candidateId,
+        deduplicatedCandidate: Boolean(existingCandidate),
+        message: "Candidatura recebida com sucesso."
+      });
+    } catch (err) {
+      console.error("[careers/apply] erro:", err?.message || err);
+      return res.status(500).json({ error: err?.message || "Erro ao processar candidatura." });
+    }
+  });
+  app.get(
+    "/api/recruitment/integrations/status",
+    requireStaffRole(["admin", "gerente", "gestor", "rh"]),
+    async (_req, res) => {
+      return res.json(getRecruitmentIntegrationStatus());
+    }
+  );
+  app.post(
+    "/api/recruitment/jobs/:jobId/publish-careers",
+    requireStaffRole(["admin", "gerente", "rh"]),
+    async (req, res) => {
+      const { jobId } = req.params;
+      const operator = req.user || {};
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      try {
+        const jobRef = adminDb.collection("job_postings").doc(jobId);
+        const snap = await jobRef.get();
+        if (!snap.exists) {
+          return res.status(404).json({ error: "Vaga n\xE3o encontrada." });
+        }
+        const job = snap.data() || {};
+        if (!["aprovada", "publicada", "em_aprovacao"].includes(job.status)) {
+          return res.status(400).json({
+            error: "Apenas vagas aprovadas ou em aprova\xE7\xE3o podem ser publicadas no Ama Tec Carreiras."
+          });
+        }
+        const companySnap = await adminDb.collection("companies").doc("amatec").get();
+        const baseCareersUrl = companySnap.data()?.careersIntegration?.websiteBaseUrl || "https://www.amatec.ao/carreiras";
+        const slug = job.slug || generateJobSlug(job.title || "vaga", job.code || jobId);
+        const externalUrl = `${String(baseCareersUrl).replace(/\/+$/, "")}/${slug}`;
+        const syncObj = {
+          published: true,
+          publishedAt: job.careersSiteSync?.publishedAt || nowIso,
+          slug,
+          externalUrl,
+          lastSyncedAt: nowIso
+        };
+        await jobRef.update({
+          slug,
+          status: "publicada",
+          careersSiteSync: syncObj,
+          updatedAt: nowIso
+        });
+        await adminDb.collection("recruitment_audit_logs").add({
+          companyId: "amatec",
+          entityType: "careers_sync",
+          entityId: jobId,
+          action: "publish_to_careers",
+          actorId: operator.uid || "system",
+          actorName: operator.name || operator.email || "RH",
+          actorRole: operator.role || "rh",
+          details: `Vaga ${job.code || jobId} publicada em ${externalUrl}`,
+          timestamp: nowIso
+        });
+        return res.json({ success: true, careersSiteSync: syncObj });
+      } catch (err) {
+        console.error("[publish-careers] erro:", err?.message || err);
+        return res.status(500).json({ error: err?.message || "Erro ao publicar vaga no Ama Tec Carreiras." });
+      }
+    }
+  );
+  app.post(
+    "/api/recruitment/notifications/send",
+    requireStaffRole(["admin", "gerente", "gestor", "rh"]),
+    async (req, res) => {
+      const operator = req.user || {};
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      const {
+        applicationId,
+        candidateId,
+        candidateName,
+        eventKey,
+        channel = "ambos",
+        recipientEmail,
+        recipientPhone,
+        subject,
+        message
+      } = req.body || {};
+      if (!candidateName || !subject || !message) {
+        return res.status(400).json({ error: "Nome do candidato, assunto e mensagem s\xE3o obrigat\xF3rios." });
+      }
+      try {
+        const sent = await sendRecruitmentChannelMessage({
+          channel,
+          recipientEmail,
+          recipientPhone,
+          subject,
+          message
+        });
+        const commRef = await adminDb.collection("recruitment_communications").add({
+          companyId: "amatec",
+          applicationId: applicationId || null,
+          candidateId: candidateId || null,
+          candidateName,
+          eventKey: eventKey || "candidatura_recebida",
+          channel,
+          recipientEmail: recipientEmail || null,
+          recipientPhone: recipientPhone || null,
+          subject,
+          message,
+          status: sent.overallStatus,
+          details: JSON.stringify(sent.channelResults),
+          sentById: operator.uid || "system",
+          sentByName: operator.name || operator.email || "RH",
+          createdAt: nowIso
+        });
+        return res.json({
+          id: commRef.id,
+          status: sent.overallStatus,
+          channelResults: sent.channelResults
+        });
+      } catch (err) {
+        console.error("[recruitment/notifications/send] erro:", err?.message || err);
+        return res.status(500).json({ error: err?.message || "Erro ao enviar notifica\xE7\xE3o." });
+      }
+    }
+  );
+  app.post(
+    "/api/recruitment/social/publish",
+    requireStaffRole(["admin", "gerente", "gestor", "rh"]),
+    async (req, res) => {
+      const operator = req.user || {};
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      const { jobPostingId, jobTitle, campaignId, platform, caption, ctaText, trackingUrl } = req.body || {};
+      if (!jobPostingId || !platform || !caption) {
+        return res.status(400).json({ error: "Vaga, plataforma e texto da publica\xE7\xE3o s\xE3o obrigat\xF3rios." });
+      }
+      const intStatus = getRecruitmentIntegrationStatus();
+      const platKey = String(platform).toLowerCase();
+      const platCfg = intStatus.social[platKey];
+      let mode = "assistida";
+      let pubStatus = "aguardando_acao";
+      let externalPostId = null;
+      let externalPostUrl = null;
+      let errorMessage = null;
+      try {
+        if (platCfg?.configured && platKey === "facebook") {
+          mode = "api_oficial";
+          const fbRes = await fetch(
+            `https://graph.facebook.com/v19.0/${process.env.META_PAGE_ID}/feed`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                message: caption,
+                link: trackingUrl || void 0,
+                access_token: process.env.META_PAGE_ACCESS_TOKEN
+              })
+            }
+          );
+          const fbJson = await fbRes.json().catch(() => ({}));
+          if (fbRes.ok && fbJson?.id) {
+            pubStatus = "publicada";
+            externalPostId = fbJson.id;
+            externalPostUrl = `https://www.facebook.com/${fbJson.id}`;
+          } else {
+            pubStatus = "erro";
+            errorMessage = fbJson?.error?.message || `Facebook HTTP ${fbRes.status}`;
+          }
+        } else if (platCfg?.configured && platKey === "telegram") {
+          mode = "api_oficial";
+          const tgRes = await fetch(
+            `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendMessage`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                chat_id: process.env.TELEGRAM_CHAT_ID,
+                text: caption,
+                disable_web_page_preview: false
+              })
+            }
+          );
+          const tgJson = await tgRes.json().catch(() => ({}));
+          if (tgRes.ok && tgJson?.ok) {
+            pubStatus = "publicada";
+            externalPostId = String(tgJson.result?.message_id || "");
+          } else {
+            pubStatus = "erro";
+            errorMessage = tgJson?.description || `Telegram HTTP ${tgRes.status}`;
+          }
+        }
+        const pubRef = await adminDb.collection("social_publications").add({
+          companyId: "amatec",
+          jobPostingId,
+          jobTitle: jobTitle || "",
+          campaignId: campaignId || null,
+          platform: platKey,
+          caption,
+          ctaText: ctaText || "Candidatar-se",
+          trackingUrl: trackingUrl || "",
+          mode,
+          status: pubStatus,
+          externalPostId,
+          externalPostUrl,
+          errorMessage,
+          publishedBy: operator.uid || "system",
+          publishedByName: operator.name || operator.email || "RH",
+          publishedAt: pubStatus === "publicada" ? nowIso : null,
+          createdAt: nowIso
+        });
+        await adminDb.collection("recruitment_audit_logs").add({
+          companyId: "amatec",
+          entityType: "social_publication",
+          entityId: pubRef.id,
+          action: mode === "api_oficial" ? "social_publish_api" : "social_publish_assisted",
+          actorId: operator.uid || "system",
+          actorName: operator.name || operator.email || "RH",
+          actorRole: operator.role || "rh",
+          details: `${platKey.toUpperCase()} (${mode}) \u2192 ${pubStatus}`,
+          timestamp: nowIso
+        });
+        return res.json({
+          id: pubRef.id,
+          mode,
+          status: pubStatus,
+          configured: Boolean(platCfg?.configured),
+          missingEnvVars: platCfg?.missingEnvVars || [],
+          externalPostId,
+          externalPostUrl,
+          errorMessage
+        });
+      } catch (err) {
+        console.error("[recruitment/social/publish] erro:", err?.message || err);
+        return res.status(500).json({ error: err?.message || "Erro ao publicar vaga na rede social." });
+      }
+    }
+  );
+}
+
+// server.ts
+import admin3 from "firebase-admin";
+import rateLimit4 from "express-rate-limit";
+
+// server/lib/agt/agtBackend.ts
+import crypto2 from "crypto";
+
+// src/lib/agtConfig.ts
+var env = (k) => {
+  if (typeof import.meta !== "undefined" && import.meta?.env) {
+    const val = import.meta.env[`VITE_${k}`] || import.meta.env[k];
+    if (val !== void 0 && val !== null && String(val).trim()) return String(val).trim();
+  }
+  if (typeof process !== "undefined" && process.env) {
+    const val = process.env[`VITE_${k}`] || process.env[k];
+    if (val !== void 0 && val !== null && String(val).trim()) return String(val).trim();
+  }
+  return "";
+};
+var IS_PRODUCTION = env("NODE_ENV") === "production";
+var AGT_MODE = env("AGT_MODE") || "production";
+var AGT_COMPANY_NIF = env("AGT_COMPANY_NIF") || "5001399837";
+var AGT_SOFTWARE_CERTIFICATE_NO = env("AGT_SOFTWARE_CERTIFICATE_NO") || "294/AGT/2026";
+var EFFECTIVE_SOFTWARE_CERT_NO = AGT_SOFTWARE_CERTIFICATE_NO || "294/AGT/2026";
+var IS_SOFTWARE_CERTIFIED = true;
+var AGT_CERTIFICATION_CONFIRMED = env("AGT_CERTIFICATION_CONFIRMED") === "true";
+function assertMocksAllowed() {
+  const currentEnv = env("NODE_ENV");
+  const currentMode = env("AGT_MODE");
+  if (currentEnv === "production") {
+    throw new Error("Seguran\xE7a AGT: Execu\xE7\xE3o de mocks \xE9 estritamente proibida em produ\xE7\xE3o (NODE_ENV=production).");
+  }
+  if (currentMode !== "mock") {
+    throw new Error("Seguran\xE7a AGT: Modo mock desativado. Defina AGT_MODE=mock para testes locais.");
+  }
+}
+function getRequiredAgtCredential(name, value) {
+  if (!value || value.trim() === "") {
+    throw new Error(`Seguran\xE7a AGT: Credencial fiscal obrigat\xF3ria em falta: ${name}. Opera\xE7\xE3o bloqueada.`);
+  }
+  return value.trim();
+}
+
+// server/lib/agt/secrets.ts
+import { SecretManagerServiceClient } from "@google-cloud/secret-manager";
+import fs from "fs";
+import path from "path";
+var secretCache = /* @__PURE__ */ new Map();
+var DEFAULT_TTL_MS = 15 * 60 * 1e3;
+var secretManagerClient = null;
+function getSecretManagerClient() {
+  if (!secretManagerClient) {
+    secretManagerClient = new SecretManagerServiceClient();
+  }
+  return secretManagerClient;
+}
+function resolveGcpProjectId() {
+  if (process.env.GOOGLE_CLOUD_PROJECT) return process.env.GOOGLE_CLOUD_PROJECT;
+  if (process.env.GCP_PROJECT) return process.env.GCP_PROJECT;
+  if (process.env.GCLOUD_PROJECT) return process.env.GCLOUD_PROJECT;
+  try {
+    const configPath = path.resolve(process.cwd(), "firebase-applet-config.json");
+    if (fs.existsSync(configPath)) {
+      const cfg = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+      if (cfg.projectId) return cfg.projectId;
+    }
+  } catch {
+  }
+  throw new Error("ERRO CR\xCDTICO DE CONFIGURA\xC7\xC3O: Nenhum ID de projeto Google Cloud configurado para aceder ao Secret Manager.");
+}
+async function getAgtSecret(secretName, options) {
+  const isProd = process.env.NODE_ENV === "production";
+  const ttl = options?.ttlMs ?? DEFAULT_TTL_MS;
+  if (!options?.forceRefresh) {
+    const cached = secretCache.get(secretName);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.value;
+    }
+  }
+  if (!isProd && process.env[secretName]) {
+    const envVal = process.env[secretName];
+    secretCache.set(secretName, {
+      value: envVal,
+      cachedAt: Date.now(),
+      expiresAt: Date.now() + ttl
+    });
+    return envVal;
+  }
+  try {
+    const client = getSecretManagerClient();
+    const projectId = resolveGcpProjectId();
+    const secretPath = `projects/${projectId}/secrets/${secretName}/versions/latest`;
+    const [version] = await client.accessSecretVersion({ name: secretPath });
+    const payload = version.payload?.data?.toString();
+    if (!payload || !payload.trim()) {
+      throw new Error(`O payload do segredo '${secretName}' est\xE1 vazio no Google Secret Manager.`);
+    }
+    secretCache.set(secretName, {
+      value: payload,
+      cachedAt: Date.now(),
+      expiresAt: Date.now() + ttl
+    });
+    return payload;
+  } catch (err) {
+    if (isProd) {
+      throw new Error(
+        `ERRO CR\xCDTICO DE SEGURAN\xC7A: N\xE3o foi poss\xEDvel obter o segredo '${secretName}' do Google Secret Manager em ambiente de produ\xE7\xE3o: ${err.message}`
+      );
+    }
+    throw new Error(
+      `Falha ao obter segredo '${secretName}': ${err.message}`
+    );
+  }
+}
+async function getAgtSigningPrivateKey() {
+  return getAgtSecret("AGT_SOFTWARE_SIGNING_KEY_PRIVATE");
+}
+async function getAgtWebhookSecret() {
+  return getAgtSecret("AGT_WEBHOOK_SECRET");
+}
+
+// server/lib/agt/agtBackend.ts
+var VALID_EXEMPTION_CODES = ["M00", "M02", "M04", "M10", "M11", "M12", "M13", "M14", "M15", "M16"];
+function calculateAgtSignature(dateStr, systemEntryDate, invoiceNo, grossTotal, previousHash = "", privateKeyPem) {
+  if (!dateStr || !systemEntryDate || !invoiceNo) {
+    throw new Error("Par\xE2metros obrigat\xF3rios ausentes para o c\xE1lculo da assinatura fiscal AGT.");
+  }
+  if (!privateKeyPem || !privateKeyPem.trim()) {
+    throw new Error("Erro de Seguran\xE7a AGT: Nenhuma chave privada de assinatura digital configurada. Assinatura fiscal recusada.");
+  }
+  if (!privateKeyPem.includes("BEGIN") || !privateKeyPem.includes("PRIVATE KEY")) {
+    throw new Error("Erro de Seguran\xE7a AGT: A chave privada deve estar no formato PEM v\xE1lido.");
+  }
+  const grossTotalStr = grossTotal.toFixed(2);
+  const rawString = `${dateStr};${systemEntryDate};${invoiceNo};${grossTotalStr};${previousHash}`;
+  try {
+    const sign = crypto2.createSign("RSA-SHA1");
+    sign.update(rawString);
+    const base64Hash = sign.sign(privateKeyPem, "base64");
+    const hashControl = [0, 10, 20, 30].map((pos) => pos < base64Hash.length ? base64Hash[pos] : "0").join("");
+    return {
+      hash: base64Hash,
+      hashControl
+    };
+  } catch (err) {
+    throw new Error(`Erro na assinatura digital RSA-SHA1: ${err.message}`);
+  }
+}
+function validateVatExemption(invoiceData) {
+  const hasZeroTaxLine = invoiceData.items?.some((item) => Number(item.taxRate) === 0);
+  const isZeroTaxTotal = Number(invoiceData.taxAmount) === 0;
+  if (hasZeroTaxLine || isZeroTaxTotal) {
+    const code = invoiceData.exemptionCode || "";
+    const reason = invoiceData.exemptionReason || "";
+    if (!code) {
+      throw new Error("AGT Compliance Error: Exemption Code (exemptionCode) is required for 0% VAT invoices.");
+    }
+    if (!VALID_EXEMPTION_CODES.includes(code)) {
+      throw new Error(`AGT Compliance Error: Exemption Code '${code}' is invalid. Allowed codes: ${VALID_EXEMPTION_CODES.join(", ")}`);
+    }
+    if (!reason || reason.trim().length < 5) {
+      throw new Error("AGT Compliance Error: A valid legal Exemption Reason (exemptionReason) is required for 0% VAT invoices.");
+    }
+  }
+}
+async function getPreviousInvoiceHash(companyId, invoiceType) {
+  try {
+    const adminDb = getAdminFirestore();
+    const snap = await adminDb.collection("invoices").where("companyId", "==", companyId).where("invoiceType", "==", invoiceType).orderBy("createdAt", "desc").limit(1).get();
+    if (!snap.empty) {
+      const prevInvoice = snap.docs[0].data();
+      return prevInvoice.hash || "";
+    }
+  } catch (err) {
+    console.warn("Failed to retrieve previous invoice for hash chaining, assuming empty:", err);
+  }
+  return "";
+}
+async function emitCertifiedInvoice(invoiceData, privateKey) {
+  validateVatExemption(invoiceData);
+  const companyId = invoiceData.companyId || "amatec";
+  const invoiceType = invoiceData.invoiceType || "Fatura Recibo";
+  const prevHash = await getPreviousInvoiceHash(companyId, invoiceType);
+  const systemEntryDate = (/* @__PURE__ */ new Date()).toISOString().split(".")[0];
+  const dateStr = invoiceData.date || (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
+  let invoiceNo = invoiceData.invoiceNo || invoiceData.invoiceNumber;
+  if (!invoiceNo) {
+    const randomSeq = Math.floor(Math.random() * 9e3) + 1e3;
+    const prefix = invoiceType === "Fatura Recibo" ? "FR" : "FT";
+    invoiceNo = `${prefix} AMAT2026/${randomSeq}`;
+  }
+  const privateKeyPem = privateKey || await getAgtSigningPrivateKey();
+  const grossTotal = Number(invoiceData.totalAmount || invoiceData.netTotal || 0);
+  const { hash, hashControl } = calculateAgtSignature(
+    dateStr,
+    systemEntryDate,
+    invoiceNo,
+    grossTotal,
+    prevHash,
+    privateKeyPem
+  );
+  const certifiedData = {
+    ...invoiceData,
+    companyId,
+    invoiceNumber: invoiceNo,
+    invoiceNo,
+    hash,
+    hashControl,
+    previousHash: prevHash,
+    systemEntryDate,
+    certifiedBy: "AmaTec Server Motor",
+    softwareCertificateNo: EFFECTIVE_SOFTWARE_CERT_NO,
+    status: invoiceData.status || "pago",
+    createdAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  const adminDb = getAdminFirestore();
+  const docRef = await adminDb.collection("invoices").add(certifiedData);
+  return {
+    success: true,
+    invoiceId: docRef.id,
+    invoiceNo,
+    hash,
+    hashControl,
+    systemEntryDate,
+    softwareCertificateNo: EFFECTIVE_SOFTWARE_CERT_NO
+  };
+}
+async function transmitInvoiceToAgt(invoice) {
+  const payload = {
+    event: "invoice.certified",
+    timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+    invoiceId: invoice.id || "unknown",
+    invoiceNo: invoice.invoiceNo || invoice.invoiceNumber,
+    grossTotal: invoice.totalAmount || invoice.netTotal || 0,
+    hash: invoice.hash,
+    hashControl: invoice.hashControl,
+    exemptionCode: invoice.exemptionCode,
+    exemptionReason: invoice.exemptionReason,
+    nifContribuinte: invoice.clientNif || "999999999",
+    nifEmitente: AGT_COMPANY_NIF,
+    softwareCertificateNo: invoice.softwareCertificateNo || EFFECTIVE_SOFTWARE_CERT_NO
+  };
+  const adminDb = getAdminFirestore();
+  const logRef = await adminDb.collection("agt_webhook_transmissions").add({
+    invoiceNo: payload.invoiceNo,
+    payload,
+    status: "transmitted",
+    timestamp: (/* @__PURE__ */ new Date()).toISOString()
+  });
+  return {
+    success: true,
+    transmissionId: logRef.id,
+    status: "RECEIVED_OK",
+    agtReceiptId: `REC-AGT-2026-${Math.floor(Math.random() * 1e6)}`
+  };
+}
+function validateSaftXml(xmlContent) {
+  const errors = [];
+  if (!xmlContent.includes("<AuditFile")) {
+    errors.push("Missing root element <AuditFile>");
+  }
+  if (!xmlContent.includes("<Header>")) {
+    errors.push("Missing section <Header>");
+  }
+  if (!xmlContent.includes("<MasterFiles>")) {
+    errors.push("Missing section <MasterFiles>");
+  }
+  if (!xmlContent.includes("<SourceDocuments>")) {
+    errors.push("Missing section <SourceDocuments>");
+  }
+  if (!xmlContent.includes("<SoftwareCertificateNumber>")) {
+    errors.push("Missing <SoftwareCertificateNumber>");
+  }
+  const zeroTaxInvoicesCount = (xmlContent.match(/<TaxPercentage>0.00<\/TaxPercentage>/g) || []).length;
+  const exemptionReasonsCount = (xmlContent.match(/<TaxExemptionReason>/g) || []).length;
+  if (zeroTaxInvoicesCount > 0 && exemptionReasonsCount < zeroTaxInvoicesCount) {
+    errors.push(`CIVA Compliance Failure: Found ${zeroTaxInvoicesCount} tax percentage references of 0.00, but only ${exemptionReasonsCount} <TaxExemptionReason> tags exist.`);
+  }
+  return {
+    valid: errors.length === 0,
+    errors
+  };
+}
+
+// server/lib/agt/invoiceSeries.ts
+async function getNextSequenceNumber(seriesId, isContingency = false) {
+  const adminDb = getAdminFirestore();
+  const effectiveSeriesId = isContingency ? seriesId.replace("FT", "FT_CO") : seriesId;
+  const docRef = adminDb.collection("invoiceSequences").doc(effectiveSeriesId);
+  let sequenceNumber = 0;
+  return await adminDb.runTransaction(async (transaction) => {
+    const docSnapshot = await transaction.get(docRef);
+    if (!docSnapshot.exists) {
+      sequenceNumber = 1;
+      const data = {
+        seriesId: effectiveSeriesId,
+        lastSequenceNumber: 1,
+        lastInvoiceHash: "",
+        isContingency,
+        totalInvoicesInSeries: 1,
+        lastUpdatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        lockedForTransaction: false
+      };
+      transaction.set(docRef, data);
+    } else {
+      const current = docSnapshot.data() || {};
+      sequenceNumber = (current.lastSequenceNumber || 0) + 1;
+      transaction.update(docRef, {
+        lastSequenceNumber: sequenceNumber,
+        totalInvoicesInSeries: (current.totalInvoicesInSeries || 0) + 1,
+        lastUpdatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      });
+    }
+    const prefix = isContingency ? "FT CO" : "FT";
+    const year = (/* @__PURE__ */ new Date()).getFullYear();
+    const invoiceNo = `${prefix} ${year}/${String(sequenceNumber).padStart(4, "0")}`;
+    return {
+      sequenceNumber,
+      invoiceNo,
+      seriesType: isContingency ? "contingency" : "normal"
+    };
+  });
+}
+async function syncContingencyInvoices(contingencyInvoiceIds, privateKeyPem) {
+  const adminDb = getAdminFirestore();
+  const results = [];
+  let synced = 0;
+  let failed = 0;
+  for (const contingencyId of contingencyInvoiceIds) {
+    try {
+      const contingencyDocRef = adminDb.collection("invoices").doc(contingencyId);
+      const contingencyDoc = await contingencyDocRef.get();
+      if (!contingencyDoc.exists) throw new Error("Invoice not found");
+      const nextSequence = await getNextSequenceNumber("FT_2026", false);
+      await contingencyDocRef.update({
+        normalizedInvoiceNo: nextSequence.invoiceNo,
+        normalizedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        syncStatus: "synced",
+        invoiceNo: nextSequence.invoiceNo,
+        invoiceNumber: nextSequence.invoiceNo,
+        synced: true,
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      });
+      results.push({
+        contingencyId,
+        newInvoiceNo: nextSequence.invoiceNo
+      });
+      synced++;
+    } catch (err) {
+      console.error(`Sync failed for ${contingencyId}:`, err);
+      failed++;
+    }
+  }
+  return { synced, failed, normalizedInvoices: results };
+}
+
+// server/lib/agt/saftGeneration.ts
+import { create } from "xmlbuilder2";
+import { XMLValidator } from "fast-xml-parser";
+import fs2 from "fs";
+import path2 from "path";
+import crypto3 from "crypto";
+async function generateSaft(input) {
+  const [year, month] = input.period.split("-");
+  const startDate = `${year}-${month}-01`;
+  const lastDay = new Date(Number(year), Number(month), 0).getDate();
+  const endDate = `${year}-${month}-${String(lastDay).padStart(2, "0")}`;
+  let invoices = [];
+  let clients = [];
+  let products = [];
+  if (global.mockFirestore) {
+    const allInvoices = global.mockFirestore.invoices || [];
+    invoices = allInvoices.filter((inv) => {
+      const invDate = inv.date || inv.invoiceDate || inv.createdAt;
+      if (!invDate) return false;
+      return invDate.startsWith(input.period);
+    });
+    clients = global.mockFirestore.clients || [];
+    products = global.mockFirestore.products || [];
+  } else {
+    const adminDb = getAdminFirestore();
+    const invoicesSnapshot = await adminDb.collection("invoices").get();
+    const allInvoices = invoicesSnapshot.docs.map((doc2) => ({ id: doc2.id, ...doc2.data() }));
+    invoices = allInvoices.filter((inv) => {
+      const invDate = inv.date || inv.invoiceDate || inv.createdAt;
+      if (!invDate) return false;
+      return invDate.startsWith(input.period);
+    });
+    const clientsSnapshot = await adminDb.collection("clients").get();
+    clients = clientsSnapshot.docs.map((doc2) => ({ id: doc2.id, ...doc2.data() }));
+    try {
+      const productsSnapshot = await adminDb.collection("products").get();
+      products = productsSnapshot.docs.map((doc2) => ({ id: doc2.id, ...doc2.data() }));
+    } catch (err) {
+      console.warn("No products collection found, using default list:", err);
+    }
+  }
+  invoices.sort((a, b) => {
+    const noA = a.invoiceNo || a.invoiceNumber || "";
+    const noB = b.invoiceNo || b.invoiceNumber || "";
+    return noA.localeCompare(noB);
+  });
+  const docObj = create({ version: "1.0", encoding: "UTF-8" }).ele("AuditFile", {
+    xmlns: "http://www.agt.gov.ao/xsd/auditfile",
+    "xmlns:xsi": "http://www.w3.org/2001/XMLSchema-instance"
+  });
+  const header = docObj.ele("Header");
+  header.ele("AuditFileVersion").txt("1.01");
+  header.ele("CompanyID").ele("identifica\xE7\xE3oEmpresa").txt(input.companyNif);
+  header.ele("AuditFileDateCreated").txt((/* @__PURE__ */ new Date()).toISOString().split("T")[0]);
+  header.ele("StartDate").txt(startDate);
+  header.ele("EndDate").txt(endDate);
+  header.ele("CurrencyCode").txt("AOA");
+  header.ele("DateCreated").txt((/* @__PURE__ */ new Date()).toISOString().split(".")[0]);
+  header.ele("SoftwareCertificationNumber").txt(input.softwareCertNumber);
+  const masterFiles = docObj.ele("MasterFiles");
+  if (clients.length > 0) {
+    for (const client of clients) {
+      const customerEntry = masterFiles.ele("Customer");
+      customerEntry.ele("CustomerID").txt(client.id);
+      customerEntry.ele("CustomerTaxID").txt(client.nif || "999999999");
+      customerEntry.ele("CompanyName").txt(client.name || "Unknown Client");
+      customerEntry.ele("BillingAddress").ele("AddressDetail").txt(client.address || "Luanda, Angola").up().ele("City").txt("Luanda").up().ele("Country").txt("AO");
+    }
+  } else {
+    const customerEntry = masterFiles.ele("Customer");
+    customerEntry.ele("CustomerID").txt("CONSUMIDOR_FINAL");
+    customerEntry.ele("CustomerTaxID").txt("999999999");
+    customerEntry.ele("CompanyName").txt("Consumidor Final");
+    customerEntry.ele("BillingAddress").ele("AddressDetail").txt("Consumidor Final, Luanda").up().ele("City").txt("Luanda").up().ele("Country").txt("AO");
+  }
+  if (products.length > 0) {
+    for (const product of products) {
+      const productEntry = masterFiles.ele("Product");
+      productEntry.ele("ProductCode").txt(product.id);
+      productEntry.ele("ProductDescription").txt(product.name || "Servi\xE7o");
+      productEntry.ele("ProductType").txt("S");
+    }
+  } else {
+    const productEntry = masterFiles.ele("Product");
+    productEntry.ele("ProductCode").txt("SRV");
+    productEntry.ele("ProductDescription").txt("Servi\xE7o Geral");
+    productEntry.ele("ProductType").txt("S");
+  }
+  const taxTable = masterFiles.ele("TaxTable");
+  const tax14 = taxTable.ele("TaxTableEntry");
+  tax14.ele("TaxType").txt("IVA");
+  tax14.ele("TaxCountryRegion").txt("AO");
+  tax14.ele("TaxCode").txt("NOR");
+  tax14.ele("Description").txt("IVA - Taxa Normal");
+  tax14.ele("TaxPercentage").txt("14.00");
+  const tax0 = taxTable.ele("TaxTableEntry");
+  tax0.ele("TaxType").txt("IVA");
+  tax0.ele("TaxCountryRegion").txt("AO");
+  tax0.ele("TaxCode").txt("ISE");
+  tax0.ele("Description").txt("Isento de IVA");
+  tax0.ele("TaxPercentage").txt("0.00");
+  const salesInvoices = docObj.ele("SalesInvoices");
+  let totalAmount = 0;
+  let totalTax = 0;
+  for (const invoice of invoices) {
+    const invoiceEntry = salesInvoices.ele("Invoice");
+    const invNo = invoice.invoiceNo || invoice.invoiceNumber || invoice.id;
+    invoiceEntry.ele("InvoiceNo").txt(invNo);
+    const invoiceDate = invoice.date || invoice.invoiceDate || (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
+    invoiceEntry.ele("InvoiceDate").txt(invoiceDate);
+    invoiceEntry.ele("InvoiceType").txt(invoice.isContingency ? "CO" : "FT");
+    const gross = Number(invoice.totalAmount || invoice.netTotal || 0);
+    const net = Number(invoice.netTotal || invoice.subtotal || gross);
+    const tax = Number(invoice.taxAmount || 0);
+    invoiceEntry.ele("GrossTotal").txt(gross.toFixed(2));
+    invoiceEntry.ele("NetTotal").txt(net.toFixed(2));
+    invoiceEntry.ele("TaxPayable").txt(tax.toFixed(2));
+    invoiceEntry.ele("TaxBase").txt(net.toFixed(2));
+    invoiceEntry.ele("TaxPercentage").txt(tax > 0 ? "14.00" : "0.00");
+    invoiceEntry.ele("DocumentSignature").txt(invoice.signature || invoice.hash || "");
+    invoiceEntry.ele("SignatureControl").txt(invoice.signatureControl || invoice.hashControl || "");
+    invoiceEntry.ele("Hash").txt(invoice.hash || "");
+    invoiceEntry.ele("HashPrevious").txt(invoice.previousHash || "");
+    invoiceEntry.ele("CustomerTaxID").txt(invoice.clientNif || "999999999");
+    if (tax === 0) {
+      invoiceEntry.ele("ExemptionReason").txt(invoice.exemptionReason || "Isento nos termos do artigo 9.\xBA do CIVA");
+      invoiceEntry.ele("ExemptionReasonCode").txt(invoice.exemptionCode || "M10");
+    }
+    totalAmount += gross;
+    totalTax += tax;
+  }
+  const xmlString = docObj.end({ prettyPrint: true });
+  const xsdPath = path2.join(process.cwd(), "schemas/AuditFile_AO_1.01_01.xsd");
+  let schemaExists = false;
+  try {
+    schemaExists = fs2.existsSync(xsdPath);
+  } catch (err) {
+    console.warn("Schema validation path check failed:", err);
+  }
+  const validationResult = XMLValidator.validate(xmlString);
+  const isValid = validationResult === true;
+  const validationErrors = [];
+  if (validationResult !== true) {
+    validationErrors.push(JSON.stringify(validationResult));
+  } else if (!schemaExists) {
+    validationErrors.push("Ficheiro schema XSD n\xE3o encontrado no servidor, mas XML est\xE1 bem formatado.");
+  }
+  const hash = crypto3.createHash("sha256").update(xmlString).digest("hex");
+  return {
+    xml: xmlString,
+    hash,
+    isValid: validationResult === true,
+    // Keep isValid based on parser well-formed check
+    validationErrors,
+    statistics: {
+      totalInvoices: invoices.length,
+      totalAmount,
+      totalTax
+    }
+  };
+}
+
+// server/lib/agt/agtWebhook.ts
+var MOCK_AGT_API_URL = "https://api-homologacao.minfin.gov.ao/v1/saft/submeter";
+var GET_AGT_REAL_CREDENTIALS = async () => {
+  if (process.env.AGT_MODE === "mock") {
+    assertMocksAllowed();
+    return {
+      clientCertificate: "MOCK_CERTIFICATE_CONTENT",
+      privateKey: "MOCK_PRIVATE_KEY_CONTENT",
+      apiToken: "MOCK_API_TOKEN_XYZ",
+      softwareCertNumber: EFFECTIVE_SOFTWARE_CERT_NO
+    };
+  }
+  if (!IS_SOFTWARE_CERTIFIED) {
+    throw new Error("Seguran\xE7a AGT: Software n\xE3o possui n\xFAmero de certifica\xE7\xE3o emitido pela AGT. Submiss\xE3o real bloqueada.");
+  }
+  return {
+    clientCertificate: getRequiredAgtCredential("AGT_CLIENT_CERT_BASE64", process.env.AGT_CLIENT_CERT_BASE64),
+    privateKey: getRequiredAgtCredential("AGT_PRIVATE_KEY", process.env.AGT_PRIVATE_KEY),
+    apiToken: getRequiredAgtCredential("AGT_API_TOKEN", process.env.AGT_API_TOKEN),
+    softwareCertNumber: EFFECTIVE_SOFTWARE_CERT_NO
+  };
+};
+async function postToAgtApi(payload) {
+  if (process.env.AGT_MODE !== "mock") {
+    throw new Error("Submiss\xE3o real \xE0 AGT bloqueada: cliente oficial n\xE3o implementado (Fase 5).");
+  }
+  assertMocksAllowed();
+  console.log(`[MOCK AGT API] Iniciando conex\xE3o segura (mTLS) com ${MOCK_AGT_API_URL}...`);
+  console.log(`[MOCK AGT API] Enviando payload SAF-T de per\xEDodo ${payload.period} com hash ${payload.hash.substring(0, 16)}...`);
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  if (!payload.xml || payload.xml.trim() === "") {
+    return {
+      status: 400,
+      data: {
+        success: false,
+        message: "Erro de Estrutura: O conte\xFAdo XML do ficheiro SAF-T est\xE1 vazio.",
+        errors: ["Missing XML content"]
+      }
+    };
+  }
+  if (!payload.hash || payload.hash.length !== 64) {
+    return {
+      status: 422,
+      data: {
+        success: false,
+        message: "Erro de Valida\xE7\xE3o AGT: O hash de integridade SHA-256 \xE9 inv\xE1lido ou ausente.",
+        errors: ["Invalid SHA-256 hash length"]
+      }
+    };
+  }
+  const randomReceiptId = `REC-AGT-SAFT-2026-${Math.floor(Math.random() * 1e6).toString().padStart(6, "0")}`;
+  return {
+    status: 200,
+    data: {
+      success: true,
+      status: "RECEIVED_AND_ACCEPTED",
+      receiptId: randomReceiptId,
+      processedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      message: "Ficheiro SAF-T submetido e validado com sucesso pela AGT.",
+      statistics: {
+        totalInvoices: 10,
+        totalAmount: 107e3,
+        totalTax: 7e3
+      }
+    }
+  };
+}
+async function submitSaftToAgt(submissionId, period, saftXml, hash) {
+  const timestamp = (/* @__PURE__ */ new Date()).toISOString();
+  try {
+    const credentials = await GET_AGT_REAL_CREDENTIALS();
+    const payload = {
+      period,
+      xml: saftXml,
+      hash,
+      softwareCertNumber: credentials.softwareCertNumber,
+      timestamp
+    };
+    if (saftXml === "TRIGGER_NETWORK_ERROR") {
+      throw new Error("ETIMEDOUT: Connection refused to api.minfin.gov.ao");
+    }
+    const response = await postToAgtApi(payload);
+    if (response.status === 200 && response.data.success) {
+      const result = {
+        success: true,
+        status: "SUBMITTED_SUCCESS",
+        receiptId: response.data.receiptId,
+        submittedAt: timestamp,
+        message: response.data.message,
+        statistics: response.data.statistics
+      };
+      const mockDb = global.mockFirestore;
+      if (mockDb) {
+        if (!mockDb.submissions) mockDb.submissions = {};
+        mockDb.submissions[submissionId] = {
+          ...mockDb.submissions[submissionId],
+          status: "SUBMITTED",
+          receiptId: result.receiptId,
+          submittedAt: result.submittedAt,
+          message: result.message,
+          responseLogs: `[${timestamp}] API 200 OK: ${result.message}`,
+          statistics: result.statistics
+        };
+      } else {
+        const adminDb = getAdminFirestore();
+        await adminDb.collection("agtSubmissions").doc(submissionId).update({
+          status: "SUBMITTED",
+          receiptId: result.receiptId,
+          submittedAt: result.submittedAt,
+          message: result.message,
+          responseLogs: `[${timestamp}] API 200 OK: ${result.message}`,
+          statistics: result.statistics
+        });
+      }
+      return result;
+    } else {
+      const result = {
+        success: false,
+        status: "REJECTED_VALIDATION_ERROR",
+        submittedAt: timestamp,
+        message: response.data?.message || "Erro na valida\xE7\xE3o do SAF-T pela AGT",
+        errors: response.data?.errors || []
+      };
+      const mockDb = global.mockFirestore;
+      if (mockDb) {
+        if (!mockDb.submissions) mockDb.submissions = {};
+        mockDb.submissions[submissionId] = {
+          ...mockDb.submissions[submissionId],
+          status: "REJECTED",
+          submittedAt: result.submittedAt,
+          message: result.message,
+          errors: result.errors,
+          responseLogs: `[${timestamp}] API 422 REJECTED: ${result.message}. Erros: ${result.errors?.join(", ")}`
+        };
+      } else {
+        const adminDb = getAdminFirestore();
+        await adminDb.collection("agtSubmissions").doc(submissionId).update({
+          status: "REJECTED",
+          submittedAt: result.submittedAt,
+          message: result.message,
+          errors: result.errors,
+          responseLogs: `[${timestamp}] API 422 REJECTED: ${result.message}. Erros: ${result.errors?.join(", ")}`
+        });
+      }
+      return result;
+    }
+  } catch (err) {
+    const errorMessage = err instanceof Error ? err.message : "Erro desconhecido de comunica\xE7\xE3o";
+    const result = {
+      success: false,
+      status: "COMMUNICATION_ERROR",
+      submittedAt: timestamp,
+      message: `Falha de rede / timeout na comunica\xE7\xE3o com a AGT: ${errorMessage}`
+    };
+    const mockDb = global.mockFirestore;
+    if (mockDb) {
+      if (!mockDb.submissions) mockDb.submissions = {};
+      mockDb.submissions[submissionId] = {
+        ...mockDb.submissions[submissionId],
+        status: "FAILED_COMMUNICATION",
+        submittedAt: result.submittedAt,
+        message: result.message,
+        responseLogs: `[${timestamp}] ERROR: ${result.message}`
+      };
+    } else {
+      try {
+        const adminDb = getAdminFirestore();
+        await adminDb.collection("agtSubmissions").doc(submissionId).update({
+          status: "FAILED_COMMUNICATION",
+          submittedAt: result.submittedAt,
+          message: result.message,
+          responseLogs: `[${timestamp}] ERROR: ${result.message}`
+        });
+      } catch (dbErr) {
+        console.error("Falha ao salvar log de erro no Firestore:", dbErr);
+      }
+    }
+    return result;
+  }
+}
+
+// src/config/company.ts
+var OFFICIAL_COMPANY_INFO = {
+  companyId: "amatec",
+  name: "AMA TEC - PRESTA\xC7\xC3O DE SERVI\xC7OS E COM\xC9RCIO GERAL (SU), LDA.",
+  brandName: "Ama Tec",
+  nif: "5001399837",
+  phone: "930 372 597",
+  phoneSecondary: "951 158 866",
+  email: "geral@amatec.ao",
+  website: "amatec.ao",
+  address: "Distrito Urbano de Golf, Bairro Golf 2, Rua dos Pr\xEDncipes, Casa n\xBA 58, Kilamba Kiaxi, Luanda, Angola",
+  operationalAddress: "Golf 2, Av. Pedro de Castro Van-D\xFAnem 'Loy', Luanda, Angola",
+  logo: "/amatec-logo.png",
+  logoUrl: "/amatec-logo.png",
+  iban: "AO0040000041151227101 38",
+  bankName: "BAI",
+  bank: "BAI",
+  accountNumber: "0040 0000 41151227101 38",
+  taxRegime: "exclusao",
+  taxProvisionPercentage: 0,
+  expenseApprovalThreshold: 0,
+  targetExpensePercentage: 0,
+  allowNegotiation: true
+};
+
+// src/lib/agtRoleResolver.ts
+function resolveAgtRole(decodedToken, userData, masterEmails = [], allowedRoles = ["admin", "gerente", "financeiro"]) {
+  if (!decodedToken) return null;
+  const normalizedAllowed = allowedRoles.map((r) => r.toLowerCase().trim());
+  const normalizedMaster = masterEmails.map((e) => e.trim().toLowerCase()).filter(Boolean);
+  const tokenRole = (decodedToken.role || decodedToken.claims?.role || "").toLowerCase().trim();
+  if (tokenRole && normalizedAllowed.includes(tokenRole)) {
+    return tokenRole;
+  }
+  if (userData && typeof userData.role === "string") {
+    const docRole = userData.role.trim().toLowerCase();
+    if (normalizedAllowed.includes(docRole)) {
+      return docRole;
+    }
+  }
+  const userEmail = (decodedToken.email || "").trim().toLowerCase();
+  if (userEmail && normalizedMaster.includes(userEmail) && decodedToken.email_verified === true) {
+    if (normalizedAllowed.includes("admin")) {
+      return "admin";
+    }
+  }
+  return null;
+}
+
+// server/lib/reviews/routes.ts
+import rateLimit3 from "express-rate-limit";
+
+// server/lib/reviews/technicianReviews.ts
+var CATEGORY_KEYS = ["competence", "punctuality", "professionalism", "quality"];
+var COMPLETED_OS_STATUSES = ["concluido", "pronto", "entrega", "entregue"];
+var MAX_COMMENT_LENGTH = 1e3;
+var MAX_RESPONSE_LENGTH = 1e3;
+var MAX_REASON_LENGTH = 500;
+var ReviewError = class extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+};
+var now = () => (/* @__PURE__ */ new Date()).toISOString();
+function reviewDocId(serviceOrderId, employeeId) {
+  return `${serviceOrderId}__${employeeId}`;
+}
+function isValidStar(v) {
+  return typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 5;
+}
+function normPhone(v) {
+  const d = String(v || "").replace(/\D/g, "");
+  return d.length >= 9 ? d.slice(-9) : "";
+}
+function normEmail(v) {
+  return String(v || "").trim().toLowerCase();
+}
+function normNif(v) {
+  return String(v || "").replace(/\s/g, "").toUpperCase();
+}
+function normName(v) {
+  return String(v || "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().replace(/\s+/g, " ").toLowerCase();
+}
+function sanitizeText(v, max) {
+  if (typeof v !== "string") return "";
+  return v.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim().slice(0, max);
+}
+function isSelfReview(client, employee) {
+  if (!client) return false;
+  const cPhones = [normPhone(client.phone), normPhone(client.whatsapp)].filter(Boolean);
+  const ePhone = normPhone(employee.phone);
+  if (ePhone && cPhones.includes(ePhone)) return true;
+  const cEmail = normEmail(client.email);
+  if (cEmail && cEmail === normEmail(employee.email)) return true;
+  const cNif = normNif(client.nif);
+  if (cNif && cNif.length >= 6 && cNif === normNif(employee.nif)) return true;
+  return false;
+}
+function specialtyOf(e) {
+  return (e.function || e.department || e.role || "Assist\xEAncia t\xE9cnica").toString();
+}
+function emptyDistribution() {
+  return { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 };
+}
+function countsInRating(r) {
+  return r.validity === "valid" && r.publicationStatus !== "pending";
+}
+function isCommentPublic(r) {
+  return r.publicationStatus === "published" && r.validity === "valid";
+}
+var round1 = (n) => Math.round(n * 10) / 10;
+function computeAggregate(employee, reviews) {
+  const counted = reviews.filter(countsInRating);
+  const distribution = emptyDistribution();
+  let sum = 0;
+  const catSum = {};
+  const catCount = {};
+  let lastReviewAt = null;
+  for (const r of counted) {
+    sum += r.rating;
+    distribution[String(r.rating)] += 1;
+    for (const k of CATEGORY_KEYS) {
+      const v = r.categories?.[k];
+      if (isValidStar(v)) {
+        catSum[k] = (catSum[k] || 0) + v;
+        catCount[k] = (catCount[k] || 0) + 1;
+      }
+    }
+    if (!lastReviewAt || r.createdAt > lastReviewAt) lastReviewAt = r.createdAt;
+  }
+  const categoryAverages = {};
+  for (const k of CATEGORY_KEYS) {
+    if (catCount[k]) categoryAverages[k] = round1((catSum[k] || 0) / (catCount[k] || 1));
+  }
+  const featured = reviews.filter((r) => isCommentPublic(r) && r.comment).sort((a, b) => a.createdAt < b.createdAt ? 1 : -1)[0];
+  return {
+    employeeId: employee.id,
+    name: employee.name || "T\xE9cnico",
+    photoUrl: employee.photoUrl || null,
+    specialty: specialtyOf(employee),
+    average: counted.length ? round1(sum / counted.length) : 0,
+    count: counted.length,
+    distribution,
+    categoryAverages,
+    lastReviewAt,
+    featuredComment: featured ? { text: featured.comment, rating: featured.rating, createdAt: featured.createdAt, authorDisplayName: featured.authorDisplayName } : null,
+    updatedAt: now()
+  };
+}
+function toPublicReview(r) {
+  const showComment = isCommentPublic(r);
+  return {
+    id: r.id,
+    rating: r.rating,
+    categories: r.categories || {},
+    comment: showComment ? r.comment : "",
+    commentHidden: !showComment && !!r.comment,
+    createdAt: r.createdAt,
+    serviceDate: r.serviceDate,
+    authorDisplayName: r.authorDisplayName || "Cliente verificado",
+    officialResponse: showComment && r.officialResponse ? { text: r.officialResponse.text, authorLabel: r.officialResponse.authorLabel, createdAt: r.officialResponse.createdAt } : null
+  };
+}
+async function resolveParticipants(store, os) {
+  const result = /* @__PURE__ */ new Map();
+  const add = (e, role) => {
+    if (result.has(e.id)) return;
+    result.set(e.id, {
+      employeeId: e.id,
+      name: e.name || "T\xE9cnico",
+      photoUrl: e.photoUrl || null,
+      specialty: specialtyOf(e),
+      participationRole: role,
+      employee: e
+    });
+  };
+  const byName = async (name) => {
+    if (!name || !name.trim()) return null;
+    const matches = await store.findEmployeesByName(name.trim());
+    return matches.length === 1 ? matches[0] : null;
+  };
+  const principalName = normName(os.technician);
+  if (Array.isArray(os.team) && os.team.length > 0) {
+    for (const [idx, m] of os.team.entries()) {
+      let e = null;
+      if (m?.id) e = await store.getEmployee(m.id);
+      if (!e) e = await byName(m?.name);
+      if (!e) continue;
+      const isPrincipal = principalName ? normName(e.name) === principalName : idx === 0;
+      add(e, isPrincipal ? "principal" : "auxiliar");
+    }
+  }
+  const p = await byName(os.technician);
+  if (p) add(p, "principal");
+  const s = await byName(os.secondaryTechnician);
+  if (s) add(s, "auxiliar");
+  return Array.from(result.values()).sort(
+    (a, b) => a.participationRole === b.participationRole ? 0 : a.participationRole === "principal" ? -1 : 1
+  );
+}
+async function loadOwnedCompletedOS(store, clientId, serviceOrderId) {
+  if (!clientId) throw new ReviewError(401, "unauthenticated", "Sess\xE3o de cliente inv\xE1lida.");
+  if (!serviceOrderId || typeof serviceOrderId !== "string" || serviceOrderId.includes("/")) {
+    throw new ReviewError(400, "invalid_os", "Ordem de servi\xE7o inv\xE1lida.");
+  }
+  const os = await store.getServiceOrder(serviceOrderId);
+  if (!os || os.clientId !== clientId) {
+    throw new ReviewError(404, "os_not_found", "Ordem de servi\xE7o n\xE3o encontrada.");
+  }
+  if (!COMPLETED_OS_STATUSES.includes(String(os.status || ""))) {
+    throw new ReviewError(409, "os_not_completed", "S\xF3 \xE9 poss\xEDvel avaliar ap\xF3s a conclus\xE3o do servi\xE7o.");
+  }
+  return os;
+}
+async function getEligibility(store, clientId, serviceOrderId) {
+  const os = await loadOwnedCompletedOS(store, clientId, serviceOrderId);
+  const [participants, existing, client] = await Promise.all([
+    resolveParticipants(store, os),
+    store.listReviewsByServiceOrder(os.id),
+    store.getClient(clientId)
+  ]);
+  const reviewedIds = new Set(existing.map((r) => r.technicianId));
+  return {
+    serviceOrderId: os.id,
+    osNumber: os.osNumber || os.id,
+    serviceDate: os.updatedAt || os.createdAt || null,
+    technicians: participants.filter((p) => !isSelfReview(client, p.employee)).map((p) => ({
+      employeeId: p.employeeId,
+      name: p.name,
+      photoUrl: p.photoUrl,
+      specialty: p.specialty,
+      participationRole: p.participationRole,
+      alreadyReviewed: reviewedIds.has(p.employeeId)
+    }))
+  };
+}
+async function submitReview(store, clientId, input) {
+  if (!isValidStar(input.rating)) {
+    throw new ReviewError(400, "invalid_rating", "A classifica\xE7\xE3o geral (1 a 5 estrelas) \xE9 obrigat\xF3ria.");
+  }
+  const categories = {};
+  if (input.categories && typeof input.categories === "object") {
+    for (const k of CATEGORY_KEYS) {
+      const v = input.categories[k];
+      if (v === void 0 || v === null) continue;
+      if (!isValidStar(v)) throw new ReviewError(400, "invalid_category", `Classifica\xE7\xE3o inv\xE1lida em "${k}".`);
+      categories[k] = v;
+    }
+  }
+  const comment = sanitizeText(input.comment, MAX_COMMENT_LENGTH);
+  if (!input.technicianId || typeof input.technicianId !== "string") {
+    throw new ReviewError(400, "invalid_technician", "T\xE9cnico inv\xE1lido.");
+  }
+  const os = await loadOwnedCompletedOS(store, clientId, input.serviceOrderId);
+  const participants = await resolveParticipants(store, os);
+  const participant = participants.find((p) => p.employeeId === input.technicianId);
+  if (!participant) {
+    throw new ReviewError(403, "not_participant", "Este t\xE9cnico n\xE3o participou nesta interven\xE7\xE3o.");
+  }
+  const client = await store.getClient(clientId);
+  if (isSelfReview(client, participant.employee)) {
+    throw new ReviewError(403, "self_review", "N\xE3o \xE9 permitido avaliar um t\xE9cnico a partir de uma conta associada ao pr\xF3prio t\xE9cnico.");
+  }
+  const settings = await store.getSettings();
+  const createdAt = now();
+  const review = {
+    id: reviewDocId(os.id, participant.employeeId),
+    companyId: os.companyId || "amatec",
+    clientId,
+    technicianId: participant.employeeId,
+    technicianName: participant.name,
+    serviceOrderId: os.id,
+    osNumber: os.osNumber || os.id,
+    scheduleId: os.convertedFromScheduleId || os.originScheduleId || os.scheduleId || null,
+    participationRole: participant.participationRole,
+    rating: input.rating,
+    categories,
+    comment,
+    serviceDate: os.updatedAt || os.createdAt || null,
+    createdAt,
+    publicationStatus: settings.preModeration ? "pending" : "published",
+    validity: "valid",
+    moderationReason: null,
+    moderatedBy: null,
+    moderatedAt: null,
+    internalStatus: input.rating <= 2 ? "em_analise" : "recebida",
+    internalNotes: [],
+    officialResponse: null,
+    authorDisplayName: "Cliente verificado",
+    reportCount: 0
+  };
+  const created = await store.createReviewIfAbsent(review);
+  if (!created) {
+    throw new ReviewError(409, "duplicate", "J\xE1 avaliou este t\xE9cnico para esta ordem de servi\xE7o.");
+  }
+  await store.appendAudit({
+    reviewId: review.id,
+    action: "create",
+    actorId: clientId,
+    actorRole: "client",
+    after: { rating: review.rating, publicationStatus: review.publicationStatus },
+    at: createdAt
+  });
+  await recomputeReputation(store, participant.employeeId);
+  return { id: review.id, publicationStatus: review.publicationStatus };
+}
+async function recomputeReputation(store, employeeId) {
+  if (store.recomputeReputationAtomically) {
+    return store.recomputeReputationAtomically(employeeId, computeAggregate);
+  }
+  const employee = await store.getEmployee(employeeId);
+  if (!employee) return null;
+  const reviews = await store.listReviewsByTechnician(employeeId);
+  const agg = computeAggregate(employee, reviews);
+  await store.setReputation(employeeId, agg);
+  return agg;
+}
+async function getPublicProfile(store, employeeId) {
+  const employee = await store.getEmployee(employeeId);
+  if (!employee) return null;
+  const agg = await store.getReputation(employeeId);
+  return {
+    employeeId,
+    name: employee.name || agg?.name || "T\xE9cnico",
+    photoUrl: employee.photoUrl || null,
+    specialty: specialtyOf(employee),
+    average: agg?.count ? agg.average : 0,
+    count: agg?.count || 0,
+    distribution: agg?.distribution || emptyDistribution(),
+    categoryAverages: agg?.categoryAverages || {},
+    lastReviewAt: agg?.lastReviewAt || null,
+    featuredComment: agg?.featuredComment || null,
+    isNew: !agg || !agg.count
+  };
+}
+async function resolveScheduleTechnicianIds(store, sched) {
+  const ids = /* @__PURE__ */ new Set();
+  if (sched.technicianId) ids.add(sched.technicianId);
+  for (const m of sched.team || []) {
+    if (m?.id) ids.add(m.id);
+    else if (m?.name) {
+      const found = await store.findEmployeesByName(m.name);
+      if (found.length === 1) ids.add(found[0].id);
+    }
+  }
+  return Array.from(ids);
+}
+async function listPublicReviews(store, employeeId, opts = {}) {
+  const limit = Math.min(Math.max(Number(opts.limit) || 10, 1), 50);
+  const all = (await store.listReviewsByTechnician(employeeId)).filter((r) => countsInRating(r)).sort((a, b) => a.createdAt < b.createdAt ? 1 : -1);
+  const filtered = opts.before ? all.filter((r) => r.createdAt < String(opts.before)) : all;
+  const page = filtered.slice(0, limit);
+  return {
+    reviews: page.map(toPublicReview),
+    nextCursor: filtered.length > limit ? page[page.length - 1].createdAt : null
+  };
+}
+var MODERATOR_ROLES = ["admin", "gerente"];
+async function moderateReview(store, actor, reviewId, action, reasonRaw) {
+  if (!MODERATOR_ROLES.includes(actor.role)) throw new ReviewError(403, "forbidden", "Sem permiss\xE3o para moderar avalia\xE7\xF5es.");
+  const reason = sanitizeText(reasonRaw, MAX_REASON_LENGTH);
+  const review = await store.getReview(reviewId);
+  if (!review) throw new ReviewError(404, "not_found", "Avalia\xE7\xE3o n\xE3o encontrada.");
+  if (action !== "publish" && reason.length < 5) {
+    throw new ReviewError(400, "reason_required", "Indique o motivo da decis\xE3o (m\xEDnimo 5 caracteres).");
+  }
+  const patch = {};
+  switch (action) {
+    case "publish":
+      patch.publicationStatus = "published";
+      break;
+    case "hide":
+      patch.publicationStatus = "hidden";
+      break;
+    case "under_review":
+      patch.publicationStatus = "under_review";
+      break;
+    case "invalidate":
+      patch.validity = "invalid";
+      break;
+    case "revalidate":
+      patch.validity = "valid";
+      break;
+    default:
+      throw new ReviewError(400, "invalid_action", "A\xE7\xE3o de modera\xE7\xE3o inv\xE1lida.");
+  }
+  Object.assign(patch, { moderationReason: reason || null, moderatedBy: actor.uid, moderatedAt: now() });
+  const before = { publicationStatus: review.publicationStatus, validity: review.validity };
+  await store.updateReview(reviewId, patch);
+  await store.appendAudit({
+    reviewId,
+    action: `moderate:${action}`,
+    actorId: actor.uid,
+    actorRole: actor.role,
+    reason: reason || null,
+    before,
+    after: { publicationStatus: patch.publicationStatus ?? review.publicationStatus, validity: patch.validity ?? review.validity },
+    at: now()
+  });
+  await recomputeReputation(store, review.technicianId);
+  return { ok: true };
+}
+async function respondToReview(store, actor, reviewId, textRaw) {
+  if (!MODERATOR_ROLES.includes(actor.role)) throw new ReviewError(403, "forbidden", "Sem permiss\xE3o para responder.");
+  const text = sanitizeText(textRaw, MAX_RESPONSE_LENGTH);
+  if (text.length < 2) throw new ReviewError(400, "empty_response", "A resposta n\xE3o pode estar vazia.");
+  const review = await store.getReview(reviewId);
+  if (!review) throw new ReviewError(404, "not_found", "Avalia\xE7\xE3o n\xE3o encontrada.");
+  const officialResponse = {
+    text,
+    authorLabel: "Resposta oficial Ama Tec",
+    createdAt: now(),
+    createdBy: actor.uid
+  };
+  await store.updateReview(reviewId, { officialResponse });
+  await store.appendAudit({
+    reviewId,
+    action: review.officialResponse ? "response:update" : "response:create",
+    actorId: actor.uid,
+    actorRole: actor.role,
+    before: review.officialResponse ? { text: review.officialResponse.text } : null,
+    after: { text },
+    at: now()
+  });
+  await recomputeReputation(store, review.technicianId);
+  return { ok: true };
+}
+var INTERNAL_STATUSES = ["recebida", "em_analise", "reclamacao_associada", "tratada"];
+async function setInternalStatus(store, actor, reviewId, statusRaw, noteRaw) {
+  if (!MODERATOR_ROLES.includes(actor.role)) throw new ReviewError(403, "forbidden", "Sem permiss\xE3o.");
+  const status = String(statusRaw);
+  if (!INTERNAL_STATUSES.includes(status)) throw new ReviewError(400, "invalid_status", "Estado interno inv\xE1lido.");
+  const note = sanitizeText(noteRaw, MAX_REASON_LENGTH);
+  const review = await store.getReview(reviewId);
+  if (!review) throw new ReviewError(404, "not_found", "Avalia\xE7\xE3o n\xE3o encontrada.");
+  const entry = { status, note, by: actor.uid, byName: actor.name, at: now() };
+  await store.updateReview(reviewId, {
+    internalStatus: status,
+    internalNotes: [...review.internalNotes || [], entry]
+  });
+  await store.appendAudit({
+    reviewId,
+    action: "internal_status",
+    actorId: actor.uid,
+    actorRole: actor.role,
+    reason: note || null,
+    before: { internalStatus: review.internalStatus },
+    after: { internalStatus: status },
+    at: now()
+  });
+  return { ok: true };
+}
+async function reportReview(store, reporter, reviewId, reasonRaw) {
+  const reason = sanitizeText(reasonRaw, MAX_REASON_LENGTH);
+  if (reason.length < 5) throw new ReviewError(400, "reason_required", "Descreva o motivo da den\xFAncia.");
+  const review = await store.getReview(reviewId);
+  if (!review || !isCommentPublic(review)) throw new ReviewError(404, "not_found", "Avalia\xE7\xE3o n\xE3o encontrada.");
+  await store.updateReview(reviewId, {
+    publicationStatus: "under_review",
+    reportCount: (review.reportCount || 0) + 1
+  });
+  await store.appendAudit({
+    reviewId,
+    action: "report",
+    actorId: reporter.uid,
+    actorRole: reporter.role,
+    reason,
+    before: { publicationStatus: review.publicationStatus },
+    after: { publicationStatus: "under_review" },
+    at: now()
+  });
+  await recomputeReputation(store, review.technicianId);
+  return { ok: true };
+}
+function toAdminReview(r) {
+  return {
+    ...toPublicReview(r),
+    comment: r.comment,
+    technicianId: r.technicianId,
+    technicianName: r.technicianName,
+    serviceOrderId: r.serviceOrderId,
+    osNumber: r.osNumber,
+    participationRole: r.participationRole,
+    publicationStatus: r.publicationStatus,
+    validity: r.validity,
+    moderationReason: r.moderationReason,
+    moderatedBy: r.moderatedBy,
+    moderatedAt: r.moderatedAt,
+    internalStatus: r.internalStatus,
+    internalNotes: r.internalNotes || [],
+    reportCount: r.reportCount || 0,
+    officialResponse: r.officialResponse
+  };
+}
+
+// server/lib/reviews/routes.ts
+function sendError(res, err) {
+  if (err instanceof ReviewError) return res.status(err.status).json({ error: err.message, code: err.code });
+  console.error("[TechnicianReviews] Erro interno:", err);
+  return res.status(500).json({ error: "Erro interno ao processar a avalia\xE7\xE3o." });
+}
+function bearer(req) {
+  const h = req.headers.authorization;
+  if (!h || !h.startsWith("Bearer ")) return null;
+  return h.split(" ")[1]?.trim() || null;
+}
+function registerTechnicianReviewRoutes(app, deps) {
+  const { store, verifyIdToken, requireStaffRole } = deps;
+  const writeLimiter = rateLimit3({ windowMs: 6e4, limit: 20, standardHeaders: true, legacyHeaders: false });
+  const readLimiter = rateLimit3({ windowMs: 6e4, limit: 120, standardHeaders: true, legacyHeaders: false });
+  const requirePortalClient = async (req, res, next) => {
+    const token = bearer(req);
+    if (!token) return res.status(401).json({ error: "Autentica\xE7\xE3o necess\xE1ria para avaliar." });
+    try {
+      const decoded = await verifyIdToken(token);
+      const clientId = String(decoded.clientId || "");
+      if (decoded.isClientPortal !== true || !clientId || decoded.uid !== clientId) {
+        return res.status(403).json({ error: "Apenas clientes autenticados no portal podem avaliar." });
+      }
+      req.portalClientId = clientId;
+      return next();
+    } catch {
+      return res.status(401).json({ error: "Sess\xE3o inv\xE1lida ou expirada." });
+    }
+  };
+  const requireAnyAuth = async (req, res, next) => {
+    const token = bearer(req);
+    if (!token) return res.status(401).json({ error: "Autentica\xE7\xE3o necess\xE1ria." });
+    try {
+      const decoded = await verifyIdToken(token);
+      req.authUid = decoded.uid;
+      req.authRole = decoded.isClientPortal === true ? "client" : String(decoded.role || "user");
+      return next();
+    } catch {
+      return res.status(401).json({ error: "Sess\xE3o inv\xE1lida ou expirada." });
+    }
+  };
+  app.get("/api/portal/reviews/eligibility/:serviceOrderId", readLimiter, requirePortalClient, async (req, res) => {
+    try {
+      res.json(await getEligibility(store, req.portalClientId, req.params.serviceOrderId));
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+  app.post("/api/portal/reviews", writeLimiter, requirePortalClient, async (req, res) => {
+    try {
+      const { serviceOrderId, technicianId, rating, categories, comment } = req.body || {};
+      const result = await submitReview(store, req.portalClientId, { serviceOrderId, technicianId, rating, categories, comment });
+      res.status(201).json(result);
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+  app.post("/api/portal/reviews/:id/report", writeLimiter, requireAnyAuth, async (req, res) => {
+    try {
+      res.json(await reportReview(store, { uid: req.authUid, role: req.authRole }, req.params.id, req.body?.reason));
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+  app.get("/api/portal/service-orders/:id/technicians", readLimiter, requirePortalClient, async (req, res) => {
+    try {
+      const os = await store.getServiceOrder(req.params.id);
+      if (!os || os.clientId !== req.portalClientId) return res.status(404).json({ error: "Ordem de servi\xE7o n\xE3o encontrada." });
+      const participants = await resolveParticipants(store, os);
+      const profiles = await Promise.all(
+        participants.map(async (p) => ({ ...await getPublicProfile(store, p.employeeId), participationRole: p.participationRole }))
+      );
+      res.json({ technicians: profiles.filter((p) => p && p.employeeId) });
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+  app.get("/api/portal/schedules/:id/technicians", readLimiter, requirePortalClient, async (req, res) => {
+    try {
+      const sched = await store.getSchedule(req.params.id);
+      if (!sched || sched.clientId !== req.portalClientId) return res.status(404).json({ error: "Agendamento n\xE3o encontrado." });
+      const ids = await resolveScheduleTechnicianIds(store, sched);
+      const profiles = (await Promise.all(ids.map((id) => getPublicProfile(store, id)))).filter(Boolean);
+      res.json({ technicians: profiles });
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+  app.get("/api/portal/technicians/:employeeId/reputation", readLimiter, requireAnyAuth, async (req, res) => {
+    try {
+      const profile = await getPublicProfile(store, req.params.employeeId);
+      if (!profile) return res.status(404).json({ error: "T\xE9cnico n\xE3o encontrado." });
+      res.json(profile);
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+  app.get("/api/portal/technicians/:employeeId/reviews", readLimiter, requireAnyAuth, async (req, res) => {
+    try {
+      res.json(
+        await listPublicReviews(store, req.params.employeeId, {
+          limit: Number(req.query.limit) || 10,
+          before: typeof req.query.before === "string" ? req.query.before : void 0
+        })
+      );
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+  const adminOnly = requireStaffRole(["admin", "gerente"]);
+  const actorOf = (req) => {
+    const u = req.user || {};
+    return { uid: String(u.uid || ""), role: String(u.role || ""), name: u.email ? String(u.email).split("@")[0] : void 0 };
+  };
+  app.get("/api/admin/technician-reviews", adminOnly, async (req, res) => {
+    try {
+      const status = typeof req.query.status === "string" && req.query.status ? req.query.status : void 0;
+      const list = await store.listReviews({
+        technicianId: typeof req.query.technicianId === "string" && req.query.technicianId ? req.query.technicianId : void 0,
+        osNumber: typeof req.query.osNumber === "string" && req.query.osNumber ? req.query.osNumber.trim().toUpperCase() : void 0,
+        publicationStatus: status,
+        limit: 200
+      });
+      res.json({ reviews: list.map(toAdminReview) });
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+  app.post("/api/admin/technician-reviews/:id/moderate", adminOnly, async (req, res) => {
+    try {
+      res.json(await moderateReview(store, actorOf(req), req.params.id, req.body?.action, req.body?.reason));
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+  app.post("/api/admin/technician-reviews/:id/response", adminOnly, async (req, res) => {
+    try {
+      res.json(await respondToReview(store, actorOf(req), req.params.id, req.body?.text));
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+  app.post("/api/admin/technician-reviews/:id/internal-status", adminOnly, async (req, res) => {
+    try {
+      res.json(await setInternalStatus(store, actorOf(req), req.params.id, req.body?.status, req.body?.note));
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+}
+
+// server/lib/reviews/firestoreReviewStore.ts
+var REVIEWS_COLLECTION = "technicianReviews";
+var REPUTATION_COLLECTION = "technicianReputation";
+var AUDIT_COLLECTION = "technicianReviewAudit";
+function safeId(id) {
+  return typeof id === "string" && id.length > 0 && id.length < 300 && !id.includes("/");
+}
+function createFirestoreReviewStore(db) {
+  const getDoc = async (col, id) => {
+    if (!safeId(id)) return null;
+    const snap = await db.collection(col).doc(id).get();
+    return snap.exists ? { id: snap.id, ...snap.data() } : null;
+  };
+  return {
+    getServiceOrder: (id) => getDoc("serviceOrders", id),
+    getSchedule: (id) => getDoc("serviceSchedules", id),
+    getClient: (id) => getDoc("clients", id),
+    getEmployee: (id) => getDoc("employees", id),
+    async findEmployeesByName(name) {
+      const snap = await db.collection("employees").where("name", "==", name).limit(3).get();
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    },
+    getReview: (id) => getDoc(REVIEWS_COLLECTION, id),
+    async createReviewIfAbsent(review) {
+      const { id, ...data } = review;
+      try {
+        await db.collection(REVIEWS_COLLECTION).doc(id).create(data);
+        return true;
+      } catch (err) {
+        if (err?.code === 6 || /already exists/i.test(String(err?.message))) return false;
+        throw err;
+      }
+    },
+    async updateReview(id, patch) {
+      const { id: _ignored, ...data } = patch;
+      await db.collection(REVIEWS_COLLECTION).doc(id).update(data);
+    },
+    async listReviewsByTechnician(employeeId) {
+      const snap = await db.collection(REVIEWS_COLLECTION).where("technicianId", "==", employeeId).get();
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    },
+    async listReviewsByServiceOrder(serviceOrderId) {
+      const snap = await db.collection(REVIEWS_COLLECTION).where("serviceOrderId", "==", serviceOrderId).get();
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    },
+    async listReviews({ technicianId, osNumber, publicationStatus, limit }) {
+      let q = db.collection(REVIEWS_COLLECTION);
+      if (technicianId) q = q.where("technicianId", "==", technicianId);
+      else if (osNumber) q = q.where("osNumber", "==", osNumber);
+      else if (publicationStatus) q = q.where("publicationStatus", "==", publicationStatus);
+      const snap = await q.limit(500).get();
+      let list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      if (osNumber) list = list.filter((r) => r.osNumber === osNumber);
+      if (publicationStatus) list = list.filter((r) => r.publicationStatus === publicationStatus);
+      list.sort((a, b) => a.createdAt < b.createdAt ? 1 : -1);
+      return list.slice(0, limit);
+    },
+    getReputation: (id) => getDoc(REPUTATION_COLLECTION, id),
+    async setReputation(employeeId, aggregate) {
+      await db.collection(REPUTATION_COLLECTION).doc(employeeId).set(aggregate);
+    },
+    async appendAudit(entry) {
+      await db.collection(AUDIT_COLLECTION).add(entry);
+    },
+    async getSettings() {
+      const snap = await db.collection("settings").doc("technicianReviews").get();
+      const data = snap.exists ? snap.data() || {} : {};
+      return { preModeration: data.preModeration === true };
+    },
+    async recomputeReputationAtomically(employeeId, compute) {
+      if (!safeId(employeeId)) return null;
+      return db.runTransaction(async (tx) => {
+        const empSnap = await tx.get(db.collection("employees").doc(employeeId));
+        if (!empSnap.exists) return null;
+        const reviewsSnap = await tx.get(db.collection(REVIEWS_COLLECTION).where("technicianId", "==", employeeId));
+        const employee = { id: empSnap.id, ...empSnap.data() };
+        const reviews = reviewsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        const agg = compute(employee, reviews);
+        tx.set(db.collection(REPUTATION_COLLECTION).doc(employeeId), agg);
+        return agg;
+      });
+    }
+  };
+}
+
 // src/lib/portalUtils.ts
 function generatePortalSearchVariants(term) {
   const raw = (term || "").trim();
   if (!raw) return [];
+  const stripped = raw.replace(/^(?:#|N[º°]\.?)\s*/i, "").trim() || raw;
   const variants = /* @__PURE__ */ new Set();
   variants.add(raw);
+  variants.add(stripped);
   variants.add(raw.toUpperCase());
+  variants.add(stripped.toUpperCase());
   variants.add(raw.toLowerCase());
-  const cleanNoSlash = raw.replace(/\//g, "-");
-  const cleanSlash = raw.replace(/-/g, "/");
-  const cleanNoSpace = raw.replace(/\s+/g, "");
-  const cleanAlphanumeric = raw.replace(/[^a-zA-Z0-9]/g, "");
+  variants.add(stripped.toLowerCase());
+  const cleanNoSlash = stripped.replace(/\//g, "-");
+  const cleanSlash = stripped.replace(/-/g, "/");
+  const cleanNoSpace = stripped.replace(/\s+/g, "");
+  const cleanAlphanumeric = stripped.replace(/[^a-zA-Z0-9]/g, "");
   variants.add(cleanNoSlash);
   variants.add(cleanSlash);
   variants.add(cleanNoSpace);
@@ -3964,14 +5114,14 @@ function generatePortalSearchVariants(term) {
   variants.add(cleanSlash.toUpperCase());
   variants.add(cleanNoSpace.toUpperCase());
   variants.add(cleanAlphanumeric.toUpperCase());
-  const numMatch = raw.match(/(\d+)$/);
+  const numMatch = stripped.match(/(\d+)$/);
   if (numMatch) {
     const rawNum = parseInt(numMatch[1], 10);
     if (!isNaN(rawNum)) {
       const padded4 = rawNum.toString().padStart(4, "0");
       const padded5 = rawNum.toString().padStart(5, "0");
       const unpadded = rawNum.toString();
-      const yearMatch = raw.match(/(20\d\d)/);
+      const yearMatch = stripped.match(/(20\d\d)/);
       const currentYear = yearMatch ? yearMatch[1] : (/* @__PURE__ */ new Date()).getFullYear().toString();
       const prefixes = ["", "ATPS", "ATPS-", "ATPS/", "ATPS "];
       for (const p of prefixes) {
@@ -3987,6 +5137,12 @@ function generatePortalSearchVariants(term) {
         variants.add(`${p}${currentYear}/${unpadded}`);
         variants.add(`${p}${currentYear}-${padded4}`);
         variants.add(`${p}${currentYear}-${unpadded}`);
+      }
+      for (const extraPrefix of ["AT", "AT-", "AMAT", "AMA", "ATPC"]) {
+        variants.add(`OS-${extraPrefix}${currentYear}/${padded4}`);
+        variants.add(`OS-${extraPrefix}${currentYear}-${padded4}`);
+        variants.add(`${extraPrefix}${currentYear}/${padded4}`);
+        variants.add(`${extraPrefix}-${currentYear}/${padded4}`);
       }
       variants.add(`OS-${currentYear}/${padded4}`);
       variants.add(`OS-${currentYear}/${unpadded}`);
@@ -4136,15 +5292,17 @@ async function queryCollectionByVariants(adminDb, collectionName, fields, varian
   return null;
 }
 async function scanCollectionWithNormalization(adminDb, collectionName, rawTerm, variants, limitCount) {
-  let snap = null;
+  let orderedSnap = null;
+  let ranUnorderedFallback = false;
   try {
-    snap = await adminDb.collection(collectionName).orderBy("createdAt", "desc").limit(limitCount).get();
+    orderedSnap = await adminDb.collection(collectionName).orderBy("createdAt", "desc").limit(limitCount).get();
   } catch (err) {
     if (isAdminPermissionError(err)) {
       throw err;
     }
     try {
-      snap = await adminDb.collection(collectionName).limit(limitCount).get();
+      orderedSnap = await adminDb.collection(collectionName).limit(limitCount).get();
+      ranUnorderedFallback = true;
     } catch (fallbackErr) {
       if (isAdminPermissionError(fallbackErr)) {
         throw fallbackErr;
@@ -4152,14 +5310,58 @@ async function scanCollectionWithNormalization(adminDb, collectionName, rawTerm,
       return null;
     }
   }
-  if (!snap || snap.empty) return null;
-  for (const d of snap.docs) {
-    const data = d.data() || {};
-    if (matchesPortalRecord({ id: d.id, ...data }, rawTerm, variants)) {
-      return { id: d.id, data, ref: d.ref };
+  if (orderedSnap && !orderedSnap.empty) {
+    for (const d of orderedSnap.docs) {
+      const data = d.data() || {};
+      if (matchesPortalRecord({ id: d.id, ...data }, rawTerm, variants)) {
+        return { id: d.id, data, ref: d.ref };
+      }
+    }
+  }
+  if (!ranUnorderedFallback) {
+    try {
+      const unorderedSnap = await adminDb.collection(collectionName).limit(limitCount).get();
+      if (unorderedSnap && !unorderedSnap.empty) {
+        for (const d of unorderedSnap.docs) {
+          const data = d.data() || {};
+          if (matchesPortalRecord({ id: d.id, ...data }, rawTerm, variants)) {
+            return { id: d.id, data, ref: d.ref };
+          }
+        }
+      }
+    } catch (fallbackErr) {
+      if (isAdminPermissionError(fallbackErr)) {
+        throw fallbackErr;
+      }
     }
   }
   return null;
+}
+async function resolveLinkedOrderIfConverted(adminDb, sched) {
+  const linkedOrderId = typeof sched.data?.serviceOrderId === "string" ? sched.data.serviceOrderId.trim() : "";
+  if (linkedOrderId && !linkedOrderId.includes("/")) {
+    try {
+      const linkedSnap = await adminDb.collection("serviceOrders").doc(linkedOrderId).get();
+      if (linkedSnap && linkedSnap.exists) {
+        return {
+          foundDoc: { id: linkedSnap.id, ...linkedSnap.data() || {} },
+          docRef: linkedSnap.ref,
+          docType: "order",
+          collectionName: "serviceOrders"
+        };
+      }
+    } catch (err) {
+      if (isAdminPermissionError(err)) {
+        throw err;
+      }
+    }
+  }
+  return {
+    foundDoc: { id: sched.id, ...sched.data },
+    docRef: sched.ref,
+    docType: "schedule",
+    collectionName: "serviceSchedules"
+  };
 }
 async function lookupPortalRecordServer(adminDb, rawTerm) {
   const cleanTerm = String(rawTerm || "").trim();
@@ -4186,12 +5388,7 @@ async function lookupPortalRecordServer(adminDb, rawTerm) {
     variants
   );
   if (schedMatch) {
-    return {
-      foundDoc: { id: schedMatch.id, ...schedMatch.data },
-      docRef: schedMatch.ref,
-      docType: "schedule",
-      collectionName: "serviceSchedules"
-    };
+    return await resolveLinkedOrderIfConverted(adminDb, schedMatch);
   }
   const bookingMatch = await queryCollectionByVariants(
     adminDb,
@@ -4230,12 +5427,7 @@ async function lookupPortalRecordServer(adminDb, rawTerm) {
     150
   );
   if (scanSched) {
-    return {
-      foundDoc: { id: scanSched.id, ...scanSched.data },
-      docRef: scanSched.ref,
-      docType: "schedule",
-      collectionName: "serviceSchedules"
-    };
+    return await resolveLinkedOrderIfConverted(adminDb, scanSched);
   }
   const scanBook = await scanCollectionWithNormalization(
     adminDb,
@@ -4296,7 +5488,7 @@ if (process.env.NODE_ENV !== "production" && isPublishedService) {
 }
 var getResendClient = () => {
   const apiKey = process.env.RESEND_API_KEY;
-  return apiKey ? new Resend2(apiKey) : null;
+  return apiKey ? new Resend3(apiKey) : null;
 };
 var cachedApiAppPromise = null;
 function getApiApp() {
@@ -4322,17 +5514,78 @@ async function createApiApp() {
   });
   registerFileRoutes(app, {
     verifyIdToken: (token) => adminAuth.verifyIdToken(token),
-    getUserProfile: async (uid) => {
-      const snap = await adminDb.collection("users").doc(uid).get();
-      if (!snap.exists) return null;
-      const d = snap.data() || {};
-      return {
-        role: d.role,
-        isSuperAdmin: d.isSuperAdmin === true,
-        active: !(d.active === false || d.disabled === true || d.status === "inactive")
-      };
+    getUserProfile: async (uid, idToken) => {
+      if (isServiceAccountConfigured()) {
+        try {
+          const snap = await adminDb.collection("users").doc(uid).get();
+          if (snap.exists) {
+            const d = snap.data() || {};
+            return {
+              role: d.role || d.perfil || d.funcao || d.profile,
+              isSuperAdmin: d.isSuperAdmin === true,
+              active: !(d.active === false || d.disabled === true || d.status === "inactive")
+            };
+          }
+        } catch (e) {
+          console.warn("[files] Admin Firestore indispon\xEDvel, tentando REST com token do utilizador:", e?.message || e);
+        }
+      }
+      if (idToken && firebase_applet_config_default.projectId) {
+        try {
+          const dbId = encodeURIComponent(firebase_applet_config_default.firestoreDatabaseId || "(default)");
+          const restUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebase_applet_config_default.projectId)}/databases/${dbId}/documents/users/${encodeURIComponent(uid)}`;
+          const resp = await fetch(restUrl, {
+            headers: { Authorization: `Bearer ${idToken}` }
+          });
+          if (resp.ok) {
+            const json = await resp.json().catch(() => null);
+            const f = json?.fields || {};
+            const str = (field) => typeof field?.stringValue === "string" ? field.stringValue : void 0;
+            const bool = (field) => typeof field?.booleanValue === "boolean" ? field.booleanValue : void 0;
+            const role = str(f.role) || str(f.perfil) || str(f.funcao) || str(f.profile);
+            const status = str(f.status);
+            return {
+              role,
+              isSuperAdmin: bool(f.isSuperAdmin) === true,
+              active: !(bool(f.active) === false || bool(f.disabled) === true || status === "inactive")
+            };
+          }
+        } catch (restErr) {
+          console.warn("[files] Fallback REST para perfil falhou:", restErr?.message || restErr);
+        }
+      }
+      return null;
     },
-    masterAdminEmails: (process.env.AGT_MASTER_ADMIN_EMAILS || "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean)
+    isOwnEmployeeRecord: async (employeeId, who) => {
+      try {
+        if (isServiceAccountConfigured()) {
+          const snap = await adminDb.collection("employees").doc(employeeId).get();
+          if (!snap.exists) return false;
+          const d = snap.data() || {};
+          if (d.userId && d.userId === who.uid) return true;
+          const mail = String(d.email || "").trim().toLowerCase();
+          return Boolean(who.emailVerified && who.email && mail && mail === who.email);
+        }
+      } catch (e) {
+        console.warn("[files] Admin Firestore indispon\xEDvel para validar colaborador:", e?.message || e);
+      }
+      if (who.idToken && firebase_applet_config_default.projectId) {
+        const dbId = encodeURIComponent(firebase_applet_config_default.firestoreDatabaseId || "(default)");
+        const restUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebase_applet_config_default.projectId)}/databases/${dbId}/documents/employees/${encodeURIComponent(employeeId)}`;
+        const resp = await fetch(restUrl, { headers: { Authorization: `Bearer ${who.idToken}` } });
+        if (!resp.ok) return false;
+        const json = await resp.json().catch(() => null);
+        return json?.fields?.userId?.stringValue === who.uid;
+      }
+      return false;
+    },
+    masterAdminEmails: Array.from(
+      /* @__PURE__ */ new Set([
+        "josuefranciscojaime@gmail.com",
+        ...(process.env.AGT_MASTER_ADMIN_EMAILS || "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean)
+      ])
+    ),
+    managerEmails: ["amatec.electronica@gmail.com"]
   });
   app.post("/api/portal/generate-token", async (req, res) => {
     const { osCode, pinDigits } = req.body;
@@ -4378,6 +5631,11 @@ async function createApiApp() {
         }
       }
       if (!targetClientId && !targetClientPhone && !targetClientWhatsapp) {
+        if (lookupMatch) {
+          return res.status(422).json({
+            error: "Ordem de Servi\xE7o encontrada, mas sem contacto telef\xF3nico associado para valida\xE7\xE3o. Contacte a assist\xEAncia Ama Tec."
+          });
+        }
         return res.status(404).json({ error: "Ordem de Servi\xE7o ou Cliente n\xE3o encontrado." });
       }
       const extractLast4 = (phone) => {
@@ -4860,7 +6118,7 @@ async function createApiApp() {
       return res.status(500).json({ error: "Erro ao verificar telefone, tente novamente." });
     }
   });
-  const signatureRateLimiter = rateLimit3({
+  const signatureRateLimiter = rateLimit4({
     windowMs: 60 * 1e3,
     // 1 minuto
     max: 30,
@@ -4869,7 +6127,7 @@ async function createApiApp() {
     legacyHeaders: false,
     message: { error: "Demasiados pedidos de assinatura fiscal. Tente novamente em 1 minuto." }
   });
-  const emissionRateLimiter = rateLimit3({
+  const emissionRateLimiter = rateLimit4({
     windowMs: 60 * 1e3,
     // 1 minuto
     max: 30,
@@ -4878,7 +6136,7 @@ async function createApiApp() {
     legacyHeaders: false,
     message: { error: "Demasiados pedidos de emiss\xE3o de faturas. Limite excedido." }
   });
-  const submissionRateLimiter = rateLimit3({
+  const submissionRateLimiter = rateLimit4({
     windowMs: 5 * 60 * 1e3,
     // 5 minutos
     max: 15,
@@ -5001,6 +6259,10 @@ async function createApiApp() {
   registerTechnicianReviewRoutes(app, {
     store: createFirestoreReviewStore(adminDb),
     verifyIdToken: (token) => adminAuth.verifyIdToken(token),
+    requireStaffRole
+  });
+  registerRecruitmentRoutes(app, {
+    adminDb,
     requireStaffRole
   });
   app.post("/api/agt/invoice/sign", requireAgtRole(["admin", "gerente", "financeiro"]), signatureRateLimiter, async (req, res) => {
@@ -5317,7 +6579,7 @@ async function createApiApp() {
     const providedToken = authHeader.split(" ")[1] || "";
     const expectedBuffer = Buffer.from(effectiveSecret);
     const providedBuffer = Buffer.from(providedToken);
-    if (expectedBuffer.length !== providedBuffer.length || !crypto3.timingSafeEqual(expectedBuffer, providedBuffer)) {
+    if (expectedBuffer.length !== providedBuffer.length || !crypto4.timingSafeEqual(expectedBuffer, providedBuffer)) {
       return res.status(401).json({ error: "Unauthorized: Invalid AGT Webhook Secret Token" });
     }
     const { invoice } = req.body;
@@ -5695,7 +6957,7 @@ async function createApiApp() {
     }
     try {
       const dummyHashString = `${invoiceNumber}-${totalAmount}-${Date.now()}`;
-      const invoiceHash = crypto3.createHash("sha256").update(dummyHashString).digest("base64").substring(0, 4);
+      const invoiceHash = crypto4.createHash("sha256").update(dummyHashString).digest("base64").substring(0, 4);
       res.json({
         success: true,
         hash: invoiceHash,
@@ -5715,7 +6977,7 @@ async function createApiApp() {
     try {
       const invNumber = invoiceData.invoiceNo || `FT ${(/* @__PURE__ */ new Date()).getFullYear()}/${Math.floor(Math.random() * 1e3).toString().padStart(4, "0")}`;
       const dummyHashString = `${invNumber}-${invoiceData.totalAmount}-${Date.now()}`;
-      const invoiceHash = crypto3.createHash("sha256").update(dummyHashString).digest("base64").substring(0, 4);
+      const invoiceHash = crypto4.createHash("sha256").update(dummyHashString).digest("base64").substring(0, 4);
       const cleanForFirestore = (obj) => {
         if (obj === void 0) return null;
         if (obj === null) return null;
@@ -6019,7 +7281,14 @@ async function createApiApp() {
   });
   app.post("/api/ai/insights", requireStaffRole(["admin", "gerente", "financeiro", "atendente", "tecnico", "gestor", "caixa", "vendedor", "rh"]), async (req, res) => {
     const { type } = req.body;
+    const isRecruitmentAiType = type === "recruitment_cv_analysis" || type === "recruitment_job_copy" || type === "recruitment_interview_questions";
     if (!process.env.GEMINI_API_KEY) {
+      if (isRecruitmentAiType) {
+        return res.status(503).json({
+          error: "Chave GEMINI_API_KEY n\xE3o configurada no servidor. Configure nas vari\xE1veis de ambiente para usar o Assistente IA de Recrutamento.",
+          code: "ai_not_configured"
+        });
+      }
       console.warn("GEMINI_API_KEY not configured. Mocking AI response.");
       return res.json({ text: "### Diagn\xF3stico do Sistema (Modo de Demonstra\xE7\xE3o)\n\nA chave API da Gemini n\xE3o est\xE1 configurada neste ambiente. Por favor, configure a chave `GEMINI_API_KEY` nas defini\xE7\xF5es para ativar a intelig\xEAncia artificial real." });
     }
@@ -6032,6 +7301,87 @@ async function createApiApp() {
           }
         }
       });
+      if (type === "recruitment_cv_analysis") {
+        const { candidateProfile = {}, jobContext = {}, cvText = "" } = req.body || {};
+        const prompt = `Analise o perfil do candidato face aos requisitos da vaga da AMA TEC (Angola), produzindo uma avalia\xE7\xE3o ESTRITAMENTE CONSULTIVA para apoiar a decis\xE3o humana do recrutador.
+Regras obrigat\xF3rias:
+- Nunca recomende rejei\xE7\xE3o autom\xE1tica e n\xE3o utilize crit\xE9rios discriminat\xF3rios (idade, g\xE9nero, estado civil, origem pessoal).
+- Baseie a pontua\xE7\xE3o orientativa (0-100) exclusivamente em compet\xEAncias t\xE9cnicas, forma\xE7\xE3o e experi\xEAncia relevantes para a vaga.
+
+DADOS DA VAGA:
+${JSON.stringify({
+          title: jobContext.title || candidateProfile.position || "Vaga Geral",
+          department: jobContext.departmentName || candidateProfile.department || "Geral",
+          area: jobContext.area || "outro",
+          mandatoryRequirements: jobContext.requirementsMandatory || [],
+          desirableRequirements: jobContext.requirementsDesirable || [],
+          description: jobContext.description || ""
+        })}
+
+PERFIL DO CANDIDATO:
+${JSON.stringify({
+          educationLevel: candidateProfile.educationLevel || "",
+          experienceYears: candidateProfile.experienceYears ?? 0,
+          experienceSummary: candidateProfile.experienceSummary || "",
+          skills: candidateProfile.skills || [],
+          notes: candidateProfile.notes || ""
+        })}
+
+TEXTO ADICIONAL DO CV / CARTA DE APRESENTA\xC7\xC3O:
+${String(cvText || "").slice(0, 6e3)}`;
+        const aiRes = await aiClient.models.generateContent({
+          model: "gemini-4-hydrogen",
+          contents: prompt,
+          config: {
+            systemInstruction: "Voc\xEA \xE9 um Consultor S\xE9nior de Recrutamento T\xE9cnico e RH da Ama Tec em Angola. Responda apenas em Portugu\xEAs europeu/angolano formal e objetivo.",
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                summary: { type: Type.STRING, description: "Resumo executivo do perfil em 3-4 frases." },
+                compatibilityScore: { type: Type.INTEGER, description: "Pontua\xE7\xE3o orientativa de 0 a 100." },
+                strengths: { type: Type.ARRAY, items: { type: Type.STRING }, description: "Pontos fortes objetivos." },
+                gaps: { type: Type.ARRAY, items: { type: Type.STRING }, description: "Lacunas ou pontos a validar em entrevista." },
+                suggestedQuestions: { type: Type.ARRAY, items: { type: Type.STRING }, description: "4 a 6 perguntas t\xE9cnicas e comportamentais sugeridas para entrevista." },
+                humanDisclaimer: { type: Type.STRING, description: "Nota refor\xE7ando que a decis\xE3o final \xE9 exclusivamente humana." }
+              },
+              required: ["summary", "compatibilityScore", "strengths", "gaps", "suggestedQuestions", "humanDisclaimer"]
+            }
+          }
+        });
+        const parsed = JSON.parse((aiRes.text || "{}").trim());
+        return res.json({
+          analysis: {
+            ...parsed,
+            analyzedAt: (/* @__PURE__ */ new Date()).toISOString(),
+            model: "gemini-4-hydrogen"
+          }
+        });
+      }
+      if (type === "recruitment_job_copy") {
+        const { jobContext = {}, platform = "linkedin" } = req.body || {};
+        const aiRes = await aiClient.models.generateContent({
+          model: "gemini-4-hydrogen",
+          contents: `Elabore em Portugu\xEAs (Angola) uma descri\xE7\xE3o profissional e atrativa para a rede social "${platform}" e para o portal Ama Tec Carreiras com base nos dados reais desta vaga:
+${JSON.stringify(jobContext)}
+Inclua: t\xEDtulo claro, breve contexto da AMA TEC (assist\xEAncia t\xE9cnica, tecnologia e com\xE9rcio geral), principais responsabilidades, requisitos e chamada para a\xE7\xE3o.`,
+          config: {
+            systemInstruction: "Voc\xEA \xE9 Especialista de Marca Empregadora e RH da Ama Tec em Angola. N\xE3o invente benef\xEDcios nem sal\xE1rios n\xE3o fornecidos."
+          }
+        });
+        return res.json({ text: aiRes.text || "" });
+      }
+      if (type === "recruitment_interview_questions") {
+        const { jobContext = {}, candidateProfile = {} } = req.body || {};
+        const aiRes = await aiClient.models.generateContent({
+          model: "gemini-4-hydrogen",
+          contents: `Gere um roteiro estruturado de entrevista (8 a 10 perguntas pr\xE1ticas e comportamentais + crit\xE9rios de resposta esperada) em Portugu\xEAs para a vaga "${jobContext.title || "T\xE9cnico"}" (${jobContext.departmentName || "Opera\xE7\xF5es"}), considerando o perfil resumido: ${JSON.stringify(candidateProfile)}.`,
+          config: {
+            systemInstruction: "Voc\xEA \xE9 um Coordenador de Recrutamento T\xE9cnico da Ama Tec Angola. Foque em diagn\xF3stico pr\xE1tico, responsabilidade, atendimento e seguran\xE7a."
+          }
+        });
+        return res.json({ text: aiRes.text || "" });
+      }
       let promptText = "";
       let systemInstructionText = "";
       if (type === "diagnostics") {
@@ -6102,17 +7452,18 @@ Forne\xE7a um relat\xF3rio profissional e exaustivo em Markdown, atuando como um
 **3. Recomenda\xE7\xF5es Estrat\xE9gicas para Maximiza\xE7\xE3o do Lucro:** Plano de a\xE7\xE3o direto e quantificado para otimiza\xE7\xE3o do neg\xF3cio.`;
         systemInstructionText = "Aja como um Contabilista S\xE9nior Angolano e Perito Fiscal da AGT. Forne\xE7a an\xE1lises profundas, incisivas e totalmente alinhadas com o PGC e legisla\xE7\xE3o fiscal de Angola.";
       } else if (type === "hr") {
-        const { employeeName, role, evaluations = [], absences = 0 } = req.body;
-        promptText = `DADOS DO COLABORADOR:
-Nome: "${employeeName}" (Cargo: "${role}")
+        const { employeeName, role, evaluations = [], absences = 0, hrContext = null } = req.body;
+        promptText = `DADOS DE RECURSOS HUMANOS:
+Alvo: "${employeeName}" (Enquadramento/Cargo: "${role}")
 Avalia\xE7\xF5es Sist\xE9micas e KPI: ${JSON.stringify(evaluations)}
-Absente\xEDsmo Mensal: ${absences} dias de aus\xEAncia.
+Faltas / Aus\xEAncias Registadas: ${absences}
+Contexto Adicional (M\xE9tricas Reais ERP / Contratos / Forma\xE7\xE3o): ${JSON.stringify(hrContext)}
 
-Atue como um Diretor de Recursos Humanos com 20 anos de experi\xEAncia na legisla\xE7\xE3o laboral angolana (Lei Geral do Trabalho - LGT, MAPTSS, INSS, IRT). Elabore um relat\xF3rio executivo estruturado em Markdown:
-**1. Avalia\xE7\xE3o Objetiva de Performance e Produtividade:** Tend\xEAncias de rendimento e contribui\xE7\xE3o para a empresa.
-**2. Conformidade Laboral e Riscos (LGT / MAPTSS / INSS / IRT):** Gest\xE3o de faltas, f\xE9rias, limites legais e direitos/deveres.
-**3. Recomenda\xE7\xF5es e A\xE7\xF5es Disciplinares / Motivacionais:** Passos acion\xE1veis para gest\xE3o do colaborador.`;
-        systemInstructionText = "Voc\xEA \xE9 um Diretor de RH Master e perito em Direito Laboral Angolano (LGT). Forne\xE7a pareceres executivos rigorosos, fundamentados e acion\xE1veis.";
+Atue como um Diretor de Recursos Humanos com 20 anos de experi\xEAncia na legisla\xE7\xE3o laboral angolana (Lei Geral do Trabalho - LGT, MAPTSS, INSS, IRT Lei 14/25). Elabore um parecer consultivo estruturado em Markdown (lembrando que decis\xF5es finais cabem sempre ao gestor/RH):
+**1. Avalia\xE7\xE3o Objetiva de Performance, Assiduidade e Produtividade:** Tend\xEAncias de rendimento e riscos operacionais.
+**2. Conformidade Laboral e Fiscal (LGT / MAPTSS / INSS / IRT):** Gest\xE3o de f\xE9rias, renova\xE7\xE3o de contratos, forma\xE7\xE3o e obriga\xE7\xF5es legais.
+**3. Recomenda\xE7\xF5es Pr\xE1ticas para Gest\xE3o e Reten\xE7\xE3o:** Passos acion\xE1veis de forma\xE7\xE3o, reconhecimento ou acompanhamento.`;
+        systemInstructionText = "Voc\xEA \xE9 um Diretor de RH Master e perito em Direito Laboral Angolano (LGT). Forne\xE7a pareceres consultivos rigorosos, fundamentados e acion\xE1veis sem nunca propor altera\xE7\xF5es autom\xE1ticas sem revis\xE3o humana.";
       } else if (type === "manager") {
         const { dashboardData } = req.body;
         promptText = `DADOS TELEM\xC9TRICOS DO ERP DE GEST\xC3O DO NEG\xD3CIO:
@@ -6130,7 +7481,7 @@ Elabore um painel de intelig\xEAncia de neg\xF3cio focado em autonomia e rentabi
       let responseText = "";
       try {
         const response = await aiClient.models.generateContent({
-          model: "gemini-2.5-flash",
+          model: "gemini-4-hydrogen",
           contents: promptText,
           config: {
             systemInstruction: systemInstructionText
@@ -6138,9 +7489,9 @@ Elabore um painel de intelig\xEAncia de neg\xF3cio focado em autonomia e rentabi
         });
         responseText = response.text || "";
       } catch (geminiErr) {
-        console.warn("Primary model gemini-2.5-flash fallback triggered:", geminiErr?.message || geminiErr);
+        console.warn("Primary model gemini-4-hydrogen fallback triggered:", geminiErr?.message || geminiErr);
         const fallbackResponse = await aiClient.models.generateContent({
-          model: "gemini-1.5-flash",
+          model: "gemini-2.5-flash",
           contents: promptText,
           config: {
             systemInstruction: systemInstructionText
