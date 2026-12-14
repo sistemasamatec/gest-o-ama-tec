@@ -207,3 +207,96 @@ describe('calculateAccountBalances', () => {
     expect(balances['acc_caixa_operacional'].totalExpense).toBe(4000);
   });
 });
+
+  it('5. Inclui movimentos do próprio dia quando o ponto de corte está em ISO completo', () => {
+    const accounts: FinancialAccount[] = [
+      {
+        id: 'acc_cutoff',
+        name: 'Conta com ponto de corte',
+        type: 'empresarial',
+        currency: 'AOA',
+        status: 'active',
+        openingBalance: 0,
+        currentBalance: 0,
+        isInternal: false,
+      },
+    ];
+
+    const transactions: Transaction[] = [
+      {
+        id: 'tx_before_cutoff',
+        type: 'income',
+        amount: 90000,
+        date: '2026-12-12',
+        category: 'Serviços',
+        description: 'Movimento anterior ao corte',
+        status: 'completed',
+        accountId: 'acc_cutoff',
+      },
+      {
+        id: 'tx_on_cutoff_day',
+        type: 'income',
+        amount: 25000,
+        date: '2026-12-13',
+        category: 'Serviços',
+        description: 'Movimento no dia do corte',
+        status: 'completed',
+        accountId: 'acc_cutoff',
+      },
+      {
+        id: 'tx_after_cutoff',
+        type: 'expense',
+        amount: -5000,
+        date: '2026-12-14',
+        category: 'Material',
+        description: 'Movimento posterior ao corte',
+        status: 'completed',
+        accountId: 'acc_cutoff',
+      },
+    ];
+
+    const balances = calculateAccountBalances(accounts, transactions, {
+      cutOffDate: '2026-12-13T10:30:00.000Z',
+      balances: { acc_cutoff: 100000 },
+    });
+
+    expect(balances.acc_cutoff.balance).toBe(120000);
+    expect(balances.acc_cutoff.totalIncome).toBe(25000);
+    expect(balances.acc_cutoff.totalExpense).toBe(5000);
+  });
+
+  it('6. Mantém o comportamento para ponto de corte no formato YYYY-MM-DD', () => {
+    const accounts: FinancialAccount[] = [
+      {
+        id: 'acc_cutoff_date',
+        name: 'Conta com corte por data',
+        type: 'empresarial',
+        currency: 'AOA',
+        status: 'active',
+        openingBalance: 0,
+        currentBalance: 0,
+        isInternal: false,
+      },
+    ];
+
+    const transactions: Transaction[] = [
+      {
+        id: 'tx_cutoff_date',
+        type: 'income',
+        amount: 12000,
+        date: '2026-12-13',
+        category: 'Serviços',
+        description: 'Movimento no dia do corte',
+        status: 'completed',
+        accountId: 'acc_cutoff_date',
+      },
+    ];
+
+    const balances = calculateAccountBalances(accounts, transactions, {
+      cutOffDate: '2026-12-13',
+      balances: { acc_cutoff_date: 30000 },
+    });
+
+    expect(balances.acc_cutoff_date.balance).toBe(42000);
+  });
+

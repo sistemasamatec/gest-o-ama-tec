@@ -409,9 +409,18 @@ export function calculateAccountBalances(
     }
   });
 
+  // cutOffDate pode ter sido gravada como ISO completo (YYYY-MM-DDTHH:mm:ss.sssZ),
+  // enquanto as transações usam apenas YYYY-MM-DD. Comparar as strings completas
+  // excluía incorretamente os movimentos do próprio dia do corte.
+  const cutoffDay = cutoff?.cutOffDate
+    ? String(cutoff.cutOffDate).slice(0, 10)
+    : undefined;
+
   transactionsList.filter(isValidTransaction).forEach((t) => {
-    // Ponto de Corte: Se a transação for anterior à data de corte, é ignorada matematicamente
-    if (cutoff && t.date < cutoff.cutOffDate) return;
+    // O saldo de abertura do corte já representa a posição no início desse dia.
+    // Mantemos todos os movimentos datados no próprio dia e posteriores.
+    const transactionDay = typeof t.date === "string" ? t.date.slice(0, 10) : "";
+    if (cutoffDay && transactionDay && transactionDay < cutoffDay) return;
 
     const targetAccount = t.accountId || getAccountIdForPaymentMethod(t.paymentMethod);
     if (!result[targetAccount]) {
