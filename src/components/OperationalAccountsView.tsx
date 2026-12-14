@@ -50,6 +50,7 @@ import {
   createIdempotentTransaction,
   updateFinancialAccountBalance,
   createCashReconciliationSession,
+  recoverCashReconciliationSession,
   getLuandaDateString,
   getAccountIdForPaymentMethod,
   reassignTransactionAccount
@@ -196,6 +197,7 @@ export function OperationalAccountsView({
 }: OperationalAccountsViewProps) {
   const [transfers, setTransfers] = useState<AccountTransfer[]>([]);
   const [reconciliations, setReconciliations] = useState<CashReconciliationSession[]>([]);
+  const [recoveringSessionId, setRecoveringSessionId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<"movimentos" | "transferencias" | "fechos" | "centros_custo" | "projecao">("movimentos");
 
@@ -1429,12 +1431,13 @@ export function OperationalAccountsView({
                   <th className="py-2.5 px-3 text-right">Saldo Contado</th>
                   <th className="py-2.5 px-3 text-right">Diferença</th>
                   <th className="py-2.5 px-3">Justificação</th>
+                  <th className="py-2.5 px-3 text-right">Acção</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
                 {reconciliations.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="text-center py-8 text-slate-400">
+                    <td colSpan={8} className="text-center py-8 text-slate-400">
                       Nenhum fecho diário registado até ao momento.
                     </td>
                   </tr>
@@ -1457,6 +1460,34 @@ export function OperationalAccountsView({
                       </td>
                       <td className="py-3 px-3 text-slate-500 italic max-w-xs truncate">
                         {rec.differenceReason || "Sem divergências"}
+                      </td>
+                      <td className="py-3 px-3 text-right">
+                        {rec.status === "open" && ["admin", "gerente", "financeiro", "caixa"].includes(String(currentUserRole || "").toLowerCase()) ? (
+                          <button
+                            type="button"
+                            disabled={recoveringSessionId === rec.id}
+                            onClick={async () => {
+                              const confirmed = window.confirm("Recuperar este fecho interrompido? Os movimentos já bloqueados serão preservados e os restantes serão verificados antes de concluir.");
+                              if (!confirmed) return;
+                              setRecoveringSessionId(rec.id);
+                              try {
+                                const result = await recoverCashReconciliationSession(db, rec.id, currentUser || {});
+                                showToast(`Fecho recuperado. ${result.recoveredTransactions} movimento(s) foram bloqueados.`, "success");
+                                await fetchHistory();
+                              } catch (error: any) {
+                                showToast(error?.message || "Não foi possível recuperar o fecho.", "error");
+                              } finally {
+                                setRecoveringSessionId(null);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-amber-300 px-3 py-1.5 text-xs font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-50"
+                          >
+                            <RefreshCw size={13} className={recoveringSessionId === rec.id ? "animate-spin" : ""} />
+                            {recoveringSessionId === rec.id ? "A recuperar..." : "Recuperar fecho"}
+                          </button>
+                        ) : (
+                          <span className="text-xs text-slate-400">{rec.status === "open" ? "Pendente de recuperação" : "Concluído"}</span>
+                        )}
                       </td>
                     </tr>
                   ))
