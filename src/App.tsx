@@ -1798,6 +1798,9 @@ function App() {
                 historicalLoadPromise = (async () => {
                   const historical: Transaction[] = [];
                   let cursor = snapshot.docs[snapshot.docs.length - 1];
+                  // Inclui o documento de fronteira: pode sair da janela recente
+                  // se chegar um novo movimento enquanto o histórico é carregado.
+                  if (cursor) historical.push(...mapTransactionSnapshot([cursor]));
                   while (cursor && snapshot.docs.length === 100) {
                     const page = await getDocs(query(
                       collection(db, "transactions"),
