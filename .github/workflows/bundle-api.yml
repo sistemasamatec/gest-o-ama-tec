@@ -32,19 +32,27 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # Sincronizar antes de gerar o artefacto, enquanto a árvore está limpa.
+      # Não executar pull/rebase depois de gerar o bundle, pois isso deixa o
+      # ficheiro gerado no working tree e faz o Git abortar o rebase.
+      - name: Sincronizar main antes do build
+        run: |
+          git fetch origin main
+          git reset --hard origin/main
       - name: Instalar dependencias
         run: npm install --no-audit --no-fund --ignore-scripts --legacy-peer-deps
       - name: Gerar api/_server.mjs
         run: npm run build:api
       - name: Guardar na main se mudou
         run: |
-          if git diff --quiet -- api/_server.mjs; then
+          git add api/_server.mjs
+          if git diff --cached --quiet -- api/_server.mjs; then
             echo "O bundle ja esta atualizado."
             exit 0
           fi
           git config user.name "Ama Tec Bot"
           git config user.email "amatec.electronica@gmail.com"
-          git add api/_server.mjs
           git commit -m "build: atualiza api/_server.mjs (automatico)"
-          git pull --rebase origin main
+          # Se main receber outro commit durante este workflow, o push é
+          # rejeitado em segurança; basta executar novamente com a main atual.
           git push origin HEAD:main
