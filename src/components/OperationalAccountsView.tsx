@@ -690,6 +690,7 @@ export function OperationalAccountsView({
       const sessionCode = `REC-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
 
       const sessionPayload: Omit<CashReconciliationSession, "id"> = {
+        companyId: currentUser?.companyId || undefined,
         accountId: targetAccount,
         accountName: targetAccount === "conta_gestao_operacional" ? "Conta de Gestão Operacional (Caixa)" : "Conta Empresarial (BAI)",
         sessionCode,
