@@ -40,14 +40,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          # Na PR, validar exatamente o codigo proposto; nos restantes eventos, usar main.
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || 'main' }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # Sincronizar antes de gerar o artefacto, enquanto a árvore está limpa.
-      # Não executar pull/rebase depois de gerar o bundle, pois isso deixa o
-      # ficheiro gerado no working tree e faz o Git abortar o rebase.
+      # Sincronizar main antes do build apenas em execucoes de push.
+      # Na PR, manter o commit da PR para testar as alteracoes propostas.
       - name: Sincronizar main antes do build
+        if: github.event_name == 'push'
         run: |
           git fetch origin main
           git reset --hard origin/main
@@ -56,7 +57,7 @@ jobs:
       - name: Gerar api/_server.mjs
         run: npm run build:api
       - name: Guardar na main se mudou
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         run: |
           git add api/_server.mjs
           if git diff --cached --quiet -- api/_server.mjs; then
