@@ -366,6 +366,47 @@ export async function executeInternalAccountTransfer(
  * Registers a Cash Reconciliation session atomically and locks day's transactions for audit.
  * Directly queries Firestore by date + accountId to guarantee no transactions escape due to client pagination.
  */
+export function calculateCashReconciliationSnapshot(
+  expectedBalance: number,
+  transactions: Array<Partial<Transaction> & { isReversal?: boolean }>
+): {
+  openingBalance: number;
+  totalCashIncome: number;
+  totalCashExpenses: number;
+  totalTransfersIn: number;
+  totalTransfersOut: number;
+} {
+  const totals = transactions.reduce((result, transaction) => {
+    const status = String(transaction.status || "").toLowerCase();
+    if (["pending", "rejected", "estornado", "anulado", "cancelled"].includes(status) ||
+        transaction.isReversal === true) return result;
+
+    const amount = Math.abs(Number(transaction.amount) || 0);
+    if (transaction.isInternalTransfer || transaction.type === "transfer_in" || transaction.type === "transfer_out") {
+      if (transaction.type === "transfer_in" || Number(transaction.amount) > 0) result.totalTransfersIn += amount;
+      else result.totalTransfersOut += amount;
+    } else if (transaction.type === "income" || transaction.type === "receita") {
+      result.totalCashIncome += amount;
+    } else if (transaction.type === "expense" || transaction.type === "despesa") {
+      result.totalCashExpenses += amount;
+    }
+    return result;
+  }, {
+    totalCashIncome: 0,
+    totalCashExpenses: 0,
+    totalTransfersIn: 0,
+    totalTransfersOut: 0,
+  });
+
+  const dailyNet = totals.totalCashIncome - totals.totalCashExpenses +
+    totals.totalTransfersIn - totals.totalTransfersOut;
+
+  return {
+    ...totals,
+    openingBalance: expectedBalance - dailyNet,
+  };
+}
+
 /**
  * Regista o fecho de caixa com processamento em lotes abaixo do limite
  * de 500 escritas do Firestore. A sessão nasce como "open" e só é fechada
@@ -404,34 +445,13 @@ export async function createCashReconciliationSession(
   });
 
   // Os totais do fecho são do dia conciliado, não acumulados desde sempre.
-  const dailyTotals = eligible.reduce((totals, docSnap) => {
-    const data = docSnap.data();
-    const status = String(data.status || "").toLowerCase();
-    if (["pending", "rejected", "estornado", "anulado", "cancelled"].includes(status) || data.isReversal === true) {
-      return totals;
-    }
-
-    const amount = Math.abs(Number(data.amount) || 0);
-    if (data.isInternalTransfer || data.type === "transfer_in" || data.type === "transfer_out") {
-      if (data.type === "transfer_in" || Number(data.amount) > 0) totals.transfersIn += amount;
-      else totals.transfersOut += amount;
-    } else if (data.type === "income" || data.type === "receita") {
-      totals.income += amount;
-    } else if (data.type === "expense" || data.type === "despesa") {
-      totals.expense += amount;
-    }
-    return totals;
-  }, { income: 0, expense: 0, transfersIn: 0, transfersOut: 0 });
-
-  const dailyNet = dailyTotals.income - dailyTotals.expense +
-    dailyTotals.transfersIn - dailyTotals.transfersOut;
+  const snapshot = calculateCashReconciliationSnapshot(
+    sessionData.expectedCashBalance,
+    eligible.map((docSnap) => docSnap.data() as Partial<Transaction> & { isReversal?: boolean }),
+  );
   const reconciledSession = {
     ...sessionData,
-    openingBalance: sessionData.expectedCashBalance - dailyNet,
-    totalCashIncome: dailyTotals.income,
-    totalCashExpenses: dailyTotals.expense,
-    totalTransfersIn: dailyTotals.transfersIn,
-    totalTransfersOut: dailyTotals.transfersOut,
+    ...snapshot,
   };
 
   // Registar primeiro a sessão calculada como "open" para que qualquer
