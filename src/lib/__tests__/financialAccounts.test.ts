@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { calculateAccountBalances, calculateCashReconciliationSnapshot } from '../financialAccounts';
+import { calculateAccountBalances, calculateCashReconciliationSnapshot, getLuandaDateString } from '../financialAccounts';
 import { FinancialAccount, Transaction } from '../../types';
 
 describe('calculateAccountBalances', () => {
@@ -366,5 +366,13 @@ describe('calculateCashReconciliationSnapshot', () => {
     expect(snapshot.openingBalance).toBe(45000);
     expect(snapshot.totalCashIncome).toBe(0);
     expect(snapshot.totalCashExpenses).toBe(0);
+  });
+});
+
+
+describe('getLuandaDateString', () => {
+  it('usa o dia civil de Luanda em vez do dia UTC', () => {
+    expect(getLuandaDateString(new Date('2026-12-14T23:30:00.000Z'))).toBe('2026-12-15');
+    expect(getLuandaDateString(new Date('2026-12-14T20:30:00.000Z'))).toBe('2026-12-14');
   });
 });
