@@ -4,9 +4,21 @@ name: Atualizar bundle da API
 # Corre sozinho quando o codigo do servidor muda na main e tambem pelo botao "Run workflow".
 on:
   workflow_dispatch:
+  pull_request:
+    branches: ["main"]
+    paths:
+      - ".github/workflows/bundle-api.yml"
+      - "server.ts"
+      - "server/**"
+      - "src/lib/**"
+      - "src/config/**"
+      - "src/types.ts"
+      - "package.json"
+      - "package-lock.json"
   push:
     branches: ["main"]
     paths:
+      - ".github/workflows/bundle-api.yml"
       - "server.ts"
       - "server/**"
       - "src/lib/**"
@@ -19,7 +31,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: bundle-api
+  group: bundle-api-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'main' }}
   cancel-in-progress: true
 
 jobs:
@@ -28,23 +40,33 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          # Na PR, validar exatamente o codigo proposto; nos restantes eventos, usar main.
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || 'main' }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # Sincronizar main antes do build apenas em execucoes de push.
+      # Na PR, manter o commit da PR para testar as alteracoes propostas.
+      - name: Sincronizar main antes do build
+        if: github.event_name == 'push'
+        run: |
+          git fetch origin main
+          git reset --hard origin/main
       - name: Instalar dependencias
         run: npm install --no-audit --no-fund --ignore-scripts --legacy-peer-deps
       - name: Gerar api/_server.mjs
         run: npm run build:api
       - name: Guardar na main se mudou
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         run: |
-          if git diff --quiet -- api/_server.mjs; then
+          git add api/_server.mjs
+          if git diff --cached --quiet -- api/_server.mjs; then
             echo "O bundle ja esta atualizado."
             exit 0
           fi
           git config user.name "Ama Tec Bot"
           git config user.email "amatec.electronica@gmail.com"
-          git add api/_server.mjs
           git commit -m "build: atualiza api/_server.mjs (automatico)"
-          git pull --rebase origin main
+          # Se main receber outro commit durante este workflow, o push é
+          # rejeitado em segurança; basta executar novamente com a main atual.
           git push origin HEAD:main
