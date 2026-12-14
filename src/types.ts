@@ -596,6 +596,7 @@ export interface AccountTransfer {
 }
 
 export interface CashReconciliationSession {
+  companyId?: string;
   id: string;
   accountId: string;
   accountName: string;
