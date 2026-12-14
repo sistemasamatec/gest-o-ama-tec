@@ -207,13 +207,33 @@ export async function updateFinancialAccountBalance(
 }
 
 /**
- * Executes an internal transfer between two financial accounts atomically.
- * Uses writeBatch(db) so that:
- * 1. Transaction Out (source account debit)
- * 2. Transaction In (destination account credit)
- * 3. AccountTransfer audit document
- * are committed together atomically (all-or-nothing).
- * After the batch commit, calls updateFinancialAccountBalance to debit source and credit destination.
+ * Valida os dados mínimos de uma transferência interna antes de qualquer escrita.
+ * Não aplica regras de saldo mínimo/descoberto, que dependem da política da empresa.
+ */
+export function getInternalTransferValidationError(payload: {
+  sourceAccountId: string;
+  destinationAccountId: string;
+  amount: number;
+  reason: string;
+}): string | null {
+  if (!payload.sourceAccountId || !payload.destinationAccountId) {
+    return "Selecione as contas de origem e destino.";
+  }
+  if (payload.sourceAccountId === payload.destinationAccountId) {
+    return "A conta de origem deve ser diferente da conta de destino.";
+  }
+  if (!Number.isFinite(payload.amount) || payload.amount <= 0) {
+    return "O valor da transferência deve ser superior a zero.";
+  }
+  if (!payload.reason || !payload.reason.trim()) {
+    return "Indique o motivo da transferência.";
+  }
+  return null;
+}
+
+/**
+ * Regista transferência, movimentos, documento de auditoria e saldos em
+ * uma única operação Firestore batch (tudo-ou-nada).
  */
 export async function executeInternalAccountTransfer(
   db: any,
@@ -232,11 +252,19 @@ export async function executeInternalAccountTransfer(
     isTestData?: boolean;
   }
 ): Promise<AccountTransfer> {
+  const validationError = getInternalTransferValidationError({
+    sourceAccountId: transferPayload.sourceAccountId,
+    destinationAccountId: transferPayload.destinationAccountId,
+    amount: transferPayload.amount,
+    reason: transferPayload.reason,
+  });
+  if (validationError) throw new Error(validationError);
+
   const dateStr = new Date().toISOString().split("T")[0];
   const transferId = `trf_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-  const amt = Math.abs(transferPayload.amount);
+  const amt = transferPayload.amount;
 
-  // Initialize atomic Firestore batch
+  // Todos os registos e os dois saldos são persistidos na mesma batch.
   const batch = writeBatch(db);
 
   // 1. Transaction Out Document Reference & Payload (Conta de Origem - Débito)
@@ -303,14 +331,30 @@ export async function executeInternalAccountTransfer(
   };
   batch.set(transferDocRef, transferDoc);
 
-  // Commit the 3 operations atomically (all-or-nothing)
-  await batch.commit();
+  // 4. Atualizar saldos dentro da mesma batch dos movimentos e da auditoria.
+  // Assim, uma falha não deixa transferências registadas com saldos desatualizados.
+  const now = new Date().toISOString();
+  batch.set(
+    doc(db, "financial_accounts", transferPayload.sourceAccountId),
+    {
+      id: transferPayload.sourceAccountId,
+      currentBalance: increment(-amt),
+      updatedAt: now,
+    },
+    { merge: true },
+  );
+  batch.set(
+    doc(db, "financial_accounts", transferPayload.destinationAccountId),
+    {
+      id: transferPayload.destinationAccountId,
+      currentBalance: increment(amt),
+      updatedAt: now,
+    },
+    { merge: true },
+  );
 
-  // Update account balances post-commit (debit source, credit destination)
-  await Promise.all([
-    updateFinancialAccountBalance(db, transferPayload.sourceAccountId, -amt),
-    updateFinancialAccountBalance(db, transferPayload.destinationAccountId, amt),
-  ]);
+  // 5 operações Firestore: 2 movimentos + auditoria + 2 saldos.
+  await batch.commit();
 
   return {
     id: transferDocRef.id,

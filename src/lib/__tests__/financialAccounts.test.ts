@@ -300,3 +300,39 @@ describe('calculateAccountBalances', () => {
     expect(balances.acc_cutoff_date.balance).toBe(42000);
   });
 
+
+describe('getInternalTransferValidationError', () => {
+  it('rejeita transferência entre a mesma conta', async () => {
+    const { getInternalTransferValidationError } = await import('../financialAccounts');
+    expect(getInternalTransferValidationError({
+      sourceAccountId: 'acc_1',
+      destinationAccountId: 'acc_1',
+      amount: 1000,
+      reason: 'Reforço de caixa',
+    })).toContain('diferente');
+  });
+
+  it('rejeita valor zero, negativo ou não numérico', async () => {
+    const { getInternalTransferValidationError } = await import('../financialAccounts');
+    for (const amount of [0, -100, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(getInternalTransferValidationError({
+        sourceAccountId: 'acc_1',
+        destinationAccountId: 'acc_2',
+        amount,
+        reason: 'Transferência',
+      })).toContain('superior a zero');
+    }
+  });
+
+  it('rejeita motivo vazio e aceita transferência válida', async () => {
+    const { getInternalTransferValidationError } = await import('../financialAccounts');
+    const base = {
+      sourceAccountId: 'acc_1',
+      destinationAccountId: 'acc_2',
+      amount: 1000,
+      reason: '   ',
+    };
+    expect(getInternalTransferValidationError(base)).toContain('motivo');
+    expect(getInternalTransferValidationError({ ...base, reason: 'Reforço de caixa' })).toBeNull();
+  });
+});
