@@ -1771,6 +1771,7 @@ function App() {
       // anterior é carregado em páginas para que os saldos não usem uma
       // amostra truncada da coleção.
       let historicalLoadPromise: Promise<Transaction[]> | null = null;
+      let latestSnapshotVersion = 0;
       const mapTransactionSnapshot = (docs: import("firebase/firestore").QueryDocumentSnapshot[]) =>
         docs.map((docSnap) => {
           const data = docSnap.data();
@@ -1792,6 +1793,7 @@ function App() {
             limit(100),
           ),
           async (snapshot) => {
+            const snapshotVersion = ++latestSnapshotVersion;
             try {
               const freshRecent = mapTransactionSnapshot(snapshot.docs);
               if (!historicalLoadPromise) {
@@ -1818,6 +1820,9 @@ function App() {
               }
 
               const historical = await historicalLoadPromise;
+              // Uma consulta histórica lenta não pode deixar um snapshot antigo
+              // sobrescrever uma atualização mais recente do listener.
+              if (snapshotVersion !== latestSnapshotVersion) return;
               const currentTxs = useAppStore.getState().transactions || [];
               const merged = new Map<string, Transaction>();
               [...historical, ...currentTxs, ...freshRecent].forEach((tx) => {
