@@ -279,6 +279,7 @@ import {
   Timestamp,
   getDoc,
   getDocs,
+  startAfter,
   disableNetwork,
   enableNetwork,
   deleteField,
@@ -1766,6 +1767,23 @@ function App() {
 
     const unsubs: (() => void)[] = [];
     if (canReadFinance || canReadHR) {
+      // Os 100 movimentos recentes permanecem em tempo real. O histórico
+      // anterior é carregado em páginas para que os saldos não usem uma
+      // amostra truncada da coleção.
+      let historicalLoadPromise: Promise<Transaction[]> | null = null;
+      const mapTransactionSnapshot = (docs: import("firebase/firestore").QueryDocumentSnapshot[]) =>
+        docs.map((docSnap) => {
+          const data = docSnap.data();
+          return {
+            id: docSnap.id,
+            ...data,
+            date:
+              data.date instanceof Timestamp
+                ? data.date.toDate().toISOString().split("T")[0]
+                : data.date,
+          } as Transaction;
+        });
+
       unsubs.push(
         onSnapshot(
           query(
@@ -1773,24 +1791,44 @@ function App() {
             orderBy("date", "desc"),
             limit(100),
           ),
-          (snapshot) => {
-            const freshRecent = snapshot.docs.map((doc) => {
-              const data = doc.data();
-              return {
-                id: doc.id,
-                ...data,
-                date:
-                  data.date instanceof Timestamp
-                    ? data.date.toDate().toISOString().split("T")[0]
-                    : data.date,
-              } as Transaction;
-            });
-            // Camada 1: Mantém a janela recente de 100 em tempo real, preservando transações históricas carregadas sob demanda
-            const currentTxs = useAppStore.getState().transactions || [];
-            const freshIds = new Set(freshRecent.map((t) => t.id));
-            const historicalExtra = currentTxs.filter((t) => !freshIds.has(t.id));
-            const combined = [...freshRecent, ...historicalExtra];
-            setTransactions(combined.sort((a, b) => (b.date || "").localeCompare(a.date || "")));
+          async (snapshot) => {
+            try {
+              const freshRecent = mapTransactionSnapshot(snapshot.docs);
+              if (!historicalLoadPromise) {
+                historicalLoadPromise = (async () => {
+                  const historical: Transaction[] = [];
+                  let cursor = snapshot.docs[snapshot.docs.length - 1];
+                  while (cursor && snapshot.docs.length === 100) {
+                    const page = await getDocs(query(
+                      collection(db, "transactions"),
+                      orderBy("date", "desc"),
+                      startAfter(cursor),
+                      limit(100),
+                    ));
+                    if (page.empty) break;
+                    historical.push(...mapTransactionSnapshot(page.docs));
+                    cursor = page.docs[page.docs.length - 1];
+                    if (page.size < 100) break;
+                  }
+                  return historical;
+                })();
+              }
+
+              const historical = await historicalLoadPromise;
+              const currentTxs = useAppStore.getState().transactions || [];
+              const merged = new Map<string, Transaction>();
+              [...historical, ...currentTxs, ...freshRecent].forEach((tx) => {
+                if (tx.id) merged.set(tx.id, tx);
+              });
+              setTransactions(
+                Array.from(merged.values()).sort((a, b) =>
+                  (b.date || "").localeCompare(a.date || ""),
+                ),
+              );
+            } catch (error) {
+              // Não substituir os dados atuais por um histórico incompleto.
+              handleAsyncError(error, OperationType.LIST, "transactions");
+            }
           },
           (error) => handleAsyncError(error, OperationType.LIST, "transactions"),
         )
