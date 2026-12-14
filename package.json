@@ -21,7 +21,8 @@
     "cap:sync": "npx cap sync",
     "cap:open": "npx cap open android",
     "cap:copy": "npx cap copy android",
-    "cap:run": "npx cap run android"
+    "cap:run": "npx cap run android",
+    "test:rules": "npx --yes firebase-tools emulators:exec --only firestore --project demo-amatec-cash-reconciliation \"vitest run src/lib/__tests__/firestoreRules.cashReconciliation.test.ts\""
   },
   "dependencies": {
     "@capacitor/android": "^8.3.0",
