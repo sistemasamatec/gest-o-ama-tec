@@ -534,7 +534,7 @@ export async function createCashReconciliationSession(
       throw new Error("Já existe um fecho ou uma tentativa de fecho para esta conta, filial e data. Consulte o histórico antes de repetir.");
     }
     transaction.set(lockRef, {
-      companyId: sessionData.companyId || "amatec",
+      ...(sessionData.companyId ? { companyId: sessionData.companyId } : {}),
       branchId: sessionData.branchId || null,
       accountId: sessionData.accountId,
       closingDate: sessionData.closingDate,
