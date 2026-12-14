@@ -223,7 +223,7 @@ service cloud.firestore {
     match /cash_reconciliation_keys/{keyId} {
       allow read: if isAuthenticated() && isTenantAllowed(resource.data);
       allow create: if isAuthenticated() && isTenantCreateAllowed(request.resource.data) &&
-                    isTestDataWriteValid() && hasRole(['admin', 'gerente', 'financeiro', 'caixa']);
+                    isTestDataWriteValid() && (hasRole(['admin', 'gerente', 'financeiro', 'caixa']) || isSuperAdmin());
       allow update, delete: if false;
     }
 
