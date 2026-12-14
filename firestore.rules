@@ -219,6 +219,14 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Chave imutável que garante um único fecho por conta/filial/dia.
+    match /cash_reconciliation_keys/{keyId} {
+      allow read: if isAuthenticated() && isTenantAllowed(resource.data);
+      allow create: if isAuthenticated() && isTenantCreateAllowed(request.resource.data) &&
+                    isTestDataWriteValid() && hasRole(['admin', 'gerente', 'financeiro', 'caixa']);
+      allow update, delete: if false;
+    }
+
     match /cash_reconciliations/{recId=**} {
       allow read: if isAuthenticated() && isTenantAllowed(resource.data);
       allow create: if isAuthenticated() && isTenantCreateAllowed(request.resource.data) && isTestDataWriteValid() && (hasRole(['admin', 'gerente', 'financeiro', 'caixa']) || isSuperAdmin());
