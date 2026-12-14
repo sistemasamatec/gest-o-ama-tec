@@ -416,6 +416,17 @@ export function calculateCashReconciliationSnapshot(
  * Se um lote falhar, a sessão permanece "open" para permitir auditoria
  * e recuperação, em vez de afirmar falsamente que o fecho foi concluído.
  */
+export function getLuandaDateString(date: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Luanda",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
 export async function createCashReconciliationSession(
   db: any,
   sessionData: Omit<CashReconciliationSession, "id">
@@ -423,10 +434,31 @@ export async function createCashReconciliationSession(
   const recDocRef = doc(collection(db, "cash_reconciliations"));
   const finalStatus = sessionData.status;
   const createdAt = new Date().toISOString();
+
+  // Evita um segundo fecho para a mesma conta/filial/dia, incluindo sessões
+  // abertas por falha parcial. A verificação é conservadora para proteger a auditoria.
+  const existingSessions = await getDocs(query(
+    collection(db, "cash_reconciliations"),
+    where("accountId", "==", sessionData.accountId),
+  ));
+  const duplicateSession = existingSessions.docs.find((docSnap) => {
+    const existing = docSnap.data();
+    if (existing.closingDate !== sessionData.closingDate) return false;
+    if ((existing.branchId || null) !== (sessionData.branchId || null)) return false;
+    if (sessionData.companyId && existing.companyId &&
+        existing.companyId !== sessionData.companyId) return false;
+    return ["open", "closed", "adjusted"].includes(String(existing.status));
+  });
+  if (duplicateSession) {
+    const state = String(duplicateSession.data().status || "open");
+    throw new Error(`Já existe um fecho ${state} para esta conta, filial e data. Consulte o histórico antes de tentar novamente.`);
+  }
+
   const transactionsRef = collection(db, "transactions");
   // Compatibilidade com o histórico: existem documentos com date como YYYY-MM-DD
   // e registos legados onde date foi persistido como Firestore Timestamp.
-  const closingDayStart = new Date(`${sessionData.closingDate}T00:00:00.000Z`);
+  // África/Luanda usa UTC+1: o dia civil começa às 23:00 UTC do dia anterior.
+  const closingDayStart = new Date(`${sessionData.closingDate}T00:00:00.000+01:00`);
   const closingDayEnd = new Date(closingDayStart);
   closingDayEnd.setUTCDate(closingDayEnd.getUTCDate() + 1);
   const [stringDateSnapshot, timestampDateSnapshot] = await Promise.all([
@@ -477,6 +509,7 @@ export async function createCashReconciliationSession(
   await setDoc(recDocRef, {
     ...reconciledSession,
     status: "open",
+    requestedFinalStatus: finalStatus,
     createdAt,
     updatedAt: createdAt,
   });
