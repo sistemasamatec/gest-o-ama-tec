@@ -516,14 +516,38 @@ export async function createCashReconciliationSession(
     ...snapshot,
   };
 
-  // Registar primeiro a sessão calculada como "open" para que qualquer
-  // bloqueio parcial tenha sempre uma referência de auditoria recuperável.
-  await setDoc(recDocRef, {
-    ...reconciledSession,
-    status: "open",
-    requestedFinalStatus: finalStatus,
-    createdAt,
-    updatedAt: createdAt,
+  // Chave determinística criada na mesma transação que a sessão: impede
+  // fechos duplicados mesmo quando dois dispositivos submetem em simultâneo.
+  const lockKey = [
+    sessionData.companyId || "amatec",
+    sessionData.branchId || "principal",
+    sessionData.accountId,
+    sessionData.closingDate,
+  ].map((part) => encodeURIComponent(String(part))).join("__");
+  const lockRef = doc(db, "cash_reconciliation_keys", lockKey);
+
+  // Registar primeiro a sessão como "open" e reservar a chave atomicamente.
+  // Se qualquer lote posterior falhar, a sessão e a chave ficam auditáveis.
+  await runTransaction(db, async (transaction) => {
+    const existingLock = await transaction.get(lockRef);
+    if (existingLock.exists()) {
+      throw new Error("Já existe um fecho ou uma tentativa de fecho para esta conta, filial e data. Consulte o histórico antes de repetir.");
+    }
+    transaction.set(lockRef, {
+      companyId: sessionData.companyId || "amatec",
+      branchId: sessionData.branchId || null,
+      accountId: sessionData.accountId,
+      closingDate: sessionData.closingDate,
+      sessionId: recDocRef.id,
+      createdAt,
+    });
+    transaction.set(recDocRef, {
+      ...reconciledSession,
+      status: "open",
+      requestedFinalStatus: finalStatus,
+      createdAt,
+      updatedAt: createdAt,
+    });
   });
 
   // Firestore limita cada WriteBatch a 500 operações. Reservamos margem
