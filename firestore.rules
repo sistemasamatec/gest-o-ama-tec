@@ -236,7 +236,12 @@ service cloud.firestore {
                     (hasRole(['caixa', 'financeiro']) &&
                       resource.data.status == 'open' &&
                       request.resource.data.status in ['closed', 'adjusted'] &&
-                      request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt', 'reviewedBy', 'reviewedAt']))
+                      request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                        'status', 'updatedAt', 'reviewedBy', 'reviewedAt',
+                        'openingBalance', 'totalCashIncome', 'totalCashExpenses',
+                        'totalTransfersIn', 'totalTransfersOut',
+                        'recoveredAt', 'recoveredBy', 'recoveredByUid', 'recoveredTransactions'
+                      ]))
                     );
       allow delete: if false;
     }
