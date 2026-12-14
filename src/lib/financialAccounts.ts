@@ -28,13 +28,13 @@ export function matchesTransactionSearch(
   const normalize = (value: unknown) =>
     String(value ?? "")
       .normalize("NFD")
-      .replace(/[\\u0300-\\u036f]/g, "")
+      .replace(/[\u0300-\u036f]/g, "")
       .toLowerCase()
       .trim();
   const query = normalize(searchTerm);
   if (!query) return true;
 
-  const data = transaction as Partial<Transaction> & Record<string, unknown>;
+  const data = transaction as unknown as Partial<Transaction> & Record<string, unknown>;
   const values: unknown[] = [
     data.id,
     data.date,
