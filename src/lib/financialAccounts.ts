@@ -366,43 +366,82 @@ export async function executeInternalAccountTransfer(
  * Registers a Cash Reconciliation session atomically and locks day's transactions for audit.
  * Directly queries Firestore by date + accountId to guarantee no transactions escape due to client pagination.
  */
+/**
+ * Regista o fecho de caixa com processamento em lotes abaixo do limite
+ * de 500 escritas do Firestore. A sessão nasce como "open" e só é fechada
+ * depois de todos os movimentos elegíveis ficarem ligados à sessão.
+ *
+ * Se um lote falhar, a sessão permanece "open" para permitir auditoria
+ * e recuperação, em vez de afirmar falsamente que o fecho foi concluído.
+ */
 export async function createCashReconciliationSession(
   db: any,
   sessionData: Omit<CashReconciliationSession, "id">
 ): Promise<CashReconciliationSession> {
-  const batch = writeBatch(db);
   const recDocRef = doc(collection(db, "cash_reconciliations"));
-
-  batch.set(recDocRef, {
+  const finalStatus = sessionData.status;
+  const createdAt = new Date().toISOString();
+  const initialSession = {
     ...sessionData,
-    createdAt: new Date().toISOString(),
-  });
+    status: "open" as const,
+    createdAt,
+    updatedAt: createdAt,
+  };
 
-  // Query Firestore directly for the date to avoid client pagination escapes
-  const txRef = collection(db, "transactions");
+  // Registar primeiro a sessão para que qualquer bloqueio parcial tenha
+  // sempre uma referência de auditoria recuperável.
+  await setDoc(recDocRef, initialSession);
+
   const q = query(
-    txRef,
+    collection(db, "transactions"),
     where("date", "==", sessionData.closingDate)
   );
-
   const snap = await getDocs(q);
-  snap.docs.forEach((docSnap) => {
+  const eligible = snap.docs.filter((docSnap) => {
     const data = docSnap.data();
     const targetAccount = data.accountId || getAccountIdForPaymentMethod(data.paymentMethod);
-    if (targetAccount === sessionData.accountId) {
+    if (targetAccount !== sessionData.accountId) return false;
+
+    // Não misturar filiais. Registos legados sem branchId continuam elegíveis
+    // para a filial principal; registos explicitamente noutra filial são excluídos.
+    if (sessionData.branchId && data.branchId &&
+        data.branchId !== sessionData.branchId) return false;
+
+    // Quando ambos os documentos identificam a empresa, exigir correspondência.
+    if (sessionData.companyId && data.companyId &&
+        data.companyId !== sessionData.companyId) return false;
+
+    return !data.isLockedForAudit;
+  });
+
+  // Firestore limita cada WriteBatch a 500 operações. Reservamos margem
+  // para futuras escritas auxiliares e processamos no máximo 450 por lote.
+  const batchSize = 450;
+  for (let offset = 0; offset < eligible.length; offset += batchSize) {
+    const batch = writeBatch(db);
+    const chunk = eligible.slice(offset, offset + batchSize);
+    chunk.forEach((docSnap) => {
       batch.update(docSnap.ref, {
         isLockedForAudit: true,
         reconciledSessionId: recDocRef.id,
         reconciledAt: new Date().toISOString(),
       });
-    }
-  });
+    });
+    await batch.commit();
+  }
 
-  await batch.commit();
+  // O estado final só é publicado após todos os lotes terem sido confirmados.
+  await updateDoc(recDocRef, {
+    status: finalStatus,
+    updatedAt: new Date().toISOString(),
+    reviewedBy: sessionData.closedBy || sessionData.openedBy || "system",
+    reviewedAt: new Date().toISOString(),
+  });
 
   return {
     id: recDocRef.id,
     ...sessionData,
+    createdAt,
   };
 }
 
