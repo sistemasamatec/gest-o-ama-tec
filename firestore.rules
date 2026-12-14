@@ -232,7 +232,12 @@ service cloud.firestore {
       allow create: if isAuthenticated() && isTenantCreateAllowed(request.resource.data) && isTestDataWriteValid() && (hasRole(['admin', 'gerente', 'financeiro', 'caixa']) || isSuperAdmin());
       allow update: if isAuthenticated() && isTenantAllowed(resource.data) && (
                     (isManagement() &&
-                      request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'notes', 'updatedAt', 'reviewedBy', 'reviewedAt'])) ||
+                      request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                        'status', 'notes', 'updatedAt', 'reviewedBy', 'reviewedAt',
+                        'openingBalance', 'totalCashIncome', 'totalCashExpenses',
+                        'totalTransfersIn', 'totalTransfersOut',
+                        'recoveredAt', 'recoveredBy', 'recoveredByUid', 'recoveredTransactions'
+                      ])) ||
                     (hasRole(['caixa', 'financeiro']) &&
                       resource.data.status == 'open' &&
                       request.resource.data.status in ['closed', 'adjusted'] &&
