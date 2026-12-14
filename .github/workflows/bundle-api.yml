@@ -18,6 +18,7 @@ on:
   push:
     branches: ["main"]
     paths:
+      - ".github/workflows/bundle-api.yml"
       - "server.ts"
       - "server/**"
       - "src/lib/**"
