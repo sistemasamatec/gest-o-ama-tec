@@ -622,6 +622,10 @@ export interface CashReconciliationSession {
   totalCardIn?: number;
   status: 'open' | 'closed' | 'adjusted';
   requestedFinalStatus?: 'closed' | 'adjusted';
+  recoveredAt?: string;
+  recoveredBy?: string;
+  recoveredByUid?: string | null;
+  recoveredTransactions?: number;
   notes?: string;
   branchId?: string;
   isTestData?: boolean;
