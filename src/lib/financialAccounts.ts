@@ -648,15 +648,16 @@ export async function recoverCashReconciliationSession(
   let recoveredTransactions = 0;
   for (let offset = 0; offset < eligible.length; offset += 450) {
     const chunk = eligible.slice(offset, offset + 450);
-    await runTransaction(db, async (transaction) => {
+    const newlyLocked = await runTransaction(db, async (transaction) => {
       const currentDocs = await Promise.all(chunk.map((item) => transaction.get(item.ref)));
-      currentDocs.forEach((current, index) => {
+      currentDocs.forEach((current) => {
         if (!current.exists()) throw new Error("Um movimento do fecho deixou de existir. A recuperação foi interrompida.");
         const data = current.data();
         if (data.isLockedForAudit && data.reconciledSessionId !== sessionId) {
           throw new Error(`O movimento ${current.id} já está bloqueado por outra sessão. A recuperação foi interrompida sem alterar esse registo.`);
         }
       });
+      let changed = 0;
       currentDocs.forEach((current) => {
         if (!current.data().isLockedForAudit) {
           transaction.update(current.ref, {
@@ -664,10 +665,12 @@ export async function recoverCashReconciliationSession(
             reconciledSessionId: sessionId,
             reconciledAt: new Date().toISOString(),
           });
-          recoveredTransactions += 1;
+          changed += 1;
         }
       });
+      return changed;
     });
+    recoveredTransactions += newlyLocked;
   }
 
   await runTransaction(db, async (transaction) => {
