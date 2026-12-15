@@ -16,13 +16,19 @@ export interface BankStatementLineResult extends BankStatementLineInput {
   matchedTransactionDescription?: string;
 }
 
+function validatedYmd(year: number, month: number, day: number): string | null {
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+  return [String(year).padStart(4, "0"), String(month).padStart(2, "0"), String(day).padStart(2, "0")].join("-");
+}
+
 export function normalizeBankDate(value: unknown): string | null {
   const raw = String(value ?? "").trim();
   if (!raw) return null;
   let match = raw.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
-  if (match) return `${match[1]}-${match[2].padStart(2, "0")}-${match[3].padStart(2, "0")}`;
+  if (match) return validatedYmd(Number(match[1]), Number(match[2]), Number(match[3]));
   match = raw.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
-  if (match) return `${match[3]}-${match[2].padStart(2, "0")}-${match[1].padStart(2, "0")}`;
+  if (match) return validatedYmd(Number(match[3]), Number(match[2]), Number(match[1]));
   return null;
 }
 
@@ -106,8 +112,8 @@ export function parseBankStatementText(text: string): BankStatementLineInput[] {
   });
   const headerIndex = parsedRows.findIndex((cells) => {
     const headers = cells.map(normalizeHeader);
-    const hasDate = headers.some((h) => ["data", "date", "datamovimento", "movimentodate"].includes(h));
-    const hasAmount = headers.some((h) => ["valor", "montante", "amount", "valormovimento"].includes(h));
+    const hasDate = headers.some((h) => h === "date" || h.startsWith("data") || h.includes("datamovimento"));
+    const hasAmount = headers.some((h) => h === "amount" || h.startsWith("valor") || h.startsWith("montante"));
     const hasDebitCredit = headers.some((h) => h.includes("debito") || h.includes("credito"));
     return hasDate && (hasAmount || hasDebitCredit);
   });
@@ -120,11 +126,12 @@ export function parseBankStatementText(text: string): BankStatementLineInput[] {
   let firstDataRow = 0;
   if (headerIndex >= 0) {
     const headers = parsedRows[headerIndex].map(normalizeHeader);
-    dateIndex = headers.findIndex((h) => ["data", "date", "datamovimento", "movimentodate"].includes(h));
-    descriptionIndex = headers.findIndex((h) => h.includes("descricao") || h.includes("historico") || h.includes("descritivo") || h.includes("detalhe") || h.includes("movimento"));
+    dateIndex = headers.findIndex((h) => h === "date" || h.startsWith("data") || h.includes("datamovimento"));
+    descriptionIndex = headers.findIndex((h, index) => index !== dateIndex &&
+      (h.includes("descricao") || h.includes("historico") || h.includes("descritivo") || h.includes("detalhe") || h === "movimento"));
     debitIndex = headers.findIndex((h) => h.includes("debito") || h.includes("saida") || h.includes("levantamento"));
     creditIndex = headers.findIndex((h) => h.includes("credito") || h.includes("entrada") || h.includes("deposito"));
-    amountIndex = headers.findIndex((h) => ["valor", "montante", "amount", "valormovimento"].includes(h));
+    amountIndex = headers.findIndex((h) => h === "amount" || h.startsWith("valor") || h.startsWith("montante"));
     firstDataRow = headerIndex + 1;
   }
 
