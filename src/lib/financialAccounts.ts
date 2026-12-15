@@ -16,6 +16,67 @@ import {
 } from "firebase/firestore";
 import { FinancialAccount, Transaction, AccountTransfer, CashReconciliationSession } from "../types";
 
+/**
+ * Pesquisa global nos campos operacionais mais relevantes de um movimento.
+ * Ignora maiúsculas, acentos e separadores numéricos comuns.
+ */
+export function matchesTransactionSearch(
+  transaction: Partial<Transaction>,
+  searchTerm: string,
+): boolean {
+  const normalize = (value: unknown) =>
+    String(value ?? "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .trim();
+  const query = normalize(searchTerm);
+  if (!query) return true;
+
+  const data = transaction as unknown as Partial<Transaction> & Record<string, unknown>;
+  const values: unknown[] = [
+    data.id,
+    data.date,
+    data.description,
+    data.category,
+    data.subcategory,
+    data.reference,
+    data.documentNumber,
+    data.clientName,
+    data.supplierName,
+    data.serviceOrderId,
+    data.accountId,
+    data.paymentMethod,
+    data.costCenter,
+    data.createdBy,
+    data.createdByName,
+    data.responsibleUserName,
+    data.userName,
+    data.sourceType,
+    data.sourceId,
+    data.invoiceId,
+    data.supplierInvoiceId,
+    data.branchId,
+    data.responsibleName,
+    data.technicianName,
+    data.type,
+    data.amount,
+    Math.abs(Number(data.amount) || 0).toLocaleString("pt-AO", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }),
+  ];
+
+  const compactQuery = query.replace(/[^a-z0-9]/g, "");
+  return values.some((value) => {
+    const normalizedValue = normalize(value);
+    if (normalizedValue.includes(query)) return true;
+    return compactQuery.length > 0 &&
+      normalizedValue.replace(/[^a-z0-9]/g, "").includes(compactQuery);
+  });
+}
+
+
 export const DEFAULT_ACCOUNTS: FinancialAccount[] = [
   {
     id: "conta_empresarial",
