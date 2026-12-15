@@ -86,7 +86,7 @@ export async function read(
   } else {
     input = new Uint8Array(data);
   }
-  await workbook.xlsx.load(input);
+  await workbook.xlsx.load(input as any);
   const result = utils.book_new();
   workbook.worksheets.forEach((worksheet) => {
     const rows: unknown[][] = [];
