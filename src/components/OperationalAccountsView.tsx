@@ -45,6 +45,7 @@ import {
 } from "../types";
 import {
   DEFAULT_ACCOUNTS,
+  auditFinancialAccountBalances,
   calculateAccountBalances,
   executeInternalAccountTransfer,
   createIdempotentTransaction,
@@ -396,6 +397,12 @@ export function OperationalAccountsView({
   const balances = useMemo(() => {
     return calculateAccountBalances(availableAccounts, transactions, cutoffSettings);
   }, [transactions, cutoffSettings, availableAccounts]);
+
+  const balanceAudit = useMemo(
+    () => auditFinancialAccountBalances(availableAccounts, transactions, cutoffSettings),
+    [availableAccounts, transactions, cutoffSettings],
+  );
+  const balanceAuditIssues = balanceAudit.filter((item) => item.status !== "balanced");
 
   const opBalance = balances["conta_gestao_operacional"]?.balance || 0;
   const busBalance = balances["conta_empresarial"]?.balance || 0;
@@ -943,6 +950,25 @@ export function OperationalAccountsView({
 
   return (
     <div className="space-y-6">
+      {balanceAuditIssues.length > 0 && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+          <div className="flex items-center gap-2 font-bold text-sm">
+            <AlertTriangle className="w-4 h-4" />
+            Auditoria de saldos — requer verificação
+          </div>
+          <p className="mt-1 text-xs">
+            O saldo materializado de algumas contas não coincide com o livro de movimentos. Nenhum saldo foi corrigido automaticamente.
+          </p>
+          <div className="mt-2 space-y-1">
+            {balanceAuditIssues.map((item) => (
+              <div key={item.accountId} className="flex flex-wrap justify-between gap-2 text-xs">
+                <span>{item.accountName} — {item.status === "missing_cache" ? "saldo materializado em falta" : "diferença " + formatCurrency(item.difference || 0)}</span>
+                <span className="font-mono">Livro: {formatCurrency(item.ledgerBalance)} · Cache: {item.storedBalance === null ? "—" : formatCurrency(item.storedBalance)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {/* 1. Header do Módulo & Enquadramento Fiscal */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
         <div>
