@@ -74,6 +74,43 @@ import { useAudit } from "../hooks/useAudit";
 
 import { uploadFile } from "../lib/fileStorage";
 import { PrivateFileLink } from "./PrivateFileLink";
+const getInternalTransferRequestId = (
+  userId: string | undefined,
+  payload: {
+    sourceAccountId: string;
+    destinationAccountId: string;
+    amount: number;
+    reason: string;
+    observations: string;
+    branchId?: string;
+    isTestData: boolean;
+  },
+): string => {
+  const storageKey = `amatec:pending-internal-transfer:${userId || "anonymous"}`;
+  const signature = JSON.stringify(payload);
+  const createId = () =>
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `trf_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(storageKey) || "null");
+    if (stored?.id && stored.signature === signature) return stored.id;
+    const id = createId();
+    window.localStorage.setItem(storageKey, JSON.stringify({ id, signature }));
+    return id;
+  } catch {
+    return createId();
+  }
+};
+
+const clearInternalTransferRequestId = (userId: string | undefined) => {
+  try {
+    window.localStorage.removeItem(`amatec:pending-internal-transfer:${userId || "anonymous"}`);
+  } catch {
+    // O sucesso da transferência não deve depender da disponibilidade do storage local.
+  }
+};
+
 export const formatCurrency = (val: number | undefined | null): string => {
   const num = Number(val) || 0;
   return num.toLocaleString("pt-AO", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " Kz";
@@ -635,7 +672,17 @@ export function OperationalAccountsView({
 
     try {
       setLoading(true);
+      const idempotencyKey = getInternalTransferRequestId(currentUser?.uid, {
+        sourceAccountId: transferForm.fromAccountId,
+        destinationAccountId: transferForm.toAccountId,
+        amount: amt,
+        reason: transferForm.reason.trim(),
+        observations: transferForm.observations || "",
+        branchId,
+        isTestData: isSuperAdmin && transferForm.isTestData ? true : false,
+      });
       await executeInternalAccountTransfer(db, {
+        idempotencyKey,
         sourceAccountId: transferForm.fromAccountId,
         sourceAccountName,
         destinationAccountId: transferForm.toAccountId,
@@ -649,6 +696,7 @@ export function OperationalAccountsView({
         isTestData: isSuperAdmin && transferForm.isTestData ? true : false,
       });
 
+      clearInternalTransferRequestId(currentUser?.uid);
       showToast(`Transferência interna de ${formatCurrency(amt)} concluída sem impacto em impostos/DRE.`, "success");
       setActiveModal(null);
       setTransferForm({
