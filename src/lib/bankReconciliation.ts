@@ -25,6 +25,149 @@ export function normalizeBankDate(value: unknown): string | null {
   return null;
 }
 
+ 
+function splitDelimitedRow(row: string, delimiter: string): string[] {
+  const cells: string[] = [];
+  let cell = "";
+  let quoted = false;
+  for (let index = 0; index < row.length; index += 1) {
+    const char = row[index];
+    if (char === '"') {
+      if (quoted && row[index + 1] === '"') {
+        cell += '"';
+        index += 1;
+      } else {
+        quoted = !quoted;
+      }
+    } else if (char === delimiter && !quoted) {
+      cells.push(cell.trim());
+      cell = "";
+    } else {
+      cell += char;
+    }
+  }
+  cells.push(cell.trim());
+  return cells;
+}
+
+function normalizeHeader(value: string): string {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function parseBankAmount(value: unknown): number | null {
+  let raw = String(value ?? "").trim().replace(/[\sKzAOA]/gi, "").replace(/'/g, "");
+  if (!raw || raw === "-" || raw === "—") return null;
+  let negative = false;
+  if (raw.startsWith("(") && raw.endsWith(")")) {
+    negative = true;
+    raw = raw.slice(1, -1);
+  }
+  if (raw.startsWith("-")) {
+    negative = true;
+    raw = raw.slice(1);
+  }
+  raw = raw.replace(/[^0-9.,]/g, "");
+  if (!raw) return null;
+  const comma = raw.lastIndexOf(",");
+  const dot = raw.lastIndexOf(".");
+  if (comma >= 0 && dot >= 0) {
+    const decimalSeparator = comma > dot ? "," : ".";
+    raw = decimalSeparator === ","
+      ? raw.replace(/\./g, "").replace(",", ".")
+      : raw.replace(/,/g, "");
+  } else if (comma >= 0) {
+    const decimals = raw.length - comma - 1;
+    raw = decimals === 3 ? raw.replace(/,/g, "") : raw.replace(",", ".");
+  } else if (dot >= 0) {
+    const decimals = raw.length - dot - 1;
+    if (decimals === 3) raw = raw.replace(/\./g, "");
+  }
+  const amount = Number(raw);
+  if (!Number.isFinite(amount)) return null;
+  return negative ? -amount : amount;
+}
+
+/**
+ * Parses CSV/TSV and text-extracted PDF rows. Header-aware parsing is preferred:
+ * separate debit/credit columns are signed correctly and balance columns are
+ * never mistaken for movement amounts.
+ */
+export function parseBankStatementText(text: string): BankStatementLineInput[] {
+  const rows = String(text || "").split(/\r?\n/).map((row) => row.trim()).filter(Boolean);
+  if (rows.length === 0) return [];
+  const delimiterCandidates = [";", "\t", ","];
+  const delimiter = delimiterCandidates
+    .map((candidate) => ({ candidate, count: rows[0].split(candidate).length - 1 }))
+    .sort((a, b) => b.count - a.count)[0].candidate;
+  const parsedRows = rows.map((row) => {
+    const cells = splitDelimitedRow(row, delimiter);
+    return cells.length >= 3 ? cells : row.split(/\s{2,}/).map((cell) => cell.trim());
+  });
+  const headerIndex = parsedRows.findIndex((cells) => {
+    const headers = cells.map(normalizeHeader);
+    const hasDate = headers.some((h) => ["data", "date", "datamovimento", "movimentodate"].includes(h));
+    const hasAmount = headers.some((h) => ["valor", "montante", "amount", "valormovimento"].includes(h));
+    const hasDebitCredit = headers.some((h) => h.includes("debito") || h.includes("credito"));
+    return hasDate && (hasAmount || hasDebitCredit);
+  });
+
+  let dateIndex = 0;
+  let descriptionIndex = 1;
+  let amountIndex = -1;
+  let debitIndex = -1;
+  let creditIndex = -1;
+  let firstDataRow = 0;
+  if (headerIndex >= 0) {
+    const headers = parsedRows[headerIndex].map(normalizeHeader);
+    dateIndex = headers.findIndex((h) => ["data", "date", "datamovimento", "movimentodate"].includes(h));
+    descriptionIndex = headers.findIndex((h) => ["descricao", "historico", "descritivo", "detalhe", "movimento"].includes(h));
+    debitIndex = headers.findIndex((h) => h.includes("debito") || h.includes("saida") || h.includes("levantamento"));
+    creditIndex = headers.findIndex((h) => h.includes("credito") || h.includes("entrada") || h.includes("deposito"));
+    amountIndex = headers.findIndex((h) => ["valor", "montante", "amount", "valormovimento"].includes(h));
+    firstDataRow = headerIndex + 1;
+  }
+
+  const output: BankStatementLineInput[] = [];
+  for (let rowIndex = firstDataRow; rowIndex < parsedRows.length; rowIndex += 1) {
+    const cells = parsedRows[rowIndex];
+    const date = normalizeBankDate(cells[dateIndex]);
+    if (!date) continue;
+
+    let amount: number | null = null;
+    if (debitIndex >= 0 || creditIndex >= 0) {
+      const debit = debitIndex >= 0 ? Math.abs(parseBankAmount(cells[debitIndex]) || 0) : 0;
+      const credit = creditIndex >= 0 ? Math.abs(parseBankAmount(cells[creditIndex]) || 0) : 0;
+      if (debit > 0 && credit > 0) continue;
+      if (debit > 0) amount = -debit;
+      else if (credit > 0) amount = credit;
+    } else if (amountIndex >= 0) {
+      amount = parseBankAmount(cells[amountIndex]);
+    } else {
+      // Sem cabeçalhos não é seguro distinguir valor do movimento de saldo.
+      // Só aceitamos o último campo numérico e deixamos a correspondência em revisão.
+      for (let index = cells.length - 1; index >= 1; index -= 1) {
+        const parsed = parseBankAmount(cells[index]);
+        if (parsed !== null) {
+          amount = parsed;
+          break;
+        }
+      }
+    }
+    if (amount === null || amount === 0) continue;
+
+    const description = descriptionIndex >= 0
+      ? cells[descriptionIndex]
+      : cells.slice(1).filter((cell, index) => index + 1 !== amountIndex && index + 1 !== debitIndex && index + 1 !== creditIndex).join(" ");
+    output.push({
+      id: output.length + 1,
+      date,
+      description: String(description || "Movimento bancário").trim(),
+      amount,
+    });
+  }
+  return output;
+}
+
 function dayDistance(a: string, b: string): number {
   const toUtc = (value: string) => {
     const [year, month, day] = value.split("-").map(Number);
