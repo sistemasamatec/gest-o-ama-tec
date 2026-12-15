@@ -40,8 +40,8 @@ function normalizeCell(value: any): unknown {
 }
 
 export const utils = {
-  json_to_sheet(rows: RowObject[]): WorksheetData {
-    const safeRows = Array.isArray(rows) ? rows : [];
+  json_to_sheet<T extends object>(rows: T[]): WorksheetData {
+    const safeRows = (Array.isArray(rows) ? rows : []) as unknown as RowObject[];
     return { rows: safeRows, columns: columnsFor(safeRows) };
   },
   book_new(): WorkbookData {
