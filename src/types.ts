@@ -515,7 +515,7 @@ export interface Transaction {
   notes?: string;
   responsibleUserId?: string;
   responsibleUserName?: string;
-  sourceType?: 'serviceOrder' | 'pos' | 'receivable' | 'payable' | 'supplier_invoice' | 'invoice' | 'manual';
+  sourceType?: 'serviceOrder' | 'pos' | 'receivable' | 'payable' | 'supplier_invoice' | 'invoice' | 'customer_advance' | 'manual';
   sourceId?: string;
   supplierInvoiceId?: string;
   fromAccountId?: string;
@@ -3221,7 +3221,7 @@ export interface SystemThemeConfig {
 
 export type SupplierInvoiceStatus = 'pendente' | 'pago_parcial' | 'pago' | 'anulado';
 
-export type SupplierExpenseNature = 'servico' | 'mercadoria' | 'imobilizado';
+export type SupplierExpenseNature = 'servico' | 'mercadoria' | 'consumivel' | 'imobilizado';
 
 export interface SupplierInvoice {
   id: string;
