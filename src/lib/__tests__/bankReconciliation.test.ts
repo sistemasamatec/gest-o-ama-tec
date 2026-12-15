@@ -39,6 +39,7 @@ describe("bankReconciliation matching", () => {
     expect(normalizeBankDate("2026-12-10")).toBe("2026-12-10");
     expect(normalizeBankDate("10/12/2026")).toBe("2026-12-10");
     expect(normalizeBankDate("invalid")).toBeNull();
+    expect(normalizeBankDate("31/02/2026")).toBeNull();
   });
 
   it("matches exact amount, direction and nearby date", () => {
