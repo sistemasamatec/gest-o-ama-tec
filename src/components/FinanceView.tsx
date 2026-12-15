@@ -2252,7 +2252,6 @@ export function FinanceView({
       {activeSubTab === "executivo" ? (
         <FinanceExecutiveHub
           transactions={rawTransactions}
-          financialAccounts={financialAccounts}
           invoices={rawInvoices}
           stats={stats}
           bankBalance={bankBalance}
@@ -2591,6 +2590,7 @@ export function FinanceView({
       ) : activeSubTab === "gestao-operacional" ? (
         <OperationalAccountsView
           transactions={rawTransactions}
+          financialAccounts={financialAccounts}
           invoices={rawInvoices}
           clients={clients}
           payrolls={payrolls}
