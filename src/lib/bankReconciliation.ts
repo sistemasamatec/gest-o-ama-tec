@@ -5,6 +5,7 @@ export interface BankStatementLineInput {
   date: string;
   description: string;
   amount: number;
+  needsReview?: boolean;
 }
 
 export interface BankStatementLineResult extends BankStatementLineInput {
@@ -120,7 +121,7 @@ export function parseBankStatementText(text: string): BankStatementLineInput[] {
   if (headerIndex >= 0) {
     const headers = parsedRows[headerIndex].map(normalizeHeader);
     dateIndex = headers.findIndex((h) => ["data", "date", "datamovimento", "movimentodate"].includes(h));
-    descriptionIndex = headers.findIndex((h) => ["descricao", "historico", "descritivo", "detalhe", "movimento"].includes(h));
+    descriptionIndex = headers.findIndex((h) => h.includes("descricao") || h.includes("historico") || h.includes("descritivo") || h.includes("detalhe") || h.includes("movimento"));
     debitIndex = headers.findIndex((h) => h.includes("debito") || h.includes("saida") || h.includes("levantamento"));
     creditIndex = headers.findIndex((h) => h.includes("credito") || h.includes("entrada") || h.includes("deposito"));
     amountIndex = headers.findIndex((h) => ["valor", "montante", "amount", "valormovimento"].includes(h));
@@ -163,6 +164,7 @@ export function parseBankStatementText(text: string): BankStatementLineInput[] {
       date,
       description: String(description || "Movimento bancário").trim(),
       amount,
+      needsReview: headerIndex < 0,
     });
   }
   return output;
@@ -191,6 +193,14 @@ export function matchBankStatementLines(
   return lines.map((line) => {
     const bankDate = normalizeBankDate(line.date);
     const amount = Number(line.amount);
+    if (line.needsReview) {
+      return {
+        ...line,
+        status: "suspeito",
+        suggestion: "Rever coluna de montante",
+        reason: "O extrato não contém cabeçalhos reconhecidos; a correspondência automática foi bloqueada",
+      };
+    }
     if (!bankDate || !Number.isFinite(amount) || amount === 0) {
       return {
         ...line,
