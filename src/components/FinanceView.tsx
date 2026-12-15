@@ -82,7 +82,7 @@ import {
   FiscalYearClosing,
   InventoryItem,
 } from "../types";
-import * as XLSX from "xlsx";
+import * as XLSX from "../lib/xlsxCompat";
 import { exportToCSV, exportSAFT, matchesPaymentMethod, safeStringDate } from "../lib/utils";
 import {
   formatInvoiceId,
