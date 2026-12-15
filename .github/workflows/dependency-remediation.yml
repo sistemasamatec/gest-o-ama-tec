@@ -1,0 +1,60 @@
+name: Dependency remediation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/dependency-remediation.yml"
+      - "package.json"
+      - "package-lock.json"
+
+permissions:
+  contents: write
+  pull-requests: read
+
+jobs:
+  safe-audit-fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install locked dependencies
+        run: npm install
+      - name: Apply non-breaking security fixes
+        run: npm audit fix
+      - name: TypeScript validation
+        run: npm run lint
+      - name: Unit tests
+        run: npm run test
+      - name: Firestore Emulator tests
+        run: npm run test:rules
+      - name: Production build
+        run: npm run build
+      - name: Generate dependency audit report
+        if: always()
+        run: |
+          npm audit --json > dependency-audit.json || true
+          node -e "const a=require('./dependency-audit.json'); console.log(JSON.stringify({metadata:a.metadata?.vulnerabilities, advisories:Object.entries(a.vulnerabilities||{}).map(([name,v])=>({name,severity:v.severity,isDirect:v.isDirect,range:v.range,fixAvailable:v.fixAvailable,via:(v.via||[]).map(x=>typeof x==='string'?x:x.title)}))},null,2))"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependency-audit-report
+          path: dependency-audit.json
+          retention-days: 14
+      - name: Commit lockfile only after all validations pass
+        if: success()
+        run: |
+          if git diff --quiet -- package.json package-lock.json; then
+            echo "No dependency changes were required."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json
+          git commit -m "chore(deps): apply non-breaking security updates"
+          git push origin HEAD:${{ github.event.pull_request.head.ref }}
