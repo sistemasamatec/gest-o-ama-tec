@@ -334,18 +334,13 @@ export function getAdminFirestore(): AdminFirestore {
 
   if (dbId && dbId !== "(default)") {
     adminFirestoreInstance = getFirestore(app, dbId);
-    try {
-      adminFirestoreInstance.settings({ databaseId: dbId, ignoreUndefinedProperties: true });
-    } catch {
-      // Se já tiver sido configurado
-    }
   } else {
-    adminFirestoreInstance = getFirestore(app, dbId);
-    try {
-      adminFirestoreInstance.settings({ ignoreUndefinedProperties: true });
-    } catch {
-      // Ignorar se já configurado
-    }
+    adminFirestoreInstance = getFirestore(app);
+  }
+  try {
+    adminFirestoreInstance.settings({ ignoreUndefinedProperties: true });
+  } catch {
+    // Ignorar se já tiver sido configurado
   }
 
   return adminFirestoreInstance;
