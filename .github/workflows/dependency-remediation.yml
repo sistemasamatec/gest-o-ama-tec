@@ -11,6 +11,8 @@ on:
       - "src/lib/firebaseAdmin.ts"
       - "src/lib/connectPartnerPaymentsAdmin.ts"
       - "src/test/agt_fase2_security_fixes.test.ts"
+      - "src/lib/xlsxCompat.ts"
+      - "src/lib/__tests__/xlsxCompat.test.ts"
 
 permissions:
   contents: write
