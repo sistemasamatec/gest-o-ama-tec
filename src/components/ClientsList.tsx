@@ -13,7 +13,7 @@ import {
   CalendarPlus,
   Key,
 } from "lucide-react";
-import * as XLSX from "xlsx";
+import * as XLSX from "../lib/xlsxCompat";
 import { Client } from "../types";
 import { exportToExcel } from "../lib/utils";
 
@@ -123,10 +123,10 @@ export function ClientsList({
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (evt) => {
+    reader.onload = async (evt) => {
       const bstr = evt.target?.result;
       if (typeof bstr !== "string") return;
-      const wb = XLSX.read(bstr, { type: "binary" });
+      const wb = await XLSX.read(bstr, { type: "binary" });
       const wsname = wb.SheetNames[0];
       const ws = wb.Sheets[wsname];
       const data = XLSX.utils.sheet_to_json(ws);
