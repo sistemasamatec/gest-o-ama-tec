@@ -71,7 +71,7 @@ import {
   PolarRadiusAxis,
   Radar
 } from "recharts";
-import * as XLSX from "xlsx";
+import * as XLSX from "../lib/xlsxCompat";
 import { Card } from "../ui/Card";
 import { Badge } from "../ui/Badge";
 import { DenseTable } from "../ui/DenseTable";
