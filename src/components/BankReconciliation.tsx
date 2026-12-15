@@ -217,11 +217,11 @@ export function BankReconciliation({
          if (text) processContent(text);
        };
        reader.readAsText(file, "UTF-8");
-    } else if (file.name.endsWith('.xlsx') || file.name.endsWith('.xls')) {
+    } else if (file.name.toLowerCase().endsWith('.xlsx') || file.name.toLowerCase().endsWith('.xls')) {
        try {
          const XLSX = await import("../lib/xlsxCompat");
          const reader = new FileReader();
-         reader.onload = (event) => {
+         reader.onload = async (event) => {
            try {
              const data = new Uint8Array(event.target?.result as ArrayBuffer);
              const workbook = await XLSX.read(data, { type: 'array' });
