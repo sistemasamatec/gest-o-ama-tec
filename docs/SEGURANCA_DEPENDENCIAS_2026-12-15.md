@@ -30,7 +30,7 @@ O workflow de remediação executou com sucesso:
 4. Build de produção
 5. npm audit final sem advisories
 
-A camada xlsxCompat foi validada com teste de escrita e leitura real de um ficheiro XLSX.
+A camada xlsxCompat foi validada com teste de escrita e leitura real de um ficheiro XLSX. O bundle executável da API (`api/_server.mjs`) foi regenerado a partir de `server.ts` nesta PR.
 
 ## Limites
 
