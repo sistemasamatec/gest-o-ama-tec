@@ -262,6 +262,35 @@ export function BankReconciliation({
     setReconciliationStatus(balanceMatches && allLinesMatched ? "matched" : "unmatched");
   };
 
+  const handleManualMatch = (lineId: number | string, transactionId: string) => {
+    const transaction = transactions.find((item) =>
+      item.id === transactionId && item.accountId === selectedAccountId
+    );
+    if (!transaction) {
+      toast.error("O movimento selecionado não pertence à conta bancária em conciliação.");
+      return;
+    }
+    const alreadyUsed = importedLines.some((line: any) =>
+      String(line.id) !== String(lineId) && line.matchedTransactionId === transactionId
+    );
+    if (alreadyUsed) {
+      toast.warning("Este movimento do ERP já foi associado a outra linha do extrato.");
+      return;
+    }
+    setImportedLines((current: any[]) => current.map((line) =>
+      String(line.id) === String(lineId)
+        ? {
+            ...line,
+            status: "conciliado",
+            suggestion: "Correspondência confirmada manualmente",
+            reason: "Associação confirmada pelo utilizador",
+            matchedTransactionId: transaction.id,
+            matchedTransactionDescription: transaction.description,
+          }
+        : line
+    ));
+  };
+
   const handleSaveReconciliation = async () => {
     if (!auth.currentUser) {
       toast.error("A sessão expirou. Inicie sessão novamente.");
@@ -333,6 +362,7 @@ export function BankReconciliation({
             reason: String(line.reason || ""),
             matchedTransactionId: line.matchedTransactionId || null,
             matchedTransactionDescription: line.matchedTransactionDescription || null,
+            candidateTransactionIds: line.candidateTransactionIds || [],
           });
         });
         await batch.commit();
@@ -827,6 +857,24 @@ export function BankReconciliation({
                               <p className="text-[10px] font-black text-rose-500 uppercase tracking-widest">
                                 Divergência: {line.reason}
                               </p>
+                            )}
+                            {line.candidateTransactionIds?.length > 0 && line.status !== "conciliado" && (
+                              <select
+                                value=""
+                                onChange={(event) => handleManualMatch(line.id, event.target.value)}
+                                className="mt-2 w-full rounded-lg border border-amber-200 bg-white px-2 py-2 text-[10px] font-bold text-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                                aria-label="Selecionar movimento do ERP para correspondência manual"
+                              >
+                                <option value="">Selecionar movimento ERP...</option>
+                                {line.candidateTransactionIds.map((candidateId: string) => {
+                                  const candidate = transactions.find((item) => item.id === candidateId);
+                                  return candidate ? (
+                                    <option key={candidateId} value={candidateId}>
+                                      {candidate.date} · {candidate.description} · {Number(candidate.amount).toLocaleString("pt-AO")} Kz
+                                    </option>
+                                  ) : null;
+                                })}
+                              </select>
                             )}
                           </div>
                         </td>
