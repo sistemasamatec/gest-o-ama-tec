@@ -68,15 +68,19 @@ describe("bankReconciliation matching", () => {
     expect(result[0].matchedTransactionId).toBeUndefined();
   });
 
-  it("does not match wrong direction, internal transfers or distant dates", () => {
+  it("does not match wrong direction or distant dates", () => {
     const result = matchBankStatementLines([
       { id: 1, date: "10/12/2026", description: "Débito", amount: -12500 },
       { id: 2, date: "20/12/2026", description: "Crédito", amount: 12500 },
-    ], [
-      tx(),
-      tx({ id: "tx-transfer", isInternalTransfer: true }),
-    ]);
+    ], [tx()]);
     expect(result.every((line) => line.status !== "conciliado")).toBe(true);
+  });
+
+  it("allows internal transfer legs to reconcile as bank movements without treating them as revenue", () => {
+    const result = matchBankStatementLines([
+      { id: 1, date: "10/12/2026", description: "Transferência recebida", amount: 12500 },
+    ], [tx({ type: "transfer_in", isInternalTransfer: true, transferId: "transfer-1" })]);
+    expect(result[0]).toMatchObject({ status: "conciliado", matchedTransactionId: "tx-1" });
   });
 
   it("does not match pending or cancelled ERP transactions", () => {
