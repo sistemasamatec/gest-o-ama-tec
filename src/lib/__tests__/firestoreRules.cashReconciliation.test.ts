@@ -31,6 +31,7 @@ beforeEach(async () => {
       setDoc(doc(db, "users/cashier-1"), { companyId: "amatec", role: "caixa" }),
       setDoc(doc(db, "users/finance-1"), { companyId: "amatec", role: "financeiro" }),
       setDoc(doc(db, "users/attendant-1"), { companyId: "amatec", role: "atendente" }),
+      setDoc(doc(db, "users/technician-1"), { companyId: "amatec", role: "tecnico" }),
       setDoc(doc(db, "transactions/tx-1"), {
         companyId: "amatec",
         accountId: "cash-main",
@@ -91,6 +92,29 @@ describe("Firestore rules — fecho de caixa", () => {
       branchId: null,
       closingDate: "2026-12-15",
       sessionId: "rec-1",
+    }));
+  });
+
+
+  it("restringe a criação de movimentos financeiros a perfis autorizados", async () => {
+    const cashierDb = testEnv.authenticatedContext("cashier-1").firestore();
+    await assertSucceeds(setDoc(doc(cashierDb, "transactions/tx-cashier-created"), {
+      companyId: "amatec", type: "income", amount: 1000, status: "completed",
+    }));
+
+    const financeDb = testEnv.authenticatedContext("finance-1").firestore();
+    await assertSucceeds(setDoc(doc(financeDb, "transactions/tx-finance-created"), {
+      companyId: "amatec", type: "expense", amount: 500, status: "completed",
+    }));
+
+    const attendantDb = testEnv.authenticatedContext("attendant-1").firestore();
+    await assertFails(setDoc(doc(attendantDb, "transactions/tx-attendant-created"), {
+      companyId: "amatec", type: "income", amount: 1000, status: "completed",
+    }));
+
+    const technicianDb = testEnv.authenticatedContext("technician-1").firestore();
+    await assertFails(setDoc(doc(technicianDb, "transactions/tx-technician-created"), {
+      companyId: "amatec", type: "expense", amount: 500, status: "completed",
     }));
   });
 
