@@ -22,13 +22,16 @@ import {
   type TrialBalanceAccountRow,
 } from "./accountingFase1";
 import { isValidTransaction } from "./financialAccounts";
-import { getTaxRegime, type TaxRegime, VAT_RATE_BY_REGIME } from "./taxRegime";
+import { getTaxRegime, VAT_RATE_BY_REGIME } from "./taxRegime";
 
-const INDUSTRIAL_TAX_RATE_BY_REGIME: Record<TaxRegime, number> = {
-  exclusao: 0,
-  simplificado: 15,
-  geral: 25,
-};
+/** O regime de IVA não determina o Imposto Industrial. Sem taxa explícita
+ * validada pelo contabilista, o apuramento fica pendente e o fecho é bloqueado.
+ */
+export function resolveIndustrialTaxRate(companyInfo?: CompanyInfo | null): number | null {
+  const configured = companyInfo?.industrialTaxRate;
+  if (typeof configured !== "number" || !Number.isFinite(configured) || configured < 0 || configured > 100) return null;
+  return Math.round(configured * 100) / 100;
+}
 
 export interface BalanceSheetLine {
   code: string;
@@ -84,8 +87,9 @@ export interface YearEndClosingPreview {
   totalExpenses: number;
   grossResult: number;
   regime: string;
-  industrialTaxRate: number;
+  industrialTaxRate: number | null;
   industrialTaxAmount: number;
+  taxCalculationRequiresReview: boolean;
   netResult: number;
   closingLines: JournalEntryLine[];
   alreadyClosed?: FiscalYearClosing | null;
@@ -502,6 +506,9 @@ export function buildAutomaticJournalEntries(params: {
 
   // 2. Transactions
   for (const t of validTransactions) {
+    // Transferências internas não são proveitos nem gastos.
+    if (t.isInternalTransfer === true || Boolean(t.transferId) ||
+        t.type === "transfer_in" || t.type === "transfer_out") continue;
     const date = extractDateYmd(t.date) || new Date().toISOString().slice(0, 10);
     const period = date.slice(0, 7);
     const amount = Number(t.amount) || 0;
@@ -509,11 +516,18 @@ export function buildAutomaticJournalEntries(params: {
     const docRef = t.documentNumber || t.id;
 
     if (tType === "income" || tType === "receita") {
-      const matchesInvoice = validInvoices.some(
-        (inv) => String(inv.status || "").toLowerCase() === "pago" && transactionMatchesInvoice(t, inv),
-      );
+      // Pagamentos parciais ligados à fatura liquidam Clientes (31), não geram receita nova.
+      const matchesInvoice = validInvoices.some((inv) => transactionMatchesInvoice(t, inv));
       const retAmount = t.isRetentionApplied ? Number(t.retentionAmount) || 0 : 0;
       const netForBank = amount - retAmount;
+
+      const normalizedCategory = String(t.category || "").toLowerCase();
+      const isCustomerAdvance = !matchesInvoice && (
+        t.sourceType === "customer_advance" ||
+        normalizedCategory.includes("adiantamento de cliente") ||
+        normalizedCategory.includes("adiantamento cliente") ||
+        normalizedCategory.includes("sinal de cliente")
+      );
 
       if (matchesInvoice) {
         pushEntry({
@@ -528,6 +542,23 @@ export function buildAutomaticJournalEntries(params: {
             { accountCode: "43", accountName: nameOf("43"), debit: netForBank, credit: 0 },
             { accountCode: "35.3", accountName: nameOf("35.3"), debit: retAmount, credit: 0 },
             { accountCode: "31", accountName: nameOf("31"), debit: 0, credit: amount },
+          ],
+        });
+      } else if (isCustomerAdvance) {
+        // Adiantamento recebido antes da prestação/faturação permanece no passivo (37).
+        // A aplicação posterior à fatura exige vínculo explícito e não é inferida por valor.
+        pushEntry({
+          id: `auto_tx_${t.id}`,
+          date,
+          period,
+          description: t.description || `Adiantamento de Cliente (${docRef})`,
+          documentRef: docRef,
+          sourceType: "transaction",
+          sourceId: t.id,
+          lines: [
+            { accountCode: "43", accountName: nameOf("43"), debit: netForBank, credit: 0 },
+            { accountCode: "35.3", accountName: nameOf("35.3"), debit: retAmount, credit: 0 },
+            { accountCode: "37", accountName: nameOf("37"), debit: 0, credit: amount },
           ],
         });
       } else {
@@ -624,7 +655,9 @@ export function buildAutomaticJournalEntries(params: {
         ? "11"
         : si.expenseNature === "mercadoria"
           ? "21"
-          : "62";
+          : si.expenseNature === "consumivel"
+            ? "22"
+            : "62";
     const baseAmt = Math.max(0, Number(si.baseAmount) || 0);
     const vatAmt = Math.max(0, Number(si.vatDeductibleAmount) || 0);
     const deductibleVat = si.isVatDeductible !== false && taxa > 0 ? vatAmt : 0;
@@ -1101,11 +1134,13 @@ export function computeYearEndClosingSummary(params: {
 
   const grossResult = round2(totalRevenue - totalExpenses);
   const regime = getTaxRegime(companyInfo);
-  const industrialTaxRate = INDUSTRIAL_TAX_RATE_BY_REGIME[regime] || 0;
+  const industrialTaxRate = resolveIndustrialTaxRate(companyInfo);
+  const taxCalculationRequiresReview = industrialTaxRate === null;
   const industrialTaxAmount =
-    grossResult > 0 && industrialTaxRate > 0
-      ? round2(grossResult * (industrialTaxRate / 100))
+    !taxCalculationRequiresReview && grossResult > 0 && industrialTaxRate! > 0
+      ? round2(grossResult * (industrialTaxRate! / 100))
       : 0;
+  // Sem taxa validada, o resultado é antes do imposto e não pode ser encerrado.
   const netResult = round2(grossResult - industrialTaxAmount);
 
   if (industrialTaxAmount > 0) {
@@ -1139,6 +1174,7 @@ export function computeYearEndClosingSummary(params: {
     regime,
     industrialTaxRate,
     industrialTaxAmount,
+    taxCalculationRequiresReview,
     netResult,
     closingLines,
     alreadyClosed,

@@ -3503,6 +3503,11 @@ function App() {
         targetEquityAccountCode: targetEquityAccount,
       });
 
+      if (preview.taxCalculationRequiresReview) {
+        showToast("Fecho bloqueado: configure a taxa de Imposto Industrial validada pelo contabilista nas definições fiscais.", "error");
+        return;
+      }
+
       const batch = writeBatch(db);
       let closingEntryId = "";
 

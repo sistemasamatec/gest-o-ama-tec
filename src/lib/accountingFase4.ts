@@ -26,17 +26,12 @@ import {
   buildUnifiedJournal,
   computeBalanceSheet,
   mergePgcChartOfAccounts,
+  resolveIndustrialTaxRate,
 } from "./accountingFase3";
 import { getTaxRegime, type TaxRegime } from "./taxRegime";
 
 const round2 = (n: number): number =>
   Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
-
-const INDUSTRIAL_TAX_RATE_BY_REGIME: Record<TaxRegime, number> = {
-  exclusao: 0,
-  simplificado: 15,
-  geral: 25,
-};
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. DEMONSTRAÇÃO DE RESULTADOS POR NATUREZA (PGC ANGOLANO — DECRETO 82/01)
@@ -64,7 +59,8 @@ export interface IncomeStatementPGCResult {
   period: string;
   previousPeriod: string | null;
   regime: TaxRegime;
-  industrialTaxRate: number;
+  industrialTaxRate: number | null;
+  taxCalculationRequiresReview: boolean;
   // Proveitos Operacionais
   vendas: number; // 71
   prestacoesServicos: number; // 72
@@ -120,9 +116,9 @@ export function resolvePreviousComparisonPeriod(period: string): string | null {
 function computeSinglePeriodDRNumbers(params: {
   unifiedNoClosing: JournalEntry[];
   period: string;
-  regime: TaxRegime;
+  industrialTaxRate: number | null;
 }) {
-  const { unifiedNoClosing, period, regime } = params;
+  const { unifiedNoClosing, period, industrialTaxRate } = params;
   const periodEntries = unifiedNoClosing.filter(
     (e) => e && e.status !== "anulado" && matchesFiscalPeriod(e.date, period),
   );
@@ -189,13 +185,13 @@ function computeSinglePeriodDRNumbers(params: {
     resultadoOperacional + resultadoFinanceiro + resultadoExtraordinario,
   );
 
-  const industrialTaxRate = INDUSTRIAL_TAX_RATE_BY_REGIME[regime];
   const explicitTax87 = get("87");
+  const taxCalculationRequiresReview = industrialTaxRate === null && explicitTax87 <= 0;
   const impostoIndustrial =
     explicitTax87 > 0
       ? explicitTax87
-      : resultadoAntesImpostos > 0
-        ? round2(resultadoAntesImpostos * (industrialTaxRate / 100))
+      : !taxCalculationRequiresReview && resultadoAntesImpostos > 0
+        ? round2(resultadoAntesImpostos * ((industrialTaxRate || 0) / 100))
         : 0;
 
   const resultadoLiquido = round2(resultadoAntesImpostos - impostoIndustrial);
@@ -231,6 +227,7 @@ function computeSinglePeriodDRNumbers(params: {
     resultadoExtraordinario,
     resultadoAntesImpostos,
     industrialTaxRate,
+    taxCalculationRequiresReview,
     impostoIndustrial,
     resultadoLiquido,
     margemOperacionalPct,
@@ -260,6 +257,7 @@ export function computeIncomeStatementPGC(params: {
   } = params;
 
   const regime = getTaxRegime(companyInfo);
+  const industrialTaxRate = resolveIndustrialTaxRate(companyInfo);
   const chart = mergePgcChartOfAccounts(pgcAccounts);
   const autoEntries = buildAutomaticJournalEntries({
     invoices,
@@ -295,7 +293,7 @@ export function computeIncomeStatementPGC(params: {
   const current = computeSinglePeriodDRNumbers({
     unifiedNoClosing,
     period,
-    regime,
+    industrialTaxRate,
   });
 
   const previousPeriod = resolvePreviousComparisonPeriod(period);
@@ -303,7 +301,7 @@ export function computeIncomeStatementPGC(params: {
     ? computeSinglePeriodDRNumbers({
         unifiedNoClosing,
         period: previousPeriod,
-        regime,
+        industrialTaxRate,
       })
     : null;
 
@@ -358,7 +356,7 @@ export function computeIncomeStatementPGC(params: {
     mkLine("69", "Custos Extraordinários", "resultado_extraordinario", current.custosExtraordinarios, prev ? prev.custosExtraordinarios : null, { isDeduction: true }),
     mkLine("RAI", "Resultado Antes de Impostos (RAI)", "subtotal", current.resultadoAntesImpostos, prev ? prev.resultadoAntesImpostos : null, { isTotal: true }),
 
-    mkLine("87", `Imposto sobre os Lucros (${current.industrialTaxRate}% — ${regime.toUpperCase()})`, "imposto", current.impostoIndustrial, prev ? prev.impostoIndustrial : null, { isDeduction: true }),
+    mkLine("87", current.taxCalculationRequiresReview ? "Imposto Industrial — taxa por validar" : "Imposto Industrial (" + current.industrialTaxRate + "%)", "imposto", current.impostoIndustrial, prev ? prev.impostoIndustrial : null, { isDeduction: true }),
     mkLine("88", "Resultado Líquido do Período", "subtotal", current.resultadoLiquido, prev ? prev.resultadoLiquido : null, { isTotal: true }),
   ];
 

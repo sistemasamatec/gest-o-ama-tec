@@ -494,6 +494,7 @@ export const SupplierInvoicesPanel: React.FC<SupplierInvoicesPanelProps> = ({
             <option value="todos">Todas as Naturezas</option>
             <option value="servico">Serviços / Fornecimentos (62)</option>
             <option value="mercadoria">Mercadorias (21)</option>
+            <option value="consumivel">Matérias-primas e consumíveis (22)</option>
             <option value="imobilizado">Imobilizado (11)</option>
           </select>
         </div>
@@ -540,7 +541,9 @@ export const SupplierInvoicesPanel: React.FC<SupplierInvoicesPanelProps> = ({
                             ? "Imobilizado (11)"
                             : si.expenseNature === "mercadoria"
                               ? "Mercadorias (21)"
-                              : "Serviços (62)"}{" "}
+                              : si.expenseNature === "consumivel"
+                                ? "Consumíveis (22)"
+                                : "Serviços (62)"}{" "}
                           · {si.category}
                         </p>
                       </td>
@@ -757,6 +760,7 @@ export const SupplierInvoicesPanel: React.FC<SupplierInvoicesPanelProps> = ({
                   >
                     <option value="servico">Fornecimentos e Serviços (Conta 62)</option>
                     <option value="mercadoria">Mercadorias / Stock (Conta 21)</option>
+                    <option value="consumivel">Peças e consumíveis de oficina (Conta 22)</option>
                     <option value="imobilizado">Imobilizado / Equipamentos (Conta 11)</option>
                   </select>
                 </div>

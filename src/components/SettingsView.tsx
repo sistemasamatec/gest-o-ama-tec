@@ -830,6 +830,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             <div className="space-y-1.5 md:col-span-2">
               <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest pl-1">
+                Taxa de Imposto Industrial confirmada pelo contabilista (%)
+              </label>
+              <input
+                type="number" min="0" max="100" step="0.01"
+                value={companyInfo.industrialTaxRate ?? ""}
+                onChange={(e) => setCompanyInfo({
+                  ...companyInfo,
+                  industrialTaxRate: e.target.value === "" ? undefined : Math.min(100, Math.max(0, parseFloat(e.target.value))),
+                })}
+                className={`w-full px-4 py-3 rounded-xl border ${darkMode ? "bg-slate-800 border-slate-700 text-white" : "bg-slate-50 border-slate-200 text-slate-900"} focus:ring-2 focus:ring-brand-primary outline-none transition-all font-bold text-sm`}
+                placeholder="Definir após validação contabilística"
+              />
+              <p className="text-[10px] text-slate-400 pl-1">Independente do regime de IVA. Sem taxa confirmada, o ERP não estima o Imposto Industrial nem permite encerrar o exercício.</p>
+            </div>
+
+            <div className="space-y-1.5 md:col-span-2">
+              <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest pl-1">
                 Provisão Fiscal Automática (%)
               </label>
               <input

@@ -32,6 +32,7 @@ const amatecCompany: CompanyInfo = {
 const geralCompany: CompanyInfo = {
   ...amatecCompany,
   taxRegime: "geral",
+  industrialTaxRate: 25,
 };
 
 describe("Fase 3 — Plano Geral de Contas (PGC Angolano)", () => {
@@ -375,5 +376,121 @@ describe("Fase 3 — Diário Unificado, Razão Geral e Balanço Patrimonial", ()
     const postClosingBs = computeBalanceSheet({ trialBalanceRows: postClosingTb.rows });
     expect(postClosingBs.isBalanced).toBe(true);
     expect(postClosingBs.difference).toBe(0);
+  });
+
+describe("Fase 3 — Integridade das ligações contabilísticas", () => {
+  it("reconhece pagamentos parciais ligados à fatura como liquidação de clientes, não como nova receita", () => {
+    const partialInvoice: Invoice = { ...invoices[1], status: "pago_parcial" as any, totalAmount: 80_000, netTotal: 80_000, retentionAmount: 0 };
+    const partialPayment: Transaction = {
+      id: "tx-partial-inv2", type: "income", amount: 30_000, date: "2026-02-18",
+      category: "Recebimento", description: "Pagamento parcial FT 2026/2",
+      invoiceId: "inv2", status: "completed",
+    };
+    const entries = buildAutomaticJournalEntries({
+      invoices: [partialInvoice], supplierInvoices: [], transactions: [partialPayment],
+      payrolls: [], companyInfo: amatecCompany,
+    });
+    const paymentEntry = entries.find((entry) => entry.id === "auto_tx_tx-partial-inv2");
+    expect(paymentEntry?.lines.find((line) => line.accountCode === "31")?.credit).toBe(30_000);
+    expect(paymentEntry?.lines.some((line) => line.accountCode === "72")).toBe(false);
+  });
+
+  it("exclui transferências internas da geração de proveitos e gastos", () => {
+    const internalTransfer: Transaction = {
+      id: "tx-internal-transfer", type: "income", amount: 50_000, date: "2026-03-01",
+      category: "Transferência interna", description: "Transferência entre contas próprias",
+      status: "completed", isInternalTransfer: true, transferId: "transfer-001",
+    };
+    const entries = buildAutomaticJournalEntries({
+      invoices: [], supplierInvoices: [], transactions: [internalTransfer], payrolls: [],
+      companyInfo: amatecCompany,
+    });
+    expect(entries).toHaveLength(0);
+  });
+
+  it("não associa pagamentos a faturas apenas por coincidência de cliente e valor", () => {
+    const invoice = invoices[1];
+    const unrelated: Transaction = {
+      id: "tx-same-amount", type: "income", amount: invoice.totalAmount, date: "2026-02-11",
+      category: "Recebimento", description: "Recebimento sem referência de fatura",
+      clientId: invoice.clientId, status: "completed",
+    };
+    const entries = buildAutomaticJournalEntries({
+      invoices: [{ ...invoice, status: "pago" }], supplierInvoices: [], transactions: [unrelated],
+      payrolls: [], companyInfo: amatecCompany,
+    });
+    const paymentEntry = entries.find((entry) => entry.id === "auto_tx_tx-same-amount");
+    expect(paymentEntry?.lines.some((line) => line.accountCode === "72")).toBe(true);
+  });
+});
+
+describe("Fase 3 — Taxa de Imposto Industrial separada do regime de IVA", () => {
+  it("não presume taxa de Imposto Industrial a partir do regime de IVA", () => {
+    const preview = computeYearEndClosingSummary({
+      year: "2026", invoices: [], supplierInvoices: [], transactions: [], payrolls: [],
+      companyInfo: { ...amatecCompany, taxRegime: "simplificado", industrialTaxRate: undefined },
+    });
+    expect(preview.industrialTaxRate).toBeNull();
+    expect(preview.industrialTaxAmount).toBe(0);
+    expect(preview.taxCalculationRequiresReview).toBe(true);
+  });
+
+  it("usa apenas a taxa explicitamente configurada", () => {
+    const preview = computeYearEndClosingSummary({
+      year: "2026", invoices, supplierInvoices, transactions, payrolls: [],
+      journalEntries: manualEntries,
+      companyInfo: { ...amatecCompany, taxRegime: "exclusao", industrialTaxRate: 25 },
+    });
+    expect(preview.industrialTaxRate).toBe(25);
+    expect(preview.taxCalculationRequiresReview).toBe(false);
+  });
+});
+});
+
+describe("Fase 3 — Adiantamentos e inventário", () => {
+  it("classifica adiantamentos explícitos de clientes como passivo, não como receita", () => {
+    const advance: Transaction = {
+      id: "tx-customer-advance", type: "income", amount: 25000, date: "2026-05-10",
+      category: "Adiantamento de Cliente", sourceType: "customer_advance",
+      description: "Sinal para reparação", status: "completed",
+    };
+    const entries = buildAutomaticJournalEntries({
+      invoices: [], supplierInvoices: [], transactions: [advance], payrolls: [],
+      companyInfo: amatecCompany,
+    });
+    const entry = entries.find((item) => item.id === "auto_tx_tx-customer-advance");
+    expect(entry?.lines.find((line) => line.accountCode === "37")?.credit).toBe(25000);
+    expect(entry?.lines.some((line) => line.accountCode === "72")).toBe(false);
+  });
+
+  it("classifica faturas de peças e consumíveis na conta de inventário 22", () => {
+    const consumableInvoice: SupplierInvoice = {
+      id: "si-consumables",
+      supplierName: "Fornecedor Peças",
+      invoiceNumber: "FF-22",
+      issueDate: "2026-05-12",
+      dueDate: "2026-06-12",
+      category: "Peças e consumíveis",
+      expenseNature: "consumivel",
+      baseAmount: 30000,
+      vatRate: 0,
+      vatDeductibleAmount: 0,
+      isVatDeductible: false,
+      hasRetention: false,
+      retentionRate: 0,
+      retentionAmount: 0,
+      totalAmount: 30000,
+      netPayableToSupplier: 30000,
+      paidAmount: 0,
+      remainingBalance: 30000,
+      status: "pendente",
+    };
+    const entries = buildAutomaticJournalEntries({
+      invoices: [], supplierInvoices: [consumableInvoice], transactions: [], payrolls: [],
+      companyInfo: amatecCompany,
+    });
+    const entry = entries.find((item) => item.id === "auto_si_si-consumables");
+    expect(entry?.lines.find((line) => line.accountCode === "22")?.debit).toBeGreaterThan(0);
+    expect(entry?.lines.some((line) => line.accountCode === "62")).toBe(false);
   });
 });

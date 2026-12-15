@@ -162,8 +162,8 @@ export const IncomeStatementPgcPanel: React.FC<IncomeStatementPgcPanelProps> = (
             Demonstração de Resultados por Natureza (PGC)
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5">
-            Apuramento oficial das Classes 6, 7 e 8 (Decreto 82/01) · Regime{" "}
-            {dr.regime.toUpperCase()} ({dr.industrialTaxRate}% Imp. Industrial)
+            Apuramento das Classes 6, 7 e 8 (Decreto 82/01) · Regime IVA{" "}
+            {dr.regime.toUpperCase()} · {dr.taxCalculationRequiresReview ? "Imposto Industrial por validar" : "Imposto Industrial (" + dr.industrialTaxRate + "%)"}
           </p>
         </div>
 
@@ -269,7 +269,7 @@ export const IncomeStatementPgcPanel: React.FC<IncomeStatementPgcPanelProps> = (
           }`}
         >
           <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">
-            Resultado Líquido (Conta 88)
+            {dr.taxCalculationRequiresReview ? "Resultado antes do Imposto Industrial" : "Resultado Líquido (Conta 88)"}
           </p>
           <div className="flex items-center gap-2 mt-1">
             {dr.resultadoLiquido >= 0 ? (

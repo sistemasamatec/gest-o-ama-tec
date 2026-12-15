@@ -172,6 +172,9 @@ export const BalanceSheetClosingPanel: React.FC<BalanceSheetClosingPanelProps> =
     if (!onCloseFiscalYear) return;
     setClosingBusy(true);
     try {
+      if (yearClosingPreview.taxCalculationRequiresReview) {
+        throw new Error("Configure a taxa de Imposto Industrial validada pelo contabilista antes do fecho.");
+      }
       await onCloseFiscalYear(closingYear, targetEquityAccount);
     } finally {
       setClosingBusy(false);
@@ -534,7 +537,7 @@ export const BalanceSheetClosingPanel: React.FC<BalanceSheetClosingPanelProps> =
               onCloseFiscalYear && (
                 <button
                   type="button"
-                  disabled={closingBusy}
+                  disabled={closingBusy || yearClosingPreview.taxCalculationRequiresReview}
                   onClick={handleConfirmCloseYear}
                   className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-brand-primary text-white text-xs font-black uppercase tracking-wider shadow-md transition-colors disabled:opacity-50"
                 >
@@ -567,18 +570,23 @@ export const BalanceSheetClosingPanel: React.FC<BalanceSheetClosingPanelProps> =
             </div>
             <div className="p-4 rounded-xl bg-amber-50/60 dark:bg-amber-950/15 border border-amber-200/70 dark:border-amber-900/40">
               <p className="text-[10px] font-black uppercase text-amber-700 dark:text-amber-400">
-                Imposto Industrial ({yearClosingPreview.industrialTaxRate}%)
+                {yearClosingPreview.taxCalculationRequiresReview ? "Imposto Industrial — por validar" : `Imposto Industrial (${yearClosingPreview.industrialTaxRate}%)`}
               </p>
               <p className="text-lg font-black font-mono text-slate-900 dark:text-white mt-0.5">
                 Kz {fmtKz(yearClosingPreview.industrialTaxAmount)}
               </p>
             </div>
+            {yearClosingPreview.taxCalculationRequiresReview && (
+              <div className="md:col-span-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+                O regime de IVA não define a taxa de Imposto Industrial. Configure uma taxa confirmada pelo contabilista nas definições fiscais. O fecho do exercício está bloqueado até essa validação.
+              </div>
+            )}
             <div className="p-4 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/20 border border-indigo-200/70 dark:border-indigo-900/40">
               <p className="text-[10px] font-black uppercase text-indigo-700 dark:text-indigo-300">
                 Resultado Líquido ({closingYear})
               </p>
               <p className="text-lg font-black font-mono text-slate-900 dark:text-white mt-0.5">
-                Kz {fmtKz(yearClosingPreview.netResult)}
+                {yearClosingPreview.taxCalculationRequiresReview ? "A apurar após validação fiscal" : `Kz ${fmtKz(yearClosingPreview.netResult)}`}
               </p>
             </div>
           </div>
