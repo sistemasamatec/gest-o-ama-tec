@@ -212,19 +212,19 @@ export function BankReconciliation({
 
     if (file.name.endsWith('.csv') || file.name.endsWith('.txt')) {
        const reader = new FileReader();
-       reader.onload = (event) => {
+       reader.onload = async (event) => {
          const text = event.target?.result as string;
          if (text) processContent(text);
        };
        reader.readAsText(file, "UTF-8");
     } else if (file.name.endsWith('.xlsx') || file.name.endsWith('.xls')) {
        try {
-         const XLSX = await import('xlsx');
+         const XLSX = await import("../lib/xlsxCompat");
          const reader = new FileReader();
          reader.onload = (event) => {
            try {
              const data = new Uint8Array(event.target?.result as ArrayBuffer);
-             const workbook = XLSX.read(data, { type: 'array' });
+             const workbook = await XLSX.read(data, { type: 'array' });
              const firstSheetName = workbook.SheetNames[0];
              const worksheet = workbook.Sheets[firstSheetName];
              const csv = XLSX.utils.sheet_to_csv(worksheet);
