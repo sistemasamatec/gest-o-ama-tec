@@ -16,6 +16,8 @@ jobs:
           node-version: '22'
           cache: 'npm'
       - run: npm ci
+      - name: Audit dependencies for high and critical vulnerabilities
+        run: npm audit --audit-level=high
       - run: npm run lint
       - run: npm run test
       - run: npm run test:rules
