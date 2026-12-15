@@ -27,7 +27,7 @@ export function matchesTransactionSearch(
   const normalize = (value: unknown) =>
     String(value ?? "")
       .normalize("NFD")
-      .replace(/[\\u0300-\\u036f]/g, "")
+      .replace(/[\u0300-\u036f]/g, "")
       .toLowerCase()
       .trim();
   const query = normalize(searchTerm);
@@ -50,7 +50,13 @@ export function matchesTransactionSearch(
     data.costCenter,
     data.createdBy,
     data.createdByName,
+    data.responsibleUserName,
     data.userName,
+    data.sourceType,
+    data.sourceId,
+    data.invoiceId,
+    data.supplierInvoiceId,
+    data.branchId,
     data.responsibleName,
     data.technicianName,
     data.type,
