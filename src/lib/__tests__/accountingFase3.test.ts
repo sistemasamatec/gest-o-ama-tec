@@ -447,3 +447,36 @@ describe("Fase 3 — Taxa de Imposto Industrial separada do regime de IVA", () =
 });
 
 });
+
+describe("Fase 3 — Adiantamentos e inventário", () => {
+  it("classifica adiantamentos explícitos de clientes como passivo, não como receita", () => {
+    const advance: Transaction = {
+      id: "tx-customer-advance", type: "income", amount: 25000, date: "2026-05-10",
+      category: "Adiantamento de Cliente", description: "Sinal para reparação",
+      status: "completed",
+    };
+    const entries = buildAutomaticJournalEntries({
+      invoices: [], supplierInvoices: [], transactions: [advance], payrolls: [],
+      companyInfo: amatecCompany,
+    });
+    const entry = entries.find((item) => item.id === "auto_tx_tx-customer-advance");
+    expect(entry?.lines.find((line) => line.accountCode === "37")?.credit).toBe(25000);
+    expect(entry?.lines.some((line) => line.accountCode === "72")).toBe(false);
+  });
+
+  it("classifica faturas de peças e consumíveis na conta de inventário 22", () => {
+    const consumableInvoice: SupplierInvoice = {
+      ...supplierInvoices[0],
+      id: "si-consumables",
+      expenseNature: "consumivel",
+      status: "pendente",
+    };
+    const entries = buildAutomaticJournalEntries({
+      invoices: [], supplierInvoices: [consumableInvoice], transactions: [], payrolls: [],
+      companyInfo: amatecCompany,
+    });
+    const entry = entries.find((item) => item.id === "auto_si_si-consumables");
+    expect(entry?.lines.find((line) => line.accountCode === "22")?.debit).toBeGreaterThan(0);
+    expect(entry?.lines.some((line) => line.accountCode === "62")).toBe(false);
+  });
+});
