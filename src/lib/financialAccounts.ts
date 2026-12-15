@@ -826,6 +826,51 @@ export function calculateAccountBalances(
   return result;
 }
 
+export interface FinancialAccountBalanceAudit {
+  accountId: string;
+  accountName: string;
+  storedBalance: number | null;
+  ledgerBalance: number;
+  difference: number | null;
+  status: "balanced" | "divergent" | "missing_cache";
+}
+
+/**
+ * Compara o saldo materializado da conta com o saldo reconstruído a partir
+ * do saldo de abertura/corte e do livro de movimentos. É somente leitura:
+ * nunca corrige automaticamente divergências financeiras.
+ */
+export function auditFinancialAccountBalances(
+  accountsList: FinancialAccount[],
+  transactionsList: Transaction[],
+  cutoff?: { cutOffDate: string; balances: Record<string, number> },
+): FinancialAccountBalanceAudit[] {
+  const ledgerBalances = calculateAccountBalances(accountsList, transactionsList, cutoff);
+  return accountsList.map((account) => {
+    const hasStoredBalance =
+      account.currentBalance !== undefined &&
+      account.currentBalance !== null &&
+      Number.isFinite(Number(account.currentBalance));
+    const storedBalance = hasStoredBalance ? Number(account.currentBalance) : null;
+    const ledgerBalance = Number(ledgerBalances[account.id]?.balance || 0);
+    const difference = storedBalance === null
+      ? null
+      : Math.round((storedBalance - ledgerBalance) * 100) / 100;
+    return {
+      accountId: account.id,
+      accountName: account.name,
+      storedBalance,
+      ledgerBalance,
+      difference,
+      status: storedBalance === null
+        ? "missing_cache"
+        : Math.abs(difference || 0) <= 0.01
+          ? "balanced"
+          : "divergent",
+    };
+  });
+}
+
 /**
  * Reassigns the accountId of an existing transaction individually with full audit trail:
  * 1. Updates transaction with new accountId, accountPreviousValue, accountCorrectedBy, accountCorrectedAt, accountCorrectionReason, updatedAt.
