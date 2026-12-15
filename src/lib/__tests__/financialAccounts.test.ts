@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { calculateAccountBalances } from '../financialAccounts';
+import { calculateAccountBalances, calculateCashReconciliationSnapshot, getLuandaDateString } from '../financialAccounts';
 import { FinancialAccount, Transaction } from '../../types';
 
 describe('calculateAccountBalances', () => {
@@ -334,5 +334,45 @@ describe('getInternalTransferValidationError', () => {
     };
     expect(getInternalTransferValidationError(base)).toContain('motivo');
     expect(getInternalTransferValidationError({ ...base, reason: 'Reforço de caixa' })).toBeNull();
+  });
+});
+
+
+describe('calculateCashReconciliationSnapshot', () => {
+  it('calcula totais apenas dos movimentos elegíveis do dia e deriva o saldo de abertura', () => {
+    const snapshot = calculateCashReconciliationSnapshot(125000, [
+      { type: 'income', amount: 50000, status: 'completed' },
+      { type: 'expense', amount: -10000, status: 'completed' },
+      { type: 'transfer_in', amount: 20000, status: 'completed', isInternalTransfer: true },
+      { type: 'transfer_out', amount: -5000, status: 'completed', isInternalTransfer: true },
+      { type: 'income', amount: 90000, status: 'pending' },
+      { type: 'expense', amount: -7000, status: 'cancelled' },
+      { type: 'income', amount: 3000, status: 'completed', isReversal: true },
+    ]);
+
+    expect(snapshot.totalCashIncome).toBe(50000);
+    expect(snapshot.totalCashExpenses).toBe(10000);
+    expect(snapshot.totalTransfersIn).toBe(20000);
+    expect(snapshot.totalTransfersOut).toBe(5000);
+    expect(snapshot.openingBalance).toBe(70000);
+  });
+
+  it('mantém saldo de abertura igual ao saldo esperado quando não há movimentos elegíveis', () => {
+    const snapshot = calculateCashReconciliationSnapshot(45000, [
+      { type: 'income', amount: 10000, status: 'pending' },
+      { type: 'expense', amount: -5000, status: 'cancelled' },
+    ]);
+
+    expect(snapshot.openingBalance).toBe(45000);
+    expect(snapshot.totalCashIncome).toBe(0);
+    expect(snapshot.totalCashExpenses).toBe(0);
+  });
+});
+
+
+describe('getLuandaDateString', () => {
+  it('usa o dia civil de Luanda em vez do dia UTC', () => {
+    expect(getLuandaDateString(new Date('2026-12-14T23:30:00.000Z'))).toBe('2026-12-15');
+    expect(getLuandaDateString(new Date('2026-12-14T20:30:00.000Z'))).toBe('2026-12-14');
   });
 });

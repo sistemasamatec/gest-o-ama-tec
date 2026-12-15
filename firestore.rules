@@ -188,7 +188,8 @@ service cloud.firestore {
                       'invoiceId', 'refInvoiceId', 'convertedFromProformaId', 'convertedAt', 'convertedBy',
                       'attachment', 'attachmentName',
                       'accountId', 'accountPreviousValue', 'accountCorrectedBy', 'accountCorrectedAt', 'accountCorrectionReason',
-                      'approvalStatus', 'approvedBy', 'approvedAt'
+                      'approvalStatus', 'approvedBy', 'approvedAt',
+                      'isLockedForAudit', 'reconciledSessionId'
                     ]);
       allow delete: if false;
     }
@@ -218,11 +219,35 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Chave imutável que garante um único fecho por conta/filial/dia.
+    match /cash_reconciliation_keys/{keyId} {
+      allow read: if isAuthenticated() && isTenantAllowed(resource.data);
+      allow create: if isAuthenticated() && isTenantCreateAllowed(request.resource.data) &&
+                    isTestDataWriteValid() && (hasRole(['admin', 'gerente', 'financeiro', 'caixa']) || isSuperAdmin());
+      allow update, delete: if false;
+    }
+
     match /cash_reconciliations/{recId=**} {
       allow read: if isAuthenticated() && isTenantAllowed(resource.data);
       allow create: if isAuthenticated() && isTenantCreateAllowed(request.resource.data) && isTestDataWriteValid() && (hasRole(['admin', 'gerente', 'financeiro', 'caixa']) || isSuperAdmin());
-      allow update: if isAuthenticated() && isTenantAllowed(resource.data) && isManagement() &&
-                    request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'notes', 'updatedAt', 'reviewedBy', 'reviewedAt']);
+      allow update: if isAuthenticated() && isTenantAllowed(resource.data) && (
+                    (isManagement() &&
+                      request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                        'status', 'notes', 'updatedAt', 'reviewedBy', 'reviewedAt',
+                        'openingBalance', 'totalCashIncome', 'totalCashExpenses',
+                        'totalTransfersIn', 'totalTransfersOut',
+                        'recoveredAt', 'recoveredBy', 'recoveredByUid', 'recoveredTransactions'
+                      ])) ||
+                    (hasRole(['caixa', 'financeiro']) &&
+                      resource.data.status == 'open' &&
+                      request.resource.data.status in ['closed', 'adjusted'] &&
+                      request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                        'status', 'updatedAt', 'reviewedBy', 'reviewedAt',
+                        'openingBalance', 'totalCashIncome', 'totalCashExpenses',
+                        'totalTransfersIn', 'totalTransfersOut',
+                        'recoveredAt', 'recoveredBy', 'recoveredByUid', 'recoveredTransactions'
+                      ]))
+                    );
       allow delete: if false;
     }
 

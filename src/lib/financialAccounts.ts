@@ -11,7 +11,8 @@ import {
   updateDoc,
   writeBatch,
   increment,
-  runTransaction
+  runTransaction,
+  Timestamp
 } from "firebase/firestore";
 import { FinancialAccount, Transaction, AccountTransfer, CashReconciliationSession } from "../types";
 
@@ -366,44 +367,356 @@ export async function executeInternalAccountTransfer(
  * Registers a Cash Reconciliation session atomically and locks day's transactions for audit.
  * Directly queries Firestore by date + accountId to guarantee no transactions escape due to client pagination.
  */
+export function calculateCashReconciliationSnapshot(
+  expectedBalance: number,
+  transactions: Array<Partial<Transaction> & { isReversal?: boolean }>
+): {
+  openingBalance: number;
+  totalCashIncome: number;
+  totalCashExpenses: number;
+  totalTransfersIn: number;
+  totalTransfersOut: number;
+} {
+  const totals = transactions.reduce((result, transaction) => {
+    const status = String(transaction.status || "").toLowerCase();
+    if (["pending", "rejected", "estornado", "anulado", "cancelled"].includes(status) ||
+        transaction.isReversal === true) return result;
+
+    const amount = Math.abs(Number(transaction.amount) || 0);
+    if (transaction.isInternalTransfer || transaction.type === "transfer_in" || transaction.type === "transfer_out") {
+      if (transaction.type === "transfer_in" || Number(transaction.amount) > 0) result.totalTransfersIn += amount;
+      else result.totalTransfersOut += amount;
+    } else if (transaction.type === "income" || transaction.type === "receita") {
+      result.totalCashIncome += amount;
+    } else if (transaction.type === "expense" || transaction.type === "despesa") {
+      result.totalCashExpenses += amount;
+    }
+    return result;
+  }, {
+    totalCashIncome: 0,
+    totalCashExpenses: 0,
+    totalTransfersIn: 0,
+    totalTransfersOut: 0,
+  });
+
+  const dailyNet = totals.totalCashIncome - totals.totalCashExpenses +
+    totals.totalTransfersIn - totals.totalTransfersOut;
+
+  return {
+    ...totals,
+    openingBalance: expectedBalance - dailyNet,
+  };
+}
+
+/**
+ * Regista o fecho de caixa com processamento em lotes abaixo do limite
+ * de 500 escritas do Firestore. A sessão nasce como "open" e só é fechada
+ * depois de todos os movimentos elegíveis ficarem ligados à sessão.
+ *
+ * Se um lote falhar, a sessão permanece "open" para permitir auditoria
+ * e recuperação, em vez de afirmar falsamente que o fecho foi concluído.
+ */
+function getNextDateString(dateString: string): string {
+  const next = new Date(`${dateString}T00:00:00.000Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  return next.toISOString().slice(0, 10);
+}
+
+export function getLuandaDateString(date: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Luanda",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
 export async function createCashReconciliationSession(
   db: any,
   sessionData: Omit<CashReconciliationSession, "id">
 ): Promise<CashReconciliationSession> {
-  const batch = writeBatch(db);
   const recDocRef = doc(collection(db, "cash_reconciliations"));
+  const finalStatus = sessionData.status;
+  const createdAt = new Date().toISOString();
 
-  batch.set(recDocRef, {
-    ...sessionData,
-    createdAt: new Date().toISOString(),
+  // Evita um segundo fecho para a mesma conta/filial/dia, incluindo sessões
+  // abertas por falha parcial. A verificação é conservadora para proteger a auditoria.
+  const existingSessions = await getDocs(query(
+    collection(db, "cash_reconciliations"),
+    where("accountId", "==", sessionData.accountId),
+  ));
+  const duplicateSession = existingSessions.docs.find((docSnap) => {
+    const existing = docSnap.data();
+    if (existing.closingDate !== sessionData.closingDate) return false;
+    if ((existing.branchId || null) !== (sessionData.branchId || null)) return false;
+    if (sessionData.companyId && existing.companyId &&
+        existing.companyId !== sessionData.companyId) return false;
+    return ["open", "closed", "adjusted"].includes(String(existing.status));
   });
+  if (duplicateSession) {
+    const state = String(duplicateSession.data().status || "open");
+    throw new Error(`Já existe um fecho ${state} para esta conta, filial e data. Consulte o histórico antes de tentar novamente.`);
+  }
 
-  // Query Firestore directly for the date to avoid client pagination escapes
-  const txRef = collection(db, "transactions");
-  const q = query(
-    txRef,
-    where("date", "==", sessionData.closingDate)
-  );
-
-  const snap = await getDocs(q);
-  snap.docs.forEach((docSnap) => {
+  const transactionsRef = collection(db, "transactions");
+  // Compatibilidade com o histórico: existem documentos com date como YYYY-MM-DD
+  // e registos legados onde date foi persistido como Firestore Timestamp.
+  // África/Luanda usa UTC+1: o dia civil começa às 23:00 UTC do dia anterior.
+  const closingDayStart = new Date(`${sessionData.closingDate}T00:00:00.000+01:00`);
+  const closingDayEnd = new Date(closingDayStart);
+  closingDayEnd.setUTCDate(closingDayEnd.getUTCDate() + 1);
+  const [dateOnlySnapshot, isoDateSnapshot, timestampDateSnapshot] = await Promise.all([
+    getDocs(query(
+      transactionsRef,
+      where("date", "==", sessionData.closingDate),
+    )),
+    getDocs(query(
+      transactionsRef,
+      where("date", ">=", `${sessionData.closingDate}T00:00:00`),
+      where("date", "<", `${getNextDateString(sessionData.closingDate)}T00:00:00`),
+    )),
+    getDocs(query(
+      transactionsRef,
+      where("date", ">=", Timestamp.fromDate(closingDayStart)),
+      where("date", "<", Timestamp.fromDate(closingDayEnd)),
+    )),
+  ]);
+  const transactionDocsById = new Map<string, (typeof dateOnlySnapshot.docs)[number]>();
+  [...dateOnlySnapshot.docs, ...isoDateSnapshot.docs, ...timestampDateSnapshot.docs].forEach((docSnap) => {
+    transactionDocsById.set(docSnap.id, docSnap);
+  });
+  const allClosingDayTransactions = Array.from(transactionDocsById.values());
+  const eligible = allClosingDayTransactions.filter((docSnap) => {
     const data = docSnap.data();
     const targetAccount = data.accountId || getAccountIdForPaymentMethod(data.paymentMethod);
-    if (targetAccount === sessionData.accountId) {
+    if (targetAccount !== sessionData.accountId) return false;
+
+    // Não misturar filiais. Registos legados sem branchId continuam elegíveis
+    // para a filial principal; registos explicitamente noutra filial são excluídos.
+    const transactionBranchId = data.branchId || null;
+    const sessionBranchId = sessionData.branchId || null;
+    if (transactionBranchId && transactionBranchId !== sessionBranchId) return false;
+
+    // Quando ambos os documentos identificam a empresa, exigir correspondência.
+    if (sessionData.companyId && data.companyId &&
+        data.companyId !== sessionData.companyId) return false;
+
+    return !data.isLockedForAudit;
+  });
+
+  // Os totais do fecho são do dia conciliado, não acumulados desde sempre.
+  const snapshot = calculateCashReconciliationSnapshot(
+    sessionData.expectedCashBalance,
+    eligible.map((docSnap) => docSnap.data() as Partial<Transaction> & { isReversal?: boolean }),
+  );
+  const reconciledSession = {
+    ...sessionData,
+    ...snapshot,
+  };
+
+  // Chave determinística criada na mesma transação que a sessão: impede
+  // fechos duplicados mesmo quando dois dispositivos submetem em simultâneo.
+  const lockKey = [
+    sessionData.companyId || "amatec",
+    sessionData.branchId || "principal",
+    sessionData.accountId,
+    sessionData.closingDate,
+  ].map((part) => encodeURIComponent(String(part))).join("__");
+  const lockRef = doc(db, "cash_reconciliation_keys", lockKey);
+
+  // Registar primeiro a sessão como "open" e reservar a chave atomicamente.
+  // Se qualquer lote posterior falhar, a sessão e a chave ficam auditáveis.
+  await runTransaction(db, async (transaction) => {
+    const existingLock = await transaction.get(lockRef);
+    if (existingLock.exists()) {
+      throw new Error("Já existe um fecho ou uma tentativa de fecho para esta conta, filial e data. Consulte o histórico antes de repetir.");
+    }
+    transaction.set(lockRef, {
+      ...(sessionData.companyId ? { companyId: sessionData.companyId } : {}),
+      branchId: sessionData.branchId || null,
+      accountId: sessionData.accountId,
+      closingDate: sessionData.closingDate,
+      sessionId: recDocRef.id,
+      createdAt,
+    });
+    transaction.set(recDocRef, {
+      ...reconciledSession,
+      status: "open",
+      requestedFinalStatus: finalStatus,
+      createdAt,
+      updatedAt: createdAt,
+    });
+  });
+
+  // Firestore limita cada WriteBatch a 500 operações. Reservamos margem
+  // para futuras escritas auxiliares e processamos no máximo 450 por lote.
+  const batchSize = 450;
+  for (let offset = 0; offset < eligible.length; offset += batchSize) {
+    const batch = writeBatch(db);
+    const chunk = eligible.slice(offset, offset + batchSize);
+    chunk.forEach((docSnap) => {
       batch.update(docSnap.ref, {
         isLockedForAudit: true,
         reconciledSessionId: recDocRef.id,
         reconciledAt: new Date().toISOString(),
       });
-    }
-  });
+    });
+    await batch.commit();
+  }
 
-  await batch.commit();
+  // O estado final só é publicado após todos os lotes terem sido confirmados.
+  await updateDoc(recDocRef, {
+    status: finalStatus,
+    updatedAt: new Date().toISOString(),
+    reviewedBy: sessionData.closedBy || sessionData.openedBy || "system",
+    reviewedAt: new Date().toISOString(),
+  });
 
   return {
     id: recDocRef.id,
-    ...sessionData,
+    ...reconciledSession,
+    createdAt,
   };
+}
+
+
+/**
+ * Retoma uma sessão de fecho interrompida sem libertar movimentos já bloqueados.
+ * A chave determinística tem de apontar para a sessão; cada lote verifica a
+ * propriedade dos bloqueios dentro de uma transação Firestore antes de escrever.
+ */
+export async function recoverCashReconciliationSession(
+  db: any,
+  sessionId: string,
+  user: { uid?: string; displayName?: string; email?: string },
+): Promise<{ recoveredTransactions: number; status: "closed" | "adjusted" }> {
+  if (!sessionId) throw new Error("Sessão de fecho não identificada.");
+  const sessionRef = doc(db, "cash_reconciliations", sessionId);
+  const sessionSnap = await getDoc(sessionRef);
+  if (!sessionSnap.exists()) throw new Error("Sessão de fecho não encontrada.");
+  const session = sessionSnap.data() as CashReconciliationSession & {
+    requestedFinalStatus?: "closed" | "adjusted";
+    recoveredTransactions?: number;
+  };
+  const finalStatus = session.requestedFinalStatus;
+  if (finalStatus !== "closed" && finalStatus !== "adjusted") {
+    throw new Error("A sessão não contém um estado final válido. Solicite revisão da gestão.");
+  }
+
+  const lockKey = [
+    session.companyId || "amatec",
+    session.branchId || "principal",
+    session.accountId,
+    session.closingDate,
+  ].map((part) => encodeURIComponent(String(part))).join("__");
+  const lockRef = doc(db, "cash_reconciliation_keys", lockKey);
+  const lockSnap = await getDoc(lockRef);
+  if (!lockSnap.exists() || lockSnap.data().sessionId !== sessionId) {
+    throw new Error("A chave de auditoria não pertence a esta sessão. Recuperação bloqueada.");
+  }
+
+  // Repetições após sucesso devolvem o resultado persistido: seguro para duplo clique,
+  // retry de rede e concorrência entre operadores.
+  if (session.status === finalStatus) {
+    return {
+      recoveredTransactions: Number(session.recoveredTransactions) || 0,
+      status: finalStatus,
+    };
+  }
+  if (session.status !== "open") {
+    throw new Error("Só é possível recuperar sessões que permanecem abertas.");
+  }
+
+  const dayStart = new Date(`${session.closingDate}T00:00:00.000+01:00`);
+  const dayEnd = new Date(dayStart);
+  dayEnd.setUTCDate(dayEnd.getUTCDate() + 1);
+  const [dateOnly, isoDates, timestampDates] = await Promise.all([
+    getDocs(query(collection(db, "transactions"), where("date", "==", session.closingDate))),
+    getDocs(query(
+      collection(db, "transactions"),
+      where("date", ">=", `${session.closingDate}T00:00:00`),
+      where("date", "<", `${getNextDateString(session.closingDate)}T00:00:00`),
+    )),
+    getDocs(query(
+      collection(db, "transactions"),
+      where("date", ">=", Timestamp.fromDate(dayStart)),
+      where("date", "<", Timestamp.fromDate(dayEnd)),
+    )),
+  ]);
+  const uniqueDocs = new Map<string, (typeof dateOnly.docs)[number]>();
+  [...dateOnly.docs, ...isoDates.docs, ...timestampDates.docs].forEach((item) => uniqueDocs.set(item.id, item));
+  const eligible = [...uniqueDocs.values()].filter((item) => {
+    const data = item.data();
+    if ((data.accountId || getAccountIdForPaymentMethod(data.paymentMethod)) !== session.accountId) return false;
+    if ((data.branchId || null) && (data.branchId || null) !== (session.branchId || null)) return false;
+    if (session.companyId && data.companyId && data.companyId !== session.companyId) return false;
+    return true;
+  });
+
+  const snapshot = calculateCashReconciliationSnapshot(
+    session.expectedCashBalance,
+    eligible.map((item) => item.data() as Partial<Transaction> & { isReversal?: boolean }),
+  );
+  let recoveredTransactions = 0;
+  for (let offset = 0; offset < eligible.length; offset += 450) {
+    const chunk = eligible.slice(offset, offset + 450);
+    const newlyLocked = await runTransaction(db, async (transaction) => {
+      const currentDocs = await Promise.all(chunk.map((item) => transaction.get(item.ref)));
+      currentDocs.forEach((current) => {
+        if (!current.exists()) throw new Error("Um movimento do fecho deixou de existir. A recuperação foi interrompida.");
+        const data = current.data();
+        if (data.isLockedForAudit && data.reconciledSessionId !== sessionId) {
+          throw new Error(`O movimento ${current.id} já está bloqueado por outra sessão. A recuperação foi interrompida sem alterar esse registo.`);
+        }
+      });
+      let changed = 0;
+      currentDocs.forEach((current) => {
+        if (!current.data().isLockedForAudit) {
+          transaction.update(current.ref, {
+            isLockedForAudit: true,
+            reconciledSessionId: sessionId,
+            reconciledAt: new Date().toISOString(),
+          });
+          changed += 1;
+        }
+      });
+      return changed;
+    });
+    recoveredTransactions += newlyLocked;
+  }
+
+  const persistedRecoveredTransactions = await runTransaction(db, async (transaction) => {
+    const [currentSession, currentLock] = await Promise.all([
+      transaction.get(sessionRef),
+      transaction.get(lockRef),
+    ]);
+    if (!currentSession.exists() || !currentLock.exists() || currentLock.data().sessionId !== sessionId) {
+      throw new Error("A sessão ou a chave de auditoria foi alterada. Não foi possível concluir a recuperação.");
+    }
+    const currentData = currentSession.data();
+    if (currentData.status !== "open") {
+      if (currentData.status === finalStatus) {
+        return Number(currentData.recoveredTransactions) || 0;
+      }
+      throw new Error("O estado da sessão foi alterado por outro utilizador.");
+    }
+    transaction.update(sessionRef, {
+      ...snapshot,
+      status: finalStatus,
+      updatedAt: new Date().toISOString(),
+      reviewedBy: user.displayName || user.email || user.uid || "Gestor",
+      reviewedAt: new Date().toISOString(),
+      recoveredAt: new Date().toISOString(),
+      recoveredBy: user.displayName || user.email || user.uid || "Gestor",
+      recoveredByUid: user.uid || null,
+      recoveredTransactions,
+    });
+    return recoveredTransactions;
+  });
+
+  return { recoveredTransactions: persistedRecoveredTransactions, status: finalStatus };
 }
 
 export const isValidTransaction = (t: Transaction) => {

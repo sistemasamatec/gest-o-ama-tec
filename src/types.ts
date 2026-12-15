@@ -596,6 +596,7 @@ export interface AccountTransfer {
 }
 
 export interface CashReconciliationSession {
+  companyId?: string;
   id: string;
   accountId: string;
   accountName: string;
@@ -620,6 +621,11 @@ export interface CashReconciliationSession {
   totalBankTransferIn?: number;
   totalCardIn?: number;
   status: 'open' | 'closed' | 'adjusted';
+  requestedFinalStatus?: 'closed' | 'adjusted';
+  recoveredAt?: string;
+  recoveredBy?: string;
+  recoveredByUid?: string | null;
+  recoveredTransactions?: number;
   notes?: string;
   branchId?: string;
   isTestData?: boolean;
