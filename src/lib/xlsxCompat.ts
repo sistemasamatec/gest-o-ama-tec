@@ -75,6 +75,7 @@ export async function read(
   data: string | ArrayBuffer | Uint8Array,
   options: { type?: "binary" | "array" } = {},
 ): Promise<WorkbookData> {
+  void options;
   const ExcelJS = await import("exceljs");
   const workbook = new ExcelJS.Workbook();
   let input: Uint8Array;
@@ -118,7 +119,7 @@ export async function writeFile(workbookData: WorkbookData, filename: string): P
   }
   if (workbook.worksheets.length === 0) workbook.addWorksheet("Sheet1");
   const buffer = await workbook.xlsx.writeBuffer();
-  const blob = new Blob([buffer], {
+  const blob = new Blob([new Uint8Array(buffer)], {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   });
   const url = URL.createObjectURL(blob);
