@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Transaction } from "../../types";
-import { matchBankStatementLines, normalizeBankDate } from "../bankReconciliation";
+import { matchBankStatementLines, normalizeBankDate, parseBankStatementText } from "../bankReconciliation";
 
 const tx = (overrides: Partial<Transaction> = {}): Transaction => ({
   id: "tx-1",
@@ -14,6 +14,27 @@ const tx = (overrides: Partial<Transaction> = {}): Transaction => ({
 });
 
 describe("bankReconciliation matching", () => {
+  it("interpreta CSV com colunas separadas de débito, crédito e saldo sem confundir o saldo com o movimento", () => {
+    const lines = parseBankStatementText([
+      "Data;Descrição;Débito;Crédito;Saldo",
+      "10/12/2026;"Cliente, pagamento";;12.500,00;25.000,00",
+      "11/12/2026;Fornecedor;2.000,00;;23.000,00",
+    ].join("\n"));
+    expect(lines).toEqual([
+      { id: 1, date: "2026-12-10", description: "Cliente, pagamento", amount: 12500, needsReview: false },
+      { id: 2, date: "2026-12-11", description: "Fornecedor", amount: -2000, needsReview: false },
+    ]);
+  });
+
+  it("bloqueia matching automático quando o extrato não tem cabeçalhos reconhecidos", () => {
+    const lines = parseBankStatementText("10/12/2026  Recebimento cliente  12.500,00");
+    expect(lines).toHaveLength(1);
+    expect(lines[0].needsReview).toBe(true);
+    const result = matchBankStatementLines(lines, [tx()]);
+    expect(result[0].status).toBe("suspeito");
+    expect(result[0].matchedTransactionId).toBeUndefined();
+  });
+
   it("normaliza datas ISO e datas portuguesas DD/MM/YYYY", () => {
     expect(normalizeBankDate("2026-12-10")).toBe("2026-12-10");
     expect(normalizeBankDate("10/12/2026")).toBe("2026-12-10");
