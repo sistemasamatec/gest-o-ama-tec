@@ -521,6 +521,17 @@ export function buildAutomaticJournalEntries(params: {
       const retAmount = t.isRetentionApplied ? Number(t.retentionAmount) || 0 : 0;
       const netForBank = amount - retAmount;
 
+      const normalizedCategory = String(t.category || "")
+        .normalize("NFD")
+        .replace(/[\\u0300-\\u036f]/g, "")
+        .toLowerCase();
+      const isCustomerAdvance = !matchesInvoice && (
+        t.sourceType === "customer_advance" ||
+        normalizedCategory.includes("adiantamento de cliente") ||
+        normalizedCategory.includes("adiantamento cliente") ||
+        normalizedCategory.includes("sinal de cliente")
+      );
+
       if (matchesInvoice) {
         pushEntry({
           id: `auto_tx_${t.id}`,
@@ -534,6 +545,23 @@ export function buildAutomaticJournalEntries(params: {
             { accountCode: "43", accountName: nameOf("43"), debit: netForBank, credit: 0 },
             { accountCode: "35.3", accountName: nameOf("35.3"), debit: retAmount, credit: 0 },
             { accountCode: "31", accountName: nameOf("31"), debit: 0, credit: amount },
+          ],
+        });
+      } else if (isCustomerAdvance) {
+        // Adiantamento recebido antes da prestação/faturação permanece no passivo (37).
+        // A aplicação posterior à fatura exige vínculo explícito e não é inferida por valor.
+        pushEntry({
+          id: `auto_tx_${t.id}`,
+          date,
+          period,
+          description: t.description || `Adiantamento de Cliente (${docRef})`,
+          documentRef: docRef,
+          sourceType: "transaction",
+          sourceId: t.id,
+          lines: [
+            { accountCode: "43", accountName: nameOf("43"), debit: netForBank, credit: 0 },
+            { accountCode: "35.3", accountName: nameOf("35.3"), debit: retAmount, credit: 0 },
+            { accountCode: "37", accountName: nameOf("37"), debit: 0, credit: amount },
           ],
         });
       } else {
@@ -630,7 +658,9 @@ export function buildAutomaticJournalEntries(params: {
         ? "11"
         : si.expenseNature === "mercadoria"
           ? "21"
-          : "62";
+          : si.expenseNature === "consumivel"
+            ? "22"
+            : "62";
     const baseAmt = Math.max(0, Number(si.baseAmount) || 0);
     const vatAmt = Math.max(0, Number(si.vatDeductibleAmount) || 0);
     const deductibleVat = si.isVatDeductible !== false && taxa > 0 ? vatAmt : 0;
