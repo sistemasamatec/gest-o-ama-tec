@@ -192,7 +192,7 @@ export async function exportMAPTSSVacationMapExcel(
   year: number = new Date().getFullYear(),
   settings: Partial<HRSettings> = DEFAULT_HR_SETTINGS,
 ) {
-  const XLSX = await import("xlsx");
+  const XLSX = await import("./xlsxCompat");
   const rows = buildMAPTSSVacationMapRows(employees, leaveRequests, year, settings);
   const ws = XLSX.utils.json_to_sheet(rows);
   const wb = XLSX.utils.book_new();
