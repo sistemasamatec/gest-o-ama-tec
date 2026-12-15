@@ -377,7 +377,6 @@ describe("Fase 3 — Diário Unificado, Razão Geral e Balanço Patrimonial", ()
     expect(postClosingBs.isBalanced).toBe(true);
     expect(postClosingBs.difference).toBe(0);
   });
-});
 
 describe("Fase 3 — Integridade das ligações contabilísticas", () => {
   it("reconhece pagamentos parciais ligados à fatura como liquidação de clientes, não como nova receita", () => {
@@ -445,4 +444,6 @@ describe("Fase 3 — Taxa de Imposto Industrial separada do regime de IVA", () =
     expect(preview.industrialTaxRate).toBe(25);
     expect(preview.taxCalculationRequiresReview).toBe(false);
   });
+});
+
 });
