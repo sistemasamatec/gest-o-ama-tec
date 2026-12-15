@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { doc, getDoc, setDoc, updateDoc } from "firebase/firestore";
+import { recoverCashReconciliationSession } from "../financialAccounts";
 import {
   assertFails,
   assertSucceeds,
