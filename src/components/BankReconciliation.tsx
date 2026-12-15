@@ -662,7 +662,14 @@ export function BankReconciliation({
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full md:w-auto mt-4 md:mt-0">
             <select
               value={selectedAccountId}
-              onChange={(e) => setSelectedAccountId(e.target.value)}
+              onChange={(e) => {
+                setSelectedAccountId(e.target.value);
+                setStatementFileName(null);
+                setStatementFileHash("");
+                setImportedLines([]);
+                setStatementBalance("");
+                setReconciliationStatus("pending");
+              }}
               className="px-3 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold"
               aria-label="Conta bancária a conciliar"
             >
