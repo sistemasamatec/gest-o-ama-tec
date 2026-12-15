@@ -1,0 +1,66 @@
+import { describe, expect, it } from "vitest";
+import type { Transaction } from "../../types";
+import { matchBankStatementLines, normalizeBankDate } from "../bankReconciliation";
+
+const tx = (overrides: Partial<Transaction> = {}): Transaction => ({
+  id: "tx-1",
+  type: "income",
+  amount: 12500,
+  date: "2026-12-10",
+  description: "Recebimento cliente",
+  category: "Serviços",
+  status: "completed",
+  ...overrides,
+});
+
+describe("bankReconciliation matching", () => {
+  it("normaliza datas ISO e datas portuguesas DD/MM/YYYY", () => {
+    expect(normalizeBankDate("2026-12-10")).toBe("2026-12-10");
+    expect(normalizeBankDate("10/12/2026")).toBe("2026-12-10");
+    expect(normalizeBankDate("invalid")).toBeNull();
+  });
+
+  it("matches exact amount, direction and nearby date", () => {
+    const result = matchBankStatementLines([
+      { id: 1, date: "10/12/2026", description: "Transferência", amount: 12500 },
+    ], [tx()]);
+    expect(result[0]).toMatchObject({
+      status: "conciliado",
+      matchedTransactionId: "tx-1",
+    });
+  });
+
+  it("does not reuse one ERP transaction for duplicate bank lines", () => {
+    const result = matchBankStatementLines([
+      { id: 1, date: "10/12/2026", description: "Crédito 1", amount: 12500 },
+      { id: 2, date: "10/12/2026", description: "Crédito 2", amount: 12500 },
+    ], [tx()]);
+    expect(result.map((line) => line.status)).toEqual(["conciliado", "suspeito"]);
+  });
+
+  it("leaves ambiguous matches for manual review", () => {
+    const result = matchBankStatementLines([
+      { id: 1, date: "10/12/2026", description: "Crédito", amount: 12500 },
+    ], [tx(), tx({ id: "tx-2", description: "Outro recebimento" })]);
+    expect(result[0].status).toBe("suspeito");
+    expect(result[0].matchedTransactionId).toBeUndefined();
+  });
+
+  it("does not match wrong direction, internal transfers or distant dates", () => {
+    const result = matchBankStatementLines([
+      { id: 1, date: "10/12/2026", description: "Débito", amount: -12500 },
+      { id: 2, date: "20/12/2026", description: "Crédito", amount: 12500 },
+    ], [
+      tx(),
+      tx({ id: "tx-transfer", isInternalTransfer: true }),
+    ]);
+    expect(result.every((line) => line.status !== "conciliado")).toBe(true);
+  });
+
+  it("does not match pending or cancelled ERP transactions", () => {
+    const result = matchBankStatementLines([
+      { id: 1, date: "10/12/2026", description: "Crédito", amount: 12500 },
+    ], [tx({ status: "pending" })]);
+    expect(result[0].status).toBe("suspeito");
+  });
+});
