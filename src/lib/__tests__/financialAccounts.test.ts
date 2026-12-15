@@ -1,6 +1,75 @@
 import { describe, it, expect } from 'vitest';
-import { calculateAccountBalances, calculateCashReconciliationSnapshot, getLuandaDateString } from '../financialAccounts';
+import { auditFinancialAccountBalances, calculateAccountBalances, calculateCashReconciliationSnapshot, getLuandaDateString } from '../financialAccounts';
 import { FinancialAccount, Transaction } from '../../types';
+
+describe('auditFinancialAccountBalances', () => {
+  it('identifica contas cujo saldo materializado coincide com o livro de movimentos', () => {
+    const accounts: FinancialAccount[] = [{
+      id: 'acc_audit_ok',
+      name: 'Conta auditada',
+      type: 'banco',
+      currency: 'AOA',
+      status: 'active',
+      openingBalance: 500,
+      currentBalance: 1500,
+      isInternal: false,
+    }];
+    const transactions: Transaction[] = [{
+      id: 'tx_audit_ok',
+      type: 'income',
+      amount: 1000,
+      date: '2026-12-15',
+      category: 'Serviços',
+      description: 'Recebimento',
+      status: 'completed',
+      accountId: 'acc_audit_ok',
+    }];
+    expect(auditFinancialAccountBalances(accounts, transactions)[0]).toMatchObject({
+      storedBalance: 1500,
+      ledgerBalance: 1500,
+      difference: 0,
+      status: 'balanced',
+    });
+  });
+
+  it('assinala divergências e saldos materializados ausentes sem os corrigir', () => {
+    const accounts: FinancialAccount[] = [
+      {
+        id: 'acc_audit_diff',
+        name: 'Conta divergente',
+        type: 'banco',
+        currency: 'AOA',
+        status: 'active',
+        openingBalance: 0,
+        currentBalance: 900,
+        isInternal: false,
+      },
+      {
+        id: 'acc_audit_missing',
+        name: 'Conta sem cache',
+        type: 'banco',
+        currency: 'AOA',
+        status: 'active',
+        openingBalance: 0,
+        currentBalance: undefined as any,
+        isInternal: false,
+      },
+    ];
+    const transactions: Transaction[] = [{
+      id: 'tx_audit_diff',
+      type: 'income',
+      amount: 1000,
+      date: '2026-12-15',
+      category: 'Serviços',
+      description: 'Recebimento',
+      status: 'completed',
+      accountId: 'acc_audit_diff',
+    }];
+    const audit = auditFinancialAccountBalances(accounts, transactions);
+    expect(audit[0]).toMatchObject({ storedBalance: 900, ledgerBalance: 1000, difference: -100, status: 'divergent' });
+    expect(audit[1]).toMatchObject({ storedBalance: null, difference: null, status: 'missing_cache' });
+  });
+});
 
 describe('calculateAccountBalances', () => {
   it('1. Soma correta de transações INCOME menos EXPENSE', () => {

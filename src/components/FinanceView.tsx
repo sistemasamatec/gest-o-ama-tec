@@ -2590,6 +2590,7 @@ export function FinanceView({
       ) : activeSubTab === "gestao-operacional" ? (
         <OperationalAccountsView
           transactions={rawTransactions}
+          financialAccounts={financialAccounts}
           invoices={rawInvoices}
           clients={clients}
           payrolls={payrolls}

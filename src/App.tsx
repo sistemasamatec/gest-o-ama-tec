@@ -1889,7 +1889,7 @@ function App() {
 
       unsubs.push(
         onSnapshot(
-          query(collection(db, "financial_accounts"), limit(50)),
+          collection(db, "financial_accounts"),
           (snapshot) => {
             setAllFinancialAccounts(
               snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as FinancialAccount),
