@@ -79,10 +79,10 @@ async function runAllSecurityFixTests() {
     process.env.AGT_SOFTWARE_SIGNING_KEY_PRIVATE = privateKey;
   }
   const adminApp = initializeApp({ projectId: firebaseConfig.projectId }, "sec-test-" + Date.now());
-  const adminDb = getFirestore(adminApp);
-  if (firebaseConfig.firestoreDatabaseId && firebaseConfig.firestoreDatabaseId !== "(default)") {
-    adminDb.settings({ ignoreUndefinedProperties: true });
-  }
+  const adminDb = firebaseConfig.firestoreDatabaseId && firebaseConfig.firestoreDatabaseId !== "(default)"
+    ? getFirestore(adminApp, firebaseConfig.firestoreDatabaseId)
+    : getFirestore(adminApp);
+  adminDb.settings({ ignoreUndefinedProperties: true });
 
   console.log("\n[SETUP] Iniciando servidor de teste na porta 3009...");
   testServerProcess = spawn("npx", ["tsx", "server.ts"], {
