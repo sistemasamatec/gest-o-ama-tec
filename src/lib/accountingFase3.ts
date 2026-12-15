@@ -24,11 +24,14 @@ import {
 import { isValidTransaction } from "./financialAccounts";
 import { getTaxRegime, type TaxRegime, VAT_RATE_BY_REGIME } from "./taxRegime";
 
-const INDUSTRIAL_TAX_RATE_BY_REGIME: Record<TaxRegime, number> = {
-  exclusao: 0,
-  simplificado: 15,
-  geral: 25,
-};
+/** O regime de IVA não determina o Imposto Industrial. Sem taxa explícita
+ * validada pelo contabilista, o apuramento fica pendente e o fecho é bloqueado.
+ */
+export function resolveIndustrialTaxRate(companyInfo?: CompanyInfo | null): number | null {
+  const configured = companyInfo?.industrialTaxRate;
+  if (typeof configured !== "number" || !Number.isFinite(configured) || configured < 0 || configured > 100) return null;
+  return Math.round(configured * 100) / 100;
+}
 
 export interface BalanceSheetLine {
   code: string;
@@ -84,8 +87,9 @@ export interface YearEndClosingPreview {
   totalExpenses: number;
   grossResult: number;
   regime: string;
-  industrialTaxRate: number;
+  industrialTaxRate: number | null;
   industrialTaxAmount: number;
+  taxCalculationRequiresReview: boolean;
   netResult: number;
   closingLines: JournalEntryLine[];
   alreadyClosed?: FiscalYearClosing | null;
@@ -502,6 +506,9 @@ export function buildAutomaticJournalEntries(params: {
 
   // 2. Transactions
   for (const t of validTransactions) {
+    // Transferências internas não são proveitos nem gastos.
+    if (t.isInternalTransfer === true || Boolean(t.transferId) ||
+        t.type === "transfer_in" || t.type === "transfer_out") continue;
     const date = extractDateYmd(t.date) || new Date().toISOString().slice(0, 10);
     const period = date.slice(0, 7);
     const amount = Number(t.amount) || 0;
@@ -509,9 +516,8 @@ export function buildAutomaticJournalEntries(params: {
     const docRef = t.documentNumber || t.id;
 
     if (tType === "income" || tType === "receita") {
-      const matchesInvoice = validInvoices.some(
-        (inv) => String(inv.status || "").toLowerCase() === "pago" && transactionMatchesInvoice(t, inv),
-      );
+      // Pagamentos parciais ligados à fatura liquidam Clientes (31), não geram receita nova.
+      const matchesInvoice = validInvoices.some((inv) => transactionMatchesInvoice(t, inv));
       const retAmount = t.isRetentionApplied ? Number(t.retentionAmount) || 0 : 0;
       const netForBank = amount - retAmount;
 
@@ -1101,11 +1107,13 @@ export function computeYearEndClosingSummary(params: {
 
   const grossResult = round2(totalRevenue - totalExpenses);
   const regime = getTaxRegime(companyInfo);
-  const industrialTaxRate = INDUSTRIAL_TAX_RATE_BY_REGIME[regime] || 0;
+  const industrialTaxRate = resolveIndustrialTaxRate(companyInfo);
+  const taxCalculationRequiresReview = industrialTaxRate === null;
   const industrialTaxAmount =
-    grossResult > 0 && industrialTaxRate > 0
-      ? round2(grossResult * (industrialTaxRate / 100))
+    !taxCalculationRequiresReview && grossResult > 0 && industrialTaxRate! > 0
+      ? round2(grossResult * (industrialTaxRate! / 100))
       : 0;
+  // Sem taxa validada, o resultado é antes do imposto e não pode ser encerrado.
   const netResult = round2(grossResult - industrialTaxAmount);
 
   if (industrialTaxAmount > 0) {
@@ -1139,6 +1147,7 @@ export function computeYearEndClosingSummary(params: {
     regime,
     industrialTaxRate,
     industrialTaxAmount,
+    taxCalculationRequiresReview,
     netResult,
     closingLines,
     alreadyClosed,
