@@ -32,6 +32,7 @@ const amatecCompany: CompanyInfo = {
 const geralCompany: CompanyInfo = {
   ...amatecCompany,
   taxRegime: "geral",
+  industrialTaxRate: 25,
 };
 
 const sampleInvoices: Invoice[] = [
