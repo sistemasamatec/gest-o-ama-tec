@@ -105,6 +105,17 @@ describe("Firestore rules — fecho de caixa", () => {
 });
 
 
+describe("Acesso à chave idempotente de transferência", () => {
+  it("permite ao financeiro consultar uma chave ainda inexistente sem abrir listagem a perfis não financeiros", async () => {
+    const financeDb = testEnv.authenticatedContext("finance-1").firestore();
+    const missing = await getDoc(doc(financeDb, "account_transfers/not-created-yet"));
+    expect(missing.exists()).toBe(false);
+
+    const attendantDb = testEnv.authenticatedContext("attendant-1").firestore();
+    await assertFails(getDoc(doc(attendantDb, "account_transfers/not-created-yet")));
+  });
+});
+
 describe("Transferências idempotentes — Firestore Emulator", () => {
   it("duas submissões simultâneas com a mesma chave criam apenas dois movimentos e atualizam saldos uma vez", async () => {
     await testEnv.withSecurityRulesDisabled(async (context) => {
