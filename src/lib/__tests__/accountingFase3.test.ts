@@ -464,9 +464,24 @@ describe("Fase 3 — Adiantamentos e inventário", () => {
 
   it("classifica faturas de peças e consumíveis na conta de inventário 22", () => {
     const consumableInvoice: SupplierInvoice = {
-      ...supplierInvoices[0],
       id: "si-consumables",
+      supplierName: "Fornecedor Peças",
+      invoiceNumber: "FF-22",
+      issueDate: "2026-05-12",
+      dueDate: "2026-06-12",
+      category: "Peças e consumíveis",
       expenseNature: "consumivel",
+      baseAmount: 30000,
+      vatRate: 0,
+      vatDeductibleAmount: 0,
+      isVatDeductible: false,
+      hasRetention: false,
+      retentionRate: 0,
+      retentionAmount: 0,
+      totalAmount: 30000,
+      netPayableToSupplier: 30000,
+      paidAmount: 0,
+      remainingBalance: 30000,
       status: "pendente",
     };
     const entries = buildAutomaticJournalEntries({
