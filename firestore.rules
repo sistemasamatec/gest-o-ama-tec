@@ -265,16 +265,17 @@ service cloud.firestore {
                       request.resource.data.keys().hasAll([
                         'lineNumber', 'date', 'description', 'amount', 'status',
                         'suggestion', 'reason', 'matchedTransactionId',
-                        'matchedTransactionDescription'
+                        'matchedTransactionDescription', 'candidateTransactionIds'
                       ]) &&
                       request.resource.data.keys().hasOnly([
                         'lineNumber', 'date', 'description', 'amount', 'status',
                         'suggestion', 'reason', 'matchedTransactionId',
-                        'matchedTransactionDescription'
+                        'matchedTransactionDescription', 'candidateTransactionIds'
                       ]) &&
                       request.resource.data.lineNumber is int &&
                       request.resource.data.amount is number &&
-                      request.resource.data.status in ['conciliado', 'suspeito', 'divergente'];
+                      request.resource.data.status in ['conciliado', 'suspeito', 'divergente'] &&
+                      (!('candidateTransactionIds' in request.resource.data) || request.resource.data.candidateTransactionIds is list);
         // Permite reexecutar uma gravação parcial apenas se o conteúdo for idêntico.
         allow update: if canAccessParent() && request.resource.data == resource.data;
         allow delete: if false;
