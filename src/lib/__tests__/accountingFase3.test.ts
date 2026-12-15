@@ -493,5 +493,3 @@ describe("Fase 3 — Adiantamentos e inventário", () => {
     expect(entry?.lines.some((line) => line.accountCode === "62")).toBe(false);
   });
 });
-
-});
