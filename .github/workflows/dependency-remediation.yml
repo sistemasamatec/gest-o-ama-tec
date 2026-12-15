@@ -7,6 +7,10 @@ on:
       - ".github/workflows/dependency-remediation.yml"
       - "package.json"
       - "package-lock.json"
+      - "server.ts"
+      - "src/lib/firebaseAdmin.ts"
+      - "src/lib/connectPartnerPaymentsAdmin.ts"
+      - "src/test/agt_fase2_security_fixes.test.ts"
 
 permissions:
   contents: write
