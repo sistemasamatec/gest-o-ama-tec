@@ -451,8 +451,8 @@ describe("Fase 3 — Adiantamentos e inventário", () => {
   it("classifica adiantamentos explícitos de clientes como passivo, não como receita", () => {
     const advance: Transaction = {
       id: "tx-customer-advance", type: "income", amount: 25000, date: "2026-05-10",
-      category: "Adiantamento de Cliente", description: "Sinal para reparação",
-      status: "completed",
+      category: "Adiantamento de Cliente", sourceType: "customer_advance",
+      description: "Sinal para reparação", status: "completed",
     };
     const entries = buildAutomaticJournalEntries({
       invoices: [], supplierInvoices: [], transactions: [advance], payrolls: [],
