@@ -61,10 +61,11 @@ export function BankReconciliation({
   const [statementFileHash, setStatementFileHash] = useState("");
   const [isSaving, setIsSaving] = useState(false);
 
-  const bankAccounts = accounts.filter((account) => account.status === "active" && account.type === "banco");
-  const selectableAccounts = bankAccounts.length > 0
-    ? bankAccounts
-    : accounts.filter((account) => account.status === "active");
+  const selectableAccounts = accounts.filter((account) =>
+    account.status === "active" &&
+    !account.isInternal &&
+    (account.type === "banco" || account.type === "empresarial")
+  );
   const selectedAccount = selectableAccounts.find((account) => account.id === selectedAccountId);
   const systemBalance = selectedAccount ? Number(selectedAccount.currentBalance) || 0 : bankBalance;
 
@@ -678,6 +679,11 @@ export function BankReconciliation({
                 <option key={account.id} value={account.id}>{account.name}</option>
               ))}
             </select>
+            {selectableAccounts.length === 0 && (
+              <span className="text-[10px] font-bold text-amber-600">
+                Cadastre uma conta bancária/empresarial ativa antes de conciliar.
+              </span>
+            )}
             <label className="flex-1 sm:flex-none cursor-pointer flex items-center justify-center gap-2 px-6 py-3.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 rounded-2xl text-[11px] font-black uppercase tracking-wider hover:bg-slate-100 dark:hover:bg-slate-800 transition-all shadow-sm">
               <UploadCloud size={18} />
               <span className="truncate max-w-[150px]">
