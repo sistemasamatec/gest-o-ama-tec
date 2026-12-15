@@ -25,6 +25,8 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm install
+      - name: Upgrade Firebase SDKs to patched major releases
+        run: npm install firebase@13.5.1 firebase-admin@14.6.0
       - name: Apply non-breaking security fixes
         continue-on-error: true
         run: npm audit fix
