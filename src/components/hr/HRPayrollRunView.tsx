@@ -13,7 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { collection, doc, writeBatch } from "firebase/firestore";
-import * as XLSX from "xlsx";
+import * as XLSX from "../../lib/xlsxCompat";
 import {
   syncAddDoc as addDoc,
   syncDeleteDoc as deleteDoc,
