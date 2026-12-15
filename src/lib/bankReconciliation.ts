@@ -24,9 +24,20 @@ function validatedYmd(year: number, month: number, day: number): string | null {
 }
 
 export function normalizeBankDate(value: unknown): string | null {
+  if (value && typeof value === "object") {
+    const dateValue = value as { toDate?: () => Date; seconds?: number };
+    if (typeof dateValue.toDate === "function") {
+      const date = dateValue.toDate();
+      if (date instanceof Date && Number.isFinite(date.getTime())) return date.toISOString().slice(0, 10);
+    }
+    if (typeof dateValue.seconds === "number") {
+      const date = new Date(dateValue.seconds * 1000);
+      if (Number.isFinite(date.getTime())) return date.toISOString().slice(0, 10);
+    }
+  }
   const raw = String(value ?? "").trim();
   if (!raw) return null;
-  let match = raw.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+  let match = raw.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s].*)?$/);
   if (match) return validatedYmd(Number(match[1]), Number(match[2]), Number(match[3]));
   match = raw.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
   if (match) return validatedYmd(Number(match[3]), Number(match[2]), Number(match[1]));
