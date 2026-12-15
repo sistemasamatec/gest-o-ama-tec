@@ -212,7 +212,14 @@ service cloud.firestore {
     }
 
     match /account_transfers/{transferId=**} {
-      allow read: if isAuthenticated() && isTenantAllowed(resource.data);
+      // A leitura pontual de uma chave ainda inexistente é necessária para a
+      // transação idempotente. Restringe essa verificação a perfis financeiros.
+      allow get: if isAuthenticated() && (
+        resource == null
+          ? (hasRole(['admin', 'gerente', 'financeiro', 'caixa']) || isSuperAdmin())
+          : isTenantAllowed(resource.data)
+      );
+      allow list: if isAuthenticated() && isTenantAllowed(resource.data);
       allow create: if isAuthenticated() && isTenantCreateAllowed(request.resource.data) && isTestDataWriteValid() && (hasRole(['admin', 'gerente', 'financeiro', 'caixa']) || isSuperAdmin());
       allow update: if isAuthenticated() && isTenantAllowed(resource.data) && isManagement() &&
                     request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'notes', 'updatedAt']);
