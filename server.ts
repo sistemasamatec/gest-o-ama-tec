@@ -8,7 +8,8 @@ import { getAdminAuth, getAdminFirestore, isServiceAccountConfigured, diagnoseSe
 import firebaseConfig from "./firebase-applet-config.json" with { type: "json" };
 import { registerFileRoutes } from "./server/lib/files/fileRoutes.ts";
 import { registerRecruitmentRoutes } from "./server/lib/recruitment/careersRoutes.ts";
-import admin from "firebase-admin";
+import type { DecodedIdToken } from "firebase-admin/auth";
+import { FieldValue } from "firebase-admin/firestore";
 import rateLimit from "express-rate-limit";
 import { 
   emitCertifiedInvoice, 
@@ -866,7 +867,7 @@ export async function createApiApp(): Promise<express.Express> {
         return res.status(403).json({ error: "Acesso interdito: O seu papel não tem permissão para aceder a operações fiscais AGT." });
       }
 
-      let decodedToken: admin.auth.DecodedIdToken;
+      let decodedToken: DecodedIdToken;
       try {
         decodedToken = await adminAuth.verifyIdToken(token);
       } catch (err: any) {
@@ -938,7 +939,7 @@ export async function createApiApp(): Promise<express.Express> {
         return res.status(403).json({ error: `Acesso interdito: Papel '${mockRole}' não autorizado.` });
       }
 
-      let decodedToken: admin.auth.DecodedIdToken;
+      let decodedToken: DecodedIdToken;
       try {
         decodedToken = await adminAuth.verifyIdToken(token);
       } catch (err: any) {
@@ -1087,7 +1088,7 @@ export async function createApiApp(): Promise<express.Express> {
           previousHash: prevHash,
           systemEntryDate,
           date: dateStr,
-          serverSignedAt: admin.firestore.FieldValue.serverTimestamp()
+          serverSignedAt: FieldValue.serverTimestamp()
         });
 
         return {
@@ -1163,7 +1164,7 @@ export async function createApiApp(): Promise<express.Express> {
         status: invoiceData?.status || "pago",
         isContingency: true,
         createdAt: now.toISOString(),
-        serverCreatedAt: admin.firestore.FieldValue.serverTimestamp()
+        serverCreatedAt: FieldValue.serverTimestamp()
       };
 
       const docRef = await adminDb.collection("invoices").add(certifiedData);
@@ -1200,7 +1201,7 @@ export async function createApiApp(): Promise<express.Express> {
         failedCount: syncResult.failed,
         normalizedInvoices: syncResult.normalizedInvoices,
         timestamp: new Date().toISOString(),
-        serverTimestamp: admin.firestore.FieldValue.serverTimestamp()
+        serverTimestamp: FieldValue.serverTimestamp()
       });
 
       res.json(syncResult);
@@ -1227,7 +1228,7 @@ export async function createApiApp(): Promise<express.Express> {
         validationErrors: saftResult.validationErrors,
         statistics: saftResult.statistics,
         createdAt: new Date().toISOString(),
-        serverCreatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        serverCreatedAt: FieldValue.serverTimestamp(),
         storageUrl: `/api/agt/saft/${period}/download`,
         status: saftResult.isValid ? "GENERATED" : "INVALID",
         xml: saftResult.xml,
@@ -1319,7 +1320,7 @@ export async function createApiApp(): Promise<express.Express> {
       await docRef.update({
         status: "TRANSMITTING",
         message: "A transmitir ficheiro SAF-T para a AGT...",
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        updatedAt: FieldValue.serverTimestamp()
       });
 
       const result = await submitSaftToAgt(id, data.period, data.xml, data.hash);
@@ -1406,7 +1407,7 @@ export async function createApiApp(): Promise<express.Express> {
         status: "received_and_validated",
         receiptId,
         timestamp: new Date().toISOString(),
-        serverCreatedAt: admin.firestore.FieldValue.serverTimestamp()
+        serverCreatedAt: FieldValue.serverTimestamp()
       });
 
       res.json({
@@ -1838,8 +1839,8 @@ export async function createApiApp(): Promise<express.Express> {
         invoiceNumber: invNumber,
         hash: invoiceHash,
         atcud: `AMAT-${invNumber}`,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp()
       };
 
       const docRef = await adminDb.collection("invoices").add(finalInvoiceData);
@@ -1855,8 +1856,8 @@ export async function createApiApp(): Promise<express.Express> {
           companyId: finalInvoiceData.companyId,
           invoiceId: docRef.id,
           status: 'completed',
-          createdAt: admin.firestore.FieldValue.serverTimestamp(),
-          updatedAt: admin.firestore.FieldValue.serverTimestamp()
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp()
         };
         await adminDb.collection("transactions").add(transactionData);
       }
