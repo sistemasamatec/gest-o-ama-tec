@@ -222,12 +222,9 @@ export function matchBankStatementLines(
       if (!transaction || !transaction.id || usedTransactionIds.has(transaction.id)) return false;
       if (transaction.status === "pending" || transaction.status === "rejected" ||
           transaction.status === "cancelled" || (transaction as any).isReversal === true) return false;
-      if (transaction.isInternalTransfer || transaction.transferId ||
-          transaction.type === "transfer_in" || transaction.type === "transfer_out") return false;
-
       const type = String(transaction.type || "").toLowerCase();
-      const transactionIsCredit = type === "income" || type === "receita";
-      const transactionIsDebit = type === "expense" || type === "despesa";
+      const transactionIsCredit = type === "income" || type === "receita" || type === "transfer_in";
+      const transactionIsDebit = type === "expense" || type === "despesa" || type === "transfer_out";
       if ((isCredit && !transactionIsCredit) || (!isCredit && !transactionIsDebit)) return false;
 
       const transactionAmount = Math.abs(Number(transaction.amount));
