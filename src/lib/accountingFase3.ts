@@ -22,7 +22,7 @@ import {
   type TrialBalanceAccountRow,
 } from "./accountingFase1";
 import { isValidTransaction } from "./financialAccounts";
-import { getTaxRegime, type TaxRegime, VAT_RATE_BY_REGIME } from "./taxRegime";
+import { getTaxRegime, VAT_RATE_BY_REGIME } from "./taxRegime";
 
 /** O regime de IVA não determina o Imposto Industrial. Sem taxa explícita
  * validada pelo contabilista, o apuramento fica pendente e o fecho é bloqueado.
