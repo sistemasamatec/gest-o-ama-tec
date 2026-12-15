@@ -40,7 +40,7 @@ import { PageHeader } from "../ui/PageHeader";
 import { KpiCard } from "../ui/KpiCard";
 import { StatusBadge } from "../ui/StatusBadge";
 import { ChartCard } from "../ui/ChartCard";
-import * as XLSX from "xlsx";
+import * as XLSX from "../lib/xlsxCompat";
 import { safeFmt } from "../lib/utils";
 
 const COLORS = ["#34C759", "#007AFF", "#FF9500", "#FF3B30", "#AF52DE", "#5856D6", "#30B0C7", "#FFCC00"];
