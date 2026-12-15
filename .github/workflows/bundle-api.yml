@@ -56,6 +56,18 @@ jobs:
         run: npm install --no-audit --no-fund --ignore-scripts --legacy-peer-deps
       - name: Gerar api/_server.mjs
         run: npm run build:api
+      - name: Guardar bundle atualizado na branch da PR
+        if: github.event_name == 'pull_request'
+        run: |
+          git add api/_server.mjs
+          if git diff --cached --quiet -- api/_server.mjs; then
+            echo "O bundle da PR ja esta atualizado."
+            exit 0
+          fi
+          git config user.name "Ama Tec Bot"
+          git config user.email "amatec.electronica@gmail.com"
+          git commit -m "build: atualiza api/_server.mjs na PR"
+          git push origin HEAD:refs/heads/${{ github.event.pull_request.head.ref }}
       - name: Guardar na main se mudou
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         run: |
