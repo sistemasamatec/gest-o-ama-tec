@@ -14,6 +14,7 @@ export interface BankStatementLineResult extends BankStatementLineInput {
   reason: string;
   matchedTransactionId?: string;
   matchedTransactionDescription?: string;
+  candidateTransactionIds?: string[];
 }
 
 function validatedYmd(year: number, month: number, day: number): string | null {
@@ -218,7 +219,24 @@ export function matchBankStatementLines(
     }
 
     const isCredit = amount > 0;
-    const candidates = (transactions || []).filter((transaction) => {
+    const isEligibleByDirectionAndAmount = (transaction: Transaction) => {
+      if (!transaction || !transaction.id || usedTransactionIds.has(transaction.id)) return false;
+      if (transaction.status === "pending" || transaction.status === "rejected" ||
+          transaction.status === "cancelled" || (transaction as any).isReversal === true) return false;
+      const type = String(transaction.type || "").toLowerCase();
+      const transactionIsCredit = type === "income" || type === "receita" || type === "transfer_in";
+      const transactionIsDebit = type === "expense" || type === "despesa" || type === "transfer_out";
+      if ((isCredit && !transactionIsCredit) || (!isCredit && !transactionIsDebit)) return false;
+      const transactionAmount = Math.abs(Number(transaction.amount));
+      return Number.isFinite(transactionAmount) && Math.abs(transactionAmount - Math.abs(amount)) <= 0.01;
+    };
+    const possibleCandidates = (transactions || []).filter(isEligibleByDirectionAndAmount);
+    const candidates = possibleCandidates.filter((transaction) => {
+      const transactionDate = normalizeBankDate(transaction.date);
+      return Boolean(transactionDate && dayDistance(bankDate, transactionDate) <= dateToleranceDays);
+    });
+
+
       if (!transaction || !transaction.id || usedTransactionIds.has(transaction.id)) return false;
       if (transaction.status === "pending" || transaction.status === "rejected" ||
           transaction.status === "cancelled" || (transaction as any).isReversal === true) return false;
@@ -252,6 +270,17 @@ export function matchBankStatementLines(
         status: "suspeito" as const,
         suggestion: "Mais de um movimento pode corresponder",
         reason: "Correspondência ambígua — escolha manual necessária",
+        candidateTransactionIds: candidates.map((candidate) => candidate.id),
+      };
+    }
+
+    if (possibleCandidates.length > 0) {
+      return {
+        ...line,
+        status: "suspeito" as const,
+        suggestion: "Movimento com valor e direção iguais, mas data fora da tolerância",
+        reason: "Confirme manualmente se a data bancária corresponde ao movimento",
+        candidateTransactionIds: possibleCandidates.map((candidate) => candidate.id),
       };
     }
 
