@@ -179,7 +179,12 @@ service cloud.firestore {
 
     match /transactions/{txId=**} {
       allow read: if isAuthenticated() && isTenantAllowed(resource.data);
-      allow create: if isAuthenticated() && isTenantCreateAllowed(request.resource.data) && isTestDataWriteValid() && isStaff();
+      // Movimentos financeiros só podem ser criados por perfis com responsabilidade
+      // de caixa/finanças/comercial/gestão. Técnico e atendimento não recebem
+      // permissão genérica para criar movimentos diretamente no Firestore.
+      allow create: if isAuthenticated() && isTenantCreateAllowed(request.resource.data) &&
+                    isTestDataWriteValid() &&
+                    (hasRole(['admin', 'gerente', 'gestor', 'financeiro', 'caixa', 'vendedor']) || isSuperAdmin());
       allow update: if isAuthenticated() && isTenantAllowed(resource.data) && isTestDataWriteValid() &&
                     hasRole(['admin', 'gerente', 'financeiro', 'caixa', 'vendedor']) &&
                     request.resource.data.diff(resource.data).affectedKeys().hasOnly([
