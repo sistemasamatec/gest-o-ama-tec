@@ -445,6 +445,7 @@ describe("Fase 3 — Taxa de Imposto Industrial separada do regime de IVA", () =
     expect(preview.taxCalculationRequiresReview).toBe(false);
   });
 });
+});
 
 describe("Fase 3 — Adiantamentos e inventário", () => {
   it("classifica adiantamentos explícitos de clientes como passivo, não como receita", () => {
