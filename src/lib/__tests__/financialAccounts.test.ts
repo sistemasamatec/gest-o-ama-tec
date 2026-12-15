@@ -331,9 +331,20 @@ describe('getInternalTransferValidationError', () => {
       destinationAccountId: 'acc_2',
       amount: 1000,
       reason: '   ',
+      idempotencyKey: 'req_test_1',
     };
     expect(getInternalTransferValidationError(base)).toContain('motivo');
-    expect(getInternalTransferValidationError({ ...base, reason: 'Reforço de caixa' })).toBeNull();
+    expect(getInternalTransferValidationError({ ...base, reason: 'Reforço de caixa', idempotencyKey: 'req_test_1' })).toBeNull();
+  });
+
+  it('rejeita uma transferência sem chave de idempotência', async () => {
+    const { getInternalTransferValidationError } = await import('../financialAccounts');
+    expect(getInternalTransferValidationError({
+      sourceAccountId: 'acc_1',
+      destinationAccountId: 'acc_2',
+      amount: 1000,
+      reason: 'Reforço de caixa',
+    })).toContain('identificar esta tentativa');
   });
 });
 
