@@ -161,16 +161,13 @@ export function transactionMatchesInvoice(t: Transaction, inv: Invoice): boolean
   if (invNo && (t.documentNumber === invNo || t.description?.includes(invNo))) {
     return true;
   }
-  const netReceivable = (inv.totalAmount || inv.netTotal || 0) - (inv.retentionAmount || 0);
+  // Associação automática exige referência inequívoca; cliente + montante não prova
+  // que o recebimento pertence à fatura e pode liquidar documentos errados.
   if (
-    t.clientId &&
-    inv.clientId &&
-    t.clientId === inv.clientId &&
-    (Math.abs((t.amount || 0) - (inv.totalAmount || inv.netTotal || 0)) < 1 ||
-      Math.abs((t.amount || 0) - netReceivable) < 1)
-  ) {
-    return true;
-  }
+    (t.sourceType === "invoice" || t.sourceType === "receivable") &&
+    t.sourceId &&
+    t.sourceId === inv.id
+  ) return true;
   return false;
 }
 
