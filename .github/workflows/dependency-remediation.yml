@@ -25,12 +25,14 @@ jobs:
           ref: ${{ github.event.pull_request.head.ref }}
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24"
           cache: npm
       - name: Install locked dependencies
         run: npm install
       - name: Upgrade Firebase SDKs to patched major releases
         run: npm install firebase@13.5.1 firebase-admin@14.6.0
+      - name: Align Firebase rules testing with Firebase SDK 13
+        run: npm install --save-dev @firebase/rules-unit-testing@6.0.0
       - name: Replace vulnerable SheetJS package with ExcelJS
         run: |
           npm install exceljs@4.4.0
