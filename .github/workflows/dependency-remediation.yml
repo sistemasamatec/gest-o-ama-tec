@@ -27,8 +27,6 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-      - name: Install locked dependencies
-        run: npm install
       - name: Upgrade Firebase SDKs to patched major releases
         run: npm install firebase@13.5.1 firebase-admin@14.6.0
       - name: Align Firebase rules testing with Firebase SDK 13
