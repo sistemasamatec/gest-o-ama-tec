@@ -17,7 +17,7 @@ describe("bankReconciliation matching", () => {
   it("interpreta CSV com colunas separadas de débito, crédito e saldo sem confundir o saldo com o movimento", () => {
     const lines = parseBankStatementText([
       "Data;Descrição;Débito;Crédito;Saldo",
-      "10/12/2026;"Cliente, pagamento";;12.500,00;25.000,00",
+      `10/12/2026;"Cliente, pagamento";;12.500,00;25.000,00`,
       "11/12/2026;Fornecedor;2.000,00;;23.000,00",
     ].join("\n"));
     expect(lines).toEqual([
