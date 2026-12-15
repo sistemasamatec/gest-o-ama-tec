@@ -596,8 +596,10 @@ export async function recoverCashReconciliationSession(
   const sessionRef = doc(db, "cash_reconciliations", sessionId);
   const sessionSnap = await getDoc(sessionRef);
   if (!sessionSnap.exists()) throw new Error("Sessão de fecho não encontrada.");
-  const session = sessionSnap.data() as CashReconciliationSession & { requestedFinalStatus?: "closed" | "adjusted" };
-  if (session.status !== "open") throw new Error("Só é possível recuperar sessões que permanecem abertas.");
+  const session = sessionSnap.data() as CashReconciliationSession & {
+    requestedFinalStatus?: "closed" | "adjusted";
+    recoveredTransactions?: number;
+  };
   const finalStatus = session.requestedFinalStatus;
   if (finalStatus !== "closed" && finalStatus !== "adjusted") {
     throw new Error("A sessão não contém um estado final válido. Solicite revisão da gestão.");
@@ -613,6 +615,18 @@ export async function recoverCashReconciliationSession(
   const lockSnap = await getDoc(lockRef);
   if (!lockSnap.exists() || lockSnap.data().sessionId !== sessionId) {
     throw new Error("A chave de auditoria não pertence a esta sessão. Recuperação bloqueada.");
+  }
+
+  // Repetições após sucesso devolvem o resultado persistido: seguro para duplo clique,
+  // retry de rede e concorrência entre operadores.
+  if (session.status === finalStatus) {
+    return {
+      recoveredTransactions: Number(session.recoveredTransactions) || 0,
+      status: finalStatus,
+    };
+  }
+  if (session.status !== "open") {
+    throw new Error("Só é possível recuperar sessões que permanecem abertas.");
   }
 
   const dayStart = new Date(`${session.closingDate}T00:00:00.000+01:00`);
@@ -673,7 +687,7 @@ export async function recoverCashReconciliationSession(
     recoveredTransactions += newlyLocked;
   }
 
-  await runTransaction(db, async (transaction) => {
+  const persistedRecoveredTransactions = await runTransaction(db, async (transaction) => {
     const [currentSession, currentLock] = await Promise.all([
       transaction.get(sessionRef),
       transaction.get(lockRef),
@@ -681,8 +695,11 @@ export async function recoverCashReconciliationSession(
     if (!currentSession.exists() || !currentLock.exists() || currentLock.data().sessionId !== sessionId) {
       throw new Error("A sessão ou a chave de auditoria foi alterada. Não foi possível concluir a recuperação.");
     }
-    if (currentSession.data().status !== "open") {
-      if (currentSession.data().status === finalStatus) return;
+    const currentData = currentSession.data();
+    if (currentData.status !== "open") {
+      if (currentData.status === finalStatus) {
+        return Number(currentData.recoveredTransactions) || 0;
+      }
       throw new Error("O estado da sessão foi alterado por outro utilizador.");
     }
     transaction.update(sessionRef, {
@@ -696,9 +713,10 @@ export async function recoverCashReconciliationSession(
       recoveredByUid: user.uid || null,
       recoveredTransactions,
     });
+    return recoveredTransactions;
   });
 
-  return { recoveredTransactions, status: finalStatus };
+  return { recoveredTransactions: persistedRecoveredTransactions, status: finalStatus };
 }
 
 export const isValidTransaction = (t: Transaction) => {
