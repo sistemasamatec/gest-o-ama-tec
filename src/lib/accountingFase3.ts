@@ -521,10 +521,7 @@ export function buildAutomaticJournalEntries(params: {
       const retAmount = t.isRetentionApplied ? Number(t.retentionAmount) || 0 : 0;
       const netForBank = amount - retAmount;
 
-      const normalizedCategory = String(t.category || "")
-        .normalize("NFD")
-        .replace(/[\\u0300-\\u036f]/g, "")
-        .toLowerCase();
+      const normalizedCategory = String(t.category || "").toLowerCase();
       const isCustomerAdvance = !matchesInvoice && (
         t.sourceType === "customer_advance" ||
         normalizedCategory.includes("adiantamento de cliente") ||
