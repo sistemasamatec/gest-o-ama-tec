@@ -1240,6 +1240,8 @@ export interface CompanyInfo {
   logoUrl?: string;
   allowNegotiation?: boolean;
   taxRegime?: 'geral' | 'simplificado' | 'exclusao';
+  /** Taxa de Imposto Industrial validada pelo contabilista; independente do regime de IVA. */
+  industrialTaxRate?: number;
   defaultExemptionCode?: string; // código de isenção por defeito (ex.: M02, M10)
   defaultExemptionReason?: string; // motivo de isenção por defeito
   taxProvisionPercentage?: number;
