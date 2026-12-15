@@ -100,7 +100,7 @@ export async function read(
   return result;
 }
 
-export async function writeFile(workbookData: WorkbookData, filename: string): Promise<void> {
+export async function toXlsxBuffer(workbookData: WorkbookData): Promise<Uint8Array> {
   const ExcelJS = await import("exceljs");
   const workbook = new ExcelJS.Workbook();
   for (const name of workbookData.SheetNames) {
@@ -118,8 +118,12 @@ export async function writeFile(workbookData: WorkbookData, filename: string): P
     }
   }
   if (workbook.worksheets.length === 0) workbook.addWorksheet("Sheet1");
-  const buffer = await workbook.xlsx.writeBuffer();
-  const blob = new Blob([new Uint8Array(buffer)], {
+  return new Uint8Array(await workbook.xlsx.writeBuffer());
+}
+
+export async function writeFile(workbookData: WorkbookData, filename: string): Promise<void> {
+  const buffer = await toXlsxBuffer(workbookData);
+  const blob = new Blob([buffer], {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   });
   const url = URL.createObjectURL(blob);
