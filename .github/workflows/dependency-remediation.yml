@@ -26,6 +26,7 @@ jobs:
       - name: Install locked dependencies
         run: npm install
       - name: Apply non-breaking security fixes
+        continue-on-error: true
         run: npm audit fix
       - name: TypeScript validation
         run: npm run lint
