@@ -54,6 +54,7 @@ import {
   recoverCashReconciliationSession,
   getLuandaDateString,
   getAccountIdForPaymentMethod,
+  matchesTransactionSearch,
   reassignTransactionAccount
 } from "../lib/financialAccounts";
 import {
@@ -475,34 +476,30 @@ export function OperationalAccountsView({
         return false;
       }
 
-      // Search term
-      if (searchTerm.trim() !== "") {
-        const queryLower = searchTerm.toLowerCase();
-        const descMatch = (t.description || "").toLowerCase().includes(queryLower);
-        const catMatch = (t.category || "").toLowerCase().includes(queryLower);
-        const refMatch = (t.reference || t.documentNumber || "").toLowerCase().includes(queryLower);
-        const clientMatch = (t.clientName || "").toLowerCase().includes(queryLower);
-        const supplierMatch = (t.supplierName || "").toLowerCase().includes(queryLower);
-        const osMatch = (t.serviceOrderId || "").toLowerCase().includes(queryLower);
-        if (!descMatch && !catMatch && !refMatch && !clientMatch && !supplierMatch && !osMatch) {
-          return false;
-        }
-      }
+      // Pesquisa global: o texto percorre todo o histórico carregado.
+      const hasGlobalSearch = searchTerm.trim().length > 0;
+      if (hasGlobalSearch && !matchesTransactionSearch(t, searchTerm)) return false;
 
       const tDate = t.date;
-      if (!tDate) return false;
+      if (!tDate && !hasGlobalSearch) return false;
 
+      // Só restringe por datas quando o utilizador escolhe explicitamente
+      // o intervalo personalizado.
+      if (timeFilter === "personalizado") {
+        if (!tDate) return false;
+        if (customStartDate && tDate < customStartDate) return false;
+        if (customEndDate && tDate > customEndDate) return false;
+        return true;
+      }
+
+      // Sem texto mantêm-se os períodos rápidos; com texto pesquisa todo o histórico.
+      if (hasGlobalSearch) return true;
       if (timeFilter === "hoje") return tDate === todayStr;
       if (timeFilter === "ontem") return tDate === yesterdayStr;
       if (timeFilter === "esta_semana") return tDate >= startOfWeekStr && tDate <= todayStr;
       if (timeFilter === "este_mes") return tDate >= startOfMonth && tDate <= todayStr;
       if (timeFilter === "mes_anterior") return tDate >= startOfPrevMonth && tDate <= endOfPrevMonth;
       if (timeFilter === "ultimos_30_dias") return tDate >= thirtyDaysAgoStr && tDate <= todayStr;
-      if (timeFilter === "personalizado") {
-        if (customStartDate && tDate < customStartDate) return false;
-        if (customEndDate && tDate > customEndDate) return false;
-        return true;
-      }
       return true;
     });
   }, [
@@ -1259,11 +1256,14 @@ export function OperationalAccountsView({
               <label className="block text-[11px] font-semibold text-slate-500 mb-1">Pesquisar</label>
               <input
                 type="text"
-                placeholder="Descrição, cliente, OS..."
+                placeholder="Descrição, cliente, referência, OS, valor..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full text-xs p-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none"
               />
+              <p className="mt-1 text-[10px] text-slate-500">
+                A pesquisa procura em todo o histórico carregado. Para limitar por datas, selecione “Personalizado”.
+              </p>
             </div>
 
             {/* Botão Exportar CSV */}

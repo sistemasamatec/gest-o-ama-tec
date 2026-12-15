@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { auditFinancialAccountBalances, calculateAccountBalances, calculateCashReconciliationSnapshot, getLuandaDateString } from '../financialAccounts';
+import { auditFinancialAccountBalances, calculateAccountBalances, calculateCashReconciliationSnapshot, getLuandaDateString, matchesTransactionSearch } from '../financialAccounts';
 import { FinancialAccount, Transaction } from '../../types';
 
 describe('auditFinancialAccountBalances', () => {
@@ -454,5 +454,46 @@ describe('getLuandaDateString', () => {
   it('usa o dia civil de Luanda em vez do dia UTC', () => {
     expect(getLuandaDateString(new Date('2026-12-14T23:30:00.000Z'))).toBe('2026-12-15');
     expect(getLuandaDateString(new Date('2026-12-14T20:30:00.000Z'))).toBe('2026-12-14');
+  });
+});
+
+
+describe('matchesTransactionSearch', () => {
+  it('localiza movimentos antigos por descrição, cliente, referência, categoria e valor', () => {
+    const movement: Transaction = {
+      id: 'movimento-antigo-001',
+      type: 'expense',
+      amount: 12000,
+      date: '2024-02-15',
+      category: 'Peças e consumíveis',
+      description: 'Compra de rolamentos',
+      status: 'completed',
+      clientName: 'Draimar',
+      reference: 'REC-2024-015',
+    };
+
+    expect(matchesTransactionSearch(movement, 'rolamentos')).toBe(true);
+    expect(matchesTransactionSearch(movement, 'Draimar')).toBe(true);
+    expect(matchesTransactionSearch(movement, 'REC-2024-015')).toBe(true);
+    expect(matchesTransactionSearch(movement, 'pecas')).toBe(true);
+    expect(matchesTransactionSearch(movement, '12000')).toBe(true);
+    expect(matchesTransactionSearch(movement, '2024-02')).toBe(true);
+    expect(matchesTransactionSearch(movement, 'cliente inexistente')).toBe(false);
+  });
+
+  it('ignora acentos, maiúsculas e separadores de milhares', () => {
+    const movement: Transaction = {
+      id: 'movimento-002',
+      type: 'income',
+      amount: 12500,
+      date: '2025-06-01',
+      category: 'Manutenção',
+      description: 'Serviço técnico',
+      status: 'completed',
+    };
+
+    expect(matchesTransactionSearch(movement, 'MANUTENCAO')).toBe(true);
+    expect(matchesTransactionSearch(movement, 'servico tecnico')).toBe(true);
+    expect(matchesTransactionSearch(movement, '12.500')).toBe(true);
   });
 });
