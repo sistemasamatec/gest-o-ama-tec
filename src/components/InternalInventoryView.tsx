@@ -36,7 +36,7 @@ import {
   Clock
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import * as XLSX from 'xlsx';
+import * as XLSX from "../lib/xlsxCompat";
 import {
   InventoryItem,
   InventoryType,
