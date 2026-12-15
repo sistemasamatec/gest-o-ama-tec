@@ -1960,8 +1960,9 @@ export function OperationalAccountsView({
                     onChange={(e) => setTransferForm({ ...transferForm, toAccountId: e.target.value })}
                     className="w-full p-2 border rounded-xl bg-slate-50 dark:bg-slate-950 dark:border-slate-800 font-semibold"
                   >
-                    <option value="conta_gestao_operacional">Conta Gestão Operacional (Caixa)</option>
-                    <option value="conta_empresarial">Conta Bancária BAI</option>
+                    {activeAccounts.map((account) => (
+                      <option key={account.id} value={account.id}>{account.name}</option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -2072,8 +2073,9 @@ export function OperationalAccountsView({
                   onChange={(e) => setReconciliationForm({ ...reconciliationForm, accountId: e.target.value })}
                   className="w-full p-2 border rounded-xl bg-slate-50 dark:bg-slate-950 dark:border-slate-800 font-semibold"
                 >
-                  <option value="conta_gestao_operacional">Conta Gestão Operacional (Caixa)</option>
-                  <option value="conta_empresarial">Conta Bancária BAI</option>
+                  {activeAccounts.map((account) => (
+                    <option key={account.id} value={account.id}>{account.name}</option>
+                  ))}
                 </select>
               </div>
 
