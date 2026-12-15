@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { doc, getDoc, setDoc, updateDoc } from "firebase/firestore";
-import { recoverCashReconciliationSession } from "../financialAccounts";
+import { collection, doc, getDoc, getDocs, query, setDoc, updateDoc, where } from "firebase/firestore";
+import { executeInternalAccountTransfer, recoverCashReconciliationSession } from "../financialAccounts";
 import {
   assertFails,
   assertSucceeds,
@@ -104,6 +104,101 @@ describe("Firestore rules — fecho de caixa", () => {
   });
 });
 
+
+describe("Acesso à chave idempotente de transferência", () => {
+  it("permite ao financeiro consultar uma chave ainda inexistente sem abrir listagem a perfis não financeiros", async () => {
+    const financeDb = testEnv.authenticatedContext("finance-1").firestore();
+    const missing = await getDoc(doc(financeDb, "account_transfers/not-created-yet"));
+    expect(missing.exists()).toBe(false);
+
+    const attendantDb = testEnv.authenticatedContext("attendant-1").firestore();
+    await assertFails(getDoc(doc(attendantDb, "account_transfers/not-created-yet")));
+  });
+});
+
+describe("Transferências idempotentes — Firestore Emulator", () => {
+  it("duas submissões simultâneas com a mesma chave criam apenas dois movimentos e atualizam saldos uma vez", async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await Promise.all([
+        setDoc(doc(db, "financial_accounts/source"), {
+          companyId: "amatec", currentBalance: 100000, status: "active",
+        }),
+        setDoc(doc(db, "financial_accounts/destination"), {
+          companyId: "amatec", currentBalance: 0, status: "active",
+        }),
+      ]);
+    });
+
+    const db = testEnv.authenticatedContext("finance-1").firestore();
+    const payload = {
+      idempotencyKey: "idem-transfer-concurrent-001",
+      sourceAccountId: "source",
+      sourceAccountName: "Conta de Origem",
+      destinationAccountId: "destination",
+      destinationAccountName: "Conta de Destino",
+      amount: 10000,
+      reason: "Teste de idempotência",
+      userId: "finance-1",
+      userName: "Financeiro",
+    };
+
+    const results = await Promise.all([
+      executeInternalAccountTransfer(db, payload),
+      executeInternalAccountTransfer(db, payload),
+    ]);
+
+    expect(results[0].id).toBe(results[1].id);
+    const movements = await getDocs(query(
+      collection(db, "transactions"),
+      where("idempotencyKey", "==", payload.idempotencyKey),
+    ));
+    expect(movements.size).toBe(2);
+
+    const source = await getDoc(doc(db, "financial_accounts/source"));
+    const destination = await getDoc(doc(db, "financial_accounts/destination"));
+    expect(source.data()?.currentBalance).toBe(90000);
+    expect(destination.data()?.currentBalance).toBe(10000);
+  });
+
+  it("rejeita reutilizar a mesma chave com dados diferentes sem criar novos movimentos", async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await Promise.all([
+        setDoc(doc(db, "financial_accounts/source"), {
+          companyId: "amatec", currentBalance: 100000, status: "active",
+        }),
+        setDoc(doc(db, "financial_accounts/destination"), {
+          companyId: "amatec", currentBalance: 0, status: "active",
+        }),
+      ]);
+    });
+
+    const db = testEnv.authenticatedContext("finance-1").firestore();
+    const payload = {
+      idempotencyKey: "idem-transfer-payload-002",
+      sourceAccountId: "source",
+      sourceAccountName: "Conta de Origem",
+      destinationAccountId: "destination",
+      destinationAccountName: "Conta de Destino",
+      amount: 10000,
+      reason: "Teste de colisão",
+      userId: "finance-1",
+      userName: "Financeiro",
+    };
+    await executeInternalAccountTransfer(db, payload);
+    await expect(executeInternalAccountTransfer(db, {
+      ...payload,
+      amount: 20000,
+    })).rejects.toThrow("já foi utilizada com outros dados");
+
+    const movements = await getDocs(query(
+      collection(db, "transactions"),
+      where("idempotencyKey", "==", payload.idempotencyKey),
+    ));
+    expect(movements.size).toBe(2);
+  });
+});
 
 describe("Recuperação real de fechos — Firestore Emulator", () => {
   const lockId = "amatec__principal__cash-main__2026-12-15";
