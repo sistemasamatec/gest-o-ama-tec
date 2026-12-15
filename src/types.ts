@@ -12,6 +12,7 @@ export type OSStatus = 'aberto' | 'diagnostico' | 'aprovacao' | 'orcamento' | 'a
 
 export interface Branch {
   id: string;
+  idempotencyKey?: string;
   name: string;
   code: string;
   province?: string;
