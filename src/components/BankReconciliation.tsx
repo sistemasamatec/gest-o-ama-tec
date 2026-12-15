@@ -137,14 +137,14 @@ export function BankReconciliation({
       }
     };
 
-    if (file.name.endsWith('.csv') || file.name.endsWith('.txt')) {
+    if (file.name.toLowerCase().endsWith('.csv') || file.name.toLowerCase().endsWith('.txt')) {
        const reader = new FileReader();
        reader.onload = (event) => {
          const text = event.target?.result as string;
          if (text) processContent(text);
        };
        reader.readAsText(file, "UTF-8");
-    } else if (file.name.endsWith('.xlsx') || file.name.endsWith('.xls')) {
+    } else if (file.name.toLowerCase().endsWith('.xlsx') || file.name.toLowerCase().endsWith('.xls')) {
        try {
          const XLSX = await import('xlsx');
          const reader = new FileReader();
@@ -167,7 +167,7 @@ export function BankReconciliation({
          toast.error("Não foi possível carregar o módulo Excel.");
          setReconciliationStatus("pending");
        }
-    } else if (file.name.endsWith('.pdf')) {
+    } else if (file.name.toLowerCase().endsWith('.pdf')) {
        try {
          const pdfjsLib = await import('pdfjs-dist');
          
