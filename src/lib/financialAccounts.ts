@@ -216,6 +216,7 @@ export function getInternalTransferValidationError(payload: {
   destinationAccountId: string;
   amount: number;
   reason: string;
+  idempotencyKey?: string;
 }): string | null {
   if (!payload.sourceAccountId || !payload.destinationAccountId) {
     return "Selecione as contas de origem e destino.";
@@ -229,6 +230,9 @@ export function getInternalTransferValidationError(payload: {
   if (!payload.reason || !payload.reason.trim()) {
     return "Indique o motivo da transferência.";
   }
+  if (!payload.idempotencyKey || !payload.idempotencyKey.trim() || payload.idempotencyKey.includes("/")) {
+    return "Não foi possível identificar esta tentativa de transferência. Atualize o formulário e tente novamente.";
+  }
   return null;
 }
 
@@ -239,6 +243,7 @@ export function getInternalTransferValidationError(payload: {
 export async function executeInternalAccountTransfer(
   db: any,
   transferPayload: {
+    idempotencyKey: string;
     sourceAccountId: string;
     sourceAccountName: string;
     destinationAccountId: string;
@@ -258,109 +263,119 @@ export async function executeInternalAccountTransfer(
     destinationAccountId: transferPayload.destinationAccountId,
     amount: transferPayload.amount,
     reason: transferPayload.reason,
+    idempotencyKey: transferPayload.idempotencyKey,
   });
   if (validationError) throw new Error(validationError);
 
+  const idempotencyKey = transferPayload.idempotencyKey.trim();
   const dateStr = new Date().toISOString().split("T")[0];
-  const transferId = `trf_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
   const amt = transferPayload.amount;
-
-  // Todos os registos e os dois saldos são persistidos na mesma batch.
-  const batch = writeBatch(db);
-
-  // 1. Transaction Out Document Reference & Payload (Conta de Origem - Débito)
   const sourceTxRef = doc(collection(db, "transactions"));
-  const sourceTxData: any = {
-    type: "transfer_out",
-    direction: "out",
-    amount: -amt,
-    category: "Transferência Interna",
-    description: `Transferência enviada para ${transferPayload.destinationAccountName} - ${transferPayload.reason}`,
-    date: dateStr,
-    status: "completed",
-    accountId: transferPayload.sourceAccountId,
-    destinationAccountId: transferPayload.destinationAccountId,
-    transferId,
-    isInternalTransfer: true, // EXCLUÍDO DO DRE/Receitas/Despesas
-    branchId: transferPayload.branchId || null,
-    isTestData: Boolean(transferPayload.isTestData),
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  };
-  batch.set(sourceTxRef, sourceTxData);
-
-  // 2. Transaction In Document Reference & Payload (Conta de Destino - Crédito)
   const destTxRef = doc(collection(db, "transactions"));
-  const destTxData: any = {
-    type: "transfer_in",
-    direction: "in",
-    amount: amt,
-    category: "Transferência Interna",
-    description: `Transferência recebida de ${transferPayload.sourceAccountName} - ${transferPayload.reason}`,
-    date: dateStr,
-    status: "completed",
-    accountId: transferPayload.destinationAccountId,
-    transferId,
-    isInternalTransfer: true, // EXCLUÍDO DO DRE/Receitas/Despesas
-    branchId: transferPayload.branchId || null,
-    isTestData: Boolean(transferPayload.isTestData),
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  };
-  batch.set(destTxRef, destTxData);
+  // A chave estável é também o ID do documento de auditoria. O documento
+  // funciona como registo de idempotência e é lido na mesma transação.
+  const transferDocRef = doc(db, "account_transfers", idempotencyKey);
 
-  // 3. AccountTransfer Master Audit Document
-  const transferDocRef = doc(collection(db, "account_transfers"));
-  const transferDoc: any = {
-    sourceAccountId: transferPayload.sourceAccountId,
-    sourceAccountName: transferPayload.sourceAccountName,
-    destinationAccountId: transferPayload.destinationAccountId,
-    destinationAccountName: transferPayload.destinationAccountName,
-    amount: amt,
-    date: dateStr,
-    reason: transferPayload.reason,
-    observations: transferPayload.observations || "",
-    attachment: transferPayload.attachment || "",
-    sourceTransactionId: sourceTxRef.id,
-    destinationTransactionId: destTxRef.id,
-    status: "completed",
-    createdBy: transferPayload.userId || "system",
-    createdByName: transferPayload.userName || "Sistema",
-    branchId: transferPayload.branchId || null,
-    isTestData: Boolean(transferPayload.isTestData),
-    createdAt: new Date().toISOString(),
-  };
-  batch.set(transferDocRef, transferDoc);
+  return runTransaction(db, async (firestoreTransaction) => {
+    const existingTransfer = await firestoreTransaction.get(transferDocRef);
+    if (existingTransfer.exists()) {
+      const existing = existingTransfer.data();
+      const sameRequest =
+        existing.sourceAccountId === transferPayload.sourceAccountId &&
+        existing.destinationAccountId === transferPayload.destinationAccountId &&
+        Number(existing.amount) === amt &&
+        String(existing.reason || "") === transferPayload.reason.trim() &&
+        String(existing.createdBy || "") === String(transferPayload.userId || "system") &&
+        String(existing.branchId || "") === String(transferPayload.branchId || "") &&
+        Boolean(existing.isTestData) === Boolean(transferPayload.isTestData);
+      if (!sameRequest) {
+        throw new Error(
+          "Esta chave de transferência já foi utilizada com outros dados. Verifique o histórico antes de tentar novamente.",
+        );
+      }
+      return { id: existingTransfer.id, ...existing } as AccountTransfer;
+    }
 
-  // 4. Atualizar saldos dentro da mesma batch dos movimentos e da auditoria.
-  // Assim, uma falha não deixa transferências registadas com saldos desatualizados.
-  const now = new Date().toISOString();
-  batch.set(
-    doc(db, "financial_accounts", transferPayload.sourceAccountId),
-    {
-      id: transferPayload.sourceAccountId,
-      currentBalance: increment(-amt),
-      updatedAt: now,
-    },
-    { merge: true },
-  );
-  batch.set(
-    doc(db, "financial_accounts", transferPayload.destinationAccountId),
-    {
-      id: transferPayload.destinationAccountId,
-      currentBalance: increment(amt),
-      updatedAt: now,
-    },
-    { merge: true },
-  );
+    const sourceTxData: any = {
+      type: "transfer_out",
+      direction: "out",
+      amount: -amt,
+      category: "Transferência Interna",
+      description: `Transferência enviada para ${transferPayload.destinationAccountName} - ${transferPayload.reason.trim()}`,
+      date: dateStr,
+      status: "completed",
+      accountId: transferPayload.sourceAccountId,
+      destinationAccountId: transferPayload.destinationAccountId,
+      transferId: idempotencyKey,
+      idempotencyKey,
+      isInternalTransfer: true,
+      branchId: transferPayload.branchId || null,
+      isTestData: Boolean(transferPayload.isTestData),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    const destTxData: any = {
+      type: "transfer_in",
+      direction: "in",
+      amount: amt,
+      category: "Transferência Interna",
+      description: `Transferência recebida de ${transferPayload.sourceAccountName} - ${transferPayload.reason.trim()}`,
+      date: dateStr,
+      status: "completed",
+      accountId: transferPayload.destinationAccountId,
+      transferId: idempotencyKey,
+      idempotencyKey,
+      isInternalTransfer: true,
+      branchId: transferPayload.branchId || null,
+      isTestData: Boolean(transferPayload.isTestData),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    const transferDoc: any = {
+      idempotencyKey,
+      sourceAccountId: transferPayload.sourceAccountId,
+      sourceAccountName: transferPayload.sourceAccountName,
+      destinationAccountId: transferPayload.destinationAccountId,
+      destinationAccountName: transferPayload.destinationAccountName,
+      amount: amt,
+      date: dateStr,
+      reason: transferPayload.reason.trim(),
+      observations: transferPayload.observations || "",
+      attachment: transferPayload.attachment || "",
+      sourceTransactionId: sourceTxRef.id,
+      destinationTransactionId: destTxRef.id,
+      status: "completed",
+      createdBy: transferPayload.userId || "system",
+      createdByName: transferPayload.userName || "Sistema",
+      branchId: transferPayload.branchId || null,
+      isTestData: Boolean(transferPayload.isTestData),
+      createdAt: new Date().toISOString(),
+    };
 
-  // 5 operações Firestore: 2 movimentos + auditoria + 2 saldos.
-  await batch.commit();
+    firestoreTransaction.set(sourceTxRef, sourceTxData);
+    firestoreTransaction.set(destTxRef, destTxData);
+    firestoreTransaction.set(transferDocRef, transferDoc);
+    firestoreTransaction.set(
+      doc(db, "financial_accounts", transferPayload.sourceAccountId),
+      {
+        id: transferPayload.sourceAccountId,
+        currentBalance: increment(-amt),
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true },
+    );
+    firestoreTransaction.set(
+      doc(db, "financial_accounts", transferPayload.destinationAccountId),
+      {
+        id: transferPayload.destinationAccountId,
+        currentBalance: increment(amt),
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true },
+    );
 
-  return {
-    id: transferDocRef.id,
-    ...transferDoc,
-  };
+    return { id: transferDocRef.id, ...transferDoc } as AccountTransfer;
+  });
 }
 
 /**
