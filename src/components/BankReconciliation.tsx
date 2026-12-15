@@ -127,7 +127,8 @@ export function BankReconciliation({
           setReconciliationStatus("pending");
           return;
         }
-        const processedLines = matchBankStatementLines(extractedLines, transactions);
+        const accountTransactions = transactions.filter((transaction) => transaction.accountId === selectedAccountId);
+        const processedLines = matchBankStatementLines(extractedLines, accountTransactions);
         setImportedLines(processedLines);
         setReconciliationStatus(processedLines.every((line) => line.status === "conciliado") ? "matched" : "unmatched");
       } catch (error) {
