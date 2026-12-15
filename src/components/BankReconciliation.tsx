@@ -25,7 +25,7 @@ import {
   List,
 } from "lucide-react";
 import { Transaction, Invoice, FinancialAccount } from "../types";
-import { matchBankStatementLines } from "../lib/bankReconciliation";
+import { matchBankStatementLines, parseBankStatementText } from "../lib/bankReconciliation";
 import { auth, db } from "../firebase";
 import { doc, runTransaction, serverTimestamp, writeBatch, updateDoc } from "firebase/firestore";
 
@@ -119,100 +119,22 @@ export function BankReconciliation({
     );
 
     const processContent = (text: string) => {
-      // Adicionado atraso para simular "IA / processamento" e manter UX
-      setTimeout(() => {
-        try {
-          const delimiter = text.indexOf(';') !== -1 ? ';' : text.indexOf('\t') !== -1 ? '\t' : ',';
-          const rows = text.split('\n').map(r => r.trim()).filter(r => r.length > 0);
-          
-          const extractedLines = [];
-          
-          for (let i = 0; i < rows.length; i++) {
-            const cols = rows[i].split(delimiter);
-            
-            // if single column, might be space separated (PDF)
-            let columnsToProcess = cols;
-            if (cols.length < 3) {
-                // Try to split by multiple spaces for PDF lines
-                columnsToProcess = rows[i].split(/\s{2,}/);
-            }
-
-            if (columnsToProcess.length >= 3 || (cols.length < 3 && columnsToProcess.length >= 3)) {
-              // Procura por data simples na primeira coluna (e.g. 12-10-2023, 2023/10/12)
-              const hasDate = /(\d{2,4}[-\/]\d{2}[-\/]\d{2,4})/.test(columnsToProcess[0]) || /^\d{2}\s\w{3,}\s\d{4}$/.test(columnsToProcess[0]);
-              
-              if (hasDate && !/data|date/i.test(columnsToProcess[0])) {
-                let amountCol = -1;
-                // Procurar montante começando das últimas colunas
-                for (let j = columnsToProcess.length - 1; j >= 0; j--) {
-                  const cleanCol = columnsToProcess[j].replace(/"/g, '').trim();
-                  // Regra de Angolan Kwanza: 1.000,00 -> 1000.00
-                  // e 1,000.00 -> 1000.00
-                  let potentialAmount = cleanCol;
-                  if (potentialAmount.includes(',') && potentialAmount.includes('.')) {
-                      // Formato 1.000,50 ou 1,000.50
-                      if (potentialAmount.lastIndexOf(',') > potentialAmount.lastIndexOf('.')) {
-                          potentialAmount = potentialAmount.replace(/\./g, "").replace(",", ".");
-                      } else {
-                          potentialAmount = potentialAmount.replace(/,/g, "");
-                      }
-                  } else if (potentialAmount.includes(',')) {
-                      potentialAmount = potentialAmount.replace(',', '.');
-                  }
-                  
-                  if (!isNaN(parseFloat(potentialAmount)) && cleanAmountReg(cleanCol)) {
-                    amountCol = j;
-                    break;
-                  }
-                }
-
-                if (amountCol !== -1) {
-                  let cleanedAmountRaw = columnsToProcess[amountCol].replace(/"/g, '').trim();
-                  let val = parseFloat(cleanedAmountRaw);
-                  
-                  if (cleanedAmountRaw.includes(',') && cleanedAmountRaw.includes('.')) {
-                      if (cleanedAmountRaw.lastIndexOf(',') > cleanedAmountRaw.lastIndexOf('.')) {
-                         val = parseFloat(cleanedAmountRaw.replace(/\./g, "").replace(",", "."));
-                      } else {
-                         val = parseFloat(cleanedAmountRaw.replace(/,/g, ""));
-                      }
-                  } else if (cleanedAmountRaw.includes(',')) {
-                      val = parseFloat(cleanedAmountRaw.replace(",", "."));
-                  }
-
-                  const description = columnsToProcess.slice(1, amountCol).join(" ").replace(/"/g, "").trim();
-                  
-                  extractedLines.push({
-                    id: extractedLines.length + 1,
-                    date: columnsToProcess[0].replace(/"/g, '').trim(),
-                    description: description || "Movimentação Bancária",
-                    amount: val,
-                    status: "calculando",
-                    suggestion: "",
-                    reason: ""
-                  });
-                }
-              }
-            }
-          }
-
-          if (extractedLines.length === 0) {
-            toast.warning("Não foram encontrados dados compatíveis no ficheiro. O extrato precisa de conter data, descrição e montante com sinal de crédito/débito.");
-            setStatementFileName(null);
-            setReconciliationStatus("pending");
-            return;
-          }
-
-          // Correspondência determinística e conservadora; movimentos do ERP não são reutilizados.
-          const processedLines = matchBankStatementLines(extractedLines, transactions);
-          setImportedLines(processedLines);
-          setReconciliationStatus(processedLines.every((line) => line.status === "conciliado") ? "matched" : "unmatched");
-
-        } catch (error) {
-           console.error("Erro ao analisar extrato", error);
-           setReconciliationStatus("pending");
+      try {
+        const extractedLines = parseBankStatementText(text);
+        if (extractedLines.length === 0) {
+          toast.warning("Não foram encontrados movimentos com data, descrição e valor reconhecíveis.");
+          setStatementFileName(null);
+          setReconciliationStatus("pending");
+          return;
         }
-      }, 1500);
+        const processedLines = matchBankStatementLines(extractedLines, transactions);
+        setImportedLines(processedLines);
+        setReconciliationStatus(processedLines.every((line) => line.status === "conciliado") ? "matched" : "unmatched");
+      } catch (error) {
+        console.error("Erro ao interpretar extrato bancário", error);
+        toast.error("Não foi possível interpretar este extrato. Verifique o formato do ficheiro.");
+        setReconciliationStatus("pending");
+      }
     };
 
     if (file.name.endsWith('.csv') || file.name.endsWith('.txt')) {
@@ -732,7 +654,6 @@ export function BankReconciliation({
             </label>
             <input
               type="number"
-              min="0"
               step="0.01"
               value={statementBalance}
               onChange={(e) => setStatementBalance(e.target.value === "" ? "" : Number(e.target.value))}
