@@ -108,6 +108,7 @@ describe("Firestore rules — fecho de caixa", () => {
       lineNumber: 1, date: "2026-12-15", description: "Recebimento", amount: 15000,
       status: "conciliado", suggestion: "Correspondência", reason: "",
       matchedTransactionId: "tx-1", matchedTransactionDescription: "Recebimento",
+      candidateTransactionIds: [],
     }));
     await assertSucceeds(updateDoc(doc(db, "bank_reconciliations/bankrec-1"), {
       status: "saved", savedAt: new Date(),
