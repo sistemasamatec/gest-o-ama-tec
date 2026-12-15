@@ -2252,6 +2252,7 @@ export function FinanceView({
       {activeSubTab === "executivo" ? (
         <FinanceExecutiveHub
           transactions={rawTransactions}
+          financialAccounts={financialAccounts}
           invoices={rawInvoices}
           stats={stats}
           bankBalance={bankBalance}
