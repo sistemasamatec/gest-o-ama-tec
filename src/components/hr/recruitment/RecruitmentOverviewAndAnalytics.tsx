@@ -23,7 +23,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import * as XLSX from "xlsx";
+import * as XLSX from "../../../lib/xlsxCompat";
 import { Card } from "../../../ui/Card";
 import { DenseTable } from "../../../ui/DenseTable";
 import type {
