@@ -248,20 +248,6 @@ export function matchBankStatementLines(
     });
 
 
-      if (!transaction || !transaction.id || usedTransactionIds.has(transaction.id)) return false;
-      if (transaction.status === "pending" || transaction.status === "rejected" ||
-          transaction.status === "cancelled" || (transaction as any).isReversal === true) return false;
-      const type = String(transaction.type || "").toLowerCase();
-      const transactionIsCredit = type === "income" || type === "receita" || type === "transfer_in";
-      const transactionIsDebit = type === "expense" || type === "despesa" || type === "transfer_out";
-      if ((isCredit && !transactionIsCredit) || (!isCredit && !transactionIsDebit)) return false;
-
-      const transactionAmount = Math.abs(Number(transaction.amount));
-      if (!Number.isFinite(transactionAmount) || Math.abs(transactionAmount - Math.abs(amount)) > 0.01) return false;
-      const transactionDate = normalizeBankDate(transaction.date);
-      return Boolean(transactionDate && dayDistance(bankDate, transactionDate) <= dateToleranceDays);
-    });
-
     if (candidates.length === 1) {
       const matched = candidates[0];
       usedTransactionIds.add(matched.id);
