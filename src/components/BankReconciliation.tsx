@@ -307,7 +307,7 @@ export function BankReconciliation({
       toast.error("A sessão expirou. Inicie sessão novamente.");
       return;
     }
-    if (!selectedAccount || !statementFileHash || importedAccountId !== selectedAccountId || importedLines.length === 0 || statementBalance === "") {
+    if (!companyId.trim() || !selectedAccount || !statementFileHash || importedAccountId !== selectedAccountId || importedLines.length === 0 || statementBalance === "") {
       toast.warning("Selecione a conta bancária, importe o extrato e indique o saldo final antes de guardar.");
       return;
     }
