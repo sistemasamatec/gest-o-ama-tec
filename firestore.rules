@@ -216,6 +216,77 @@ service cloud.firestore {
       allow delete: if isAuthenticated() && isTenantAllowed(resource.data) && isManagement();
     }
 
+    // Extratos bancários conciliados: registo de auditoria imutável após gravação.
+    match /bank_reconciliations/{reconciliationId} {
+      function canManageBankReconciliation() {
+        return hasRole(['admin', 'gerente', 'gestor', 'financeiro', 'caixa']) || isSuperAdmin();
+      }
+      allow read: if isAuthenticated() && isTenantAllowed(resource.data) && canManageBankReconciliation();
+      allow create: if isAuthenticated() &&
+                    isTenantCreateAllowed(request.resource.data) &&
+                    isTestDataWriteValid() &&
+                    canManageBankReconciliation() &&
+                    request.resource.data.keys().hasAll([
+                      'companyId', 'accountId', 'accountName', 'bankName', 'fileName',
+                      'fileHash', 'statementBalance', 'systemBalance', 'balanceDifference',
+                      'totalLines', 'matchedLines', 'unmatchedLines', 'ambiguousLines',
+                      'status', 'createdAt', 'createdByUid', 'createdByName'
+                    ]) &&
+                    request.resource.data.keys().hasOnly([
+                      'companyId', 'branchId', 'accountId', 'accountName', 'bankName',
+                      'fileName', 'fileHash', 'statementBalance', 'systemBalance',
+                      'balanceDifference', 'totalLines', 'matchedLines', 'unmatchedLines',
+                      'ambiguousLines', 'status', 'createdAt', 'createdByUid',
+                      'createdByName', 'savedAt', 'isTestData'
+                    ]) &&
+                    request.resource.data.accountId is string &&
+                    request.resource.data.fileHash is string &&
+                    request.resource.data.status == 'processing' &&
+                    request.resource.data.totalLines is int &&
+                    request.resource.data.matchedLines is int &&
+                    request.resource.data.unmatchedLines is int &&
+                    request.resource.data.ambiguousLines is int;
+      allow update: if isAuthenticated() &&
+                    isTenantAllowed(resource.data) &&
+                    canManageBankReconciliation() &&
+                    resource.data.status == 'processing' &&
+                    request.resource.data.status == 'saved' &&
+                    request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'savedAt']) &&
+                    request.resource.data.savedAt is timestamp;
+      allow delete: if false;
+
+      match /lines/{lineId} {
+        function parentPath() {
+          return /databases/$(database)/documents/bank_reconciliations/$(reconciliationId);
+        }
+        function canAccessParent() {
+          return isAuthenticated() &&
+                 exists(parentPath()) &&
+                 isTenantAllowed(get(parentPath()).data) &&
+                 (hasRole(['admin', 'gerente', 'gestor', 'financeiro', 'caixa']) || isSuperAdmin());
+        }
+        allow read: if canAccessParent();
+        allow create: if canAccessParent() &&
+                      request.resource.data.keys().hasAll([
+                        'lineNumber', 'date', 'description', 'amount', 'status',
+                        'suggestion', 'reason', 'matchedTransactionId',
+                        'matchedTransactionDescription', 'candidateTransactionIds'
+                      ]) &&
+                      request.resource.data.keys().hasOnly([
+                        'lineNumber', 'date', 'description', 'amount', 'status',
+                        'suggestion', 'reason', 'matchedTransactionId',
+                        'matchedTransactionDescription', 'candidateTransactionIds'
+                      ]) &&
+                      request.resource.data.lineNumber is int &&
+                      request.resource.data.amount is number &&
+                      request.resource.data.status in ['conciliado', 'suspeito', 'divergente'] &&
+                      (!('candidateTransactionIds' in request.resource.data) || request.resource.data.candidateTransactionIds is list);
+        // Permite reexecutar uma gravação parcial apenas se o conteúdo for idêntico.
+        allow update: if canAccessParent() && request.resource.data == resource.data;
+        allow delete: if false;
+      }
+    }
+
     match /account_transfers/{transferId=**} {
       // A leitura pontual de uma chave ainda inexistente é necessária para a
       // transação idempotente. Restringe essa verificação a perfis financeiros.
