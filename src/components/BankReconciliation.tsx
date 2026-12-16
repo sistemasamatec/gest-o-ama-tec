@@ -48,6 +48,7 @@ export function BankReconciliation({
 }: BankReconciliationProps) {
   const [statementOpeningBalance, setStatementOpeningBalance] = useState<number | "">("");
   const [statementBalance, setStatementBalance] = useState<number | "">("");
+  const [statementEndDateInput, setStatementEndDateInput] = useState("");
   const [historyItems, setHistoryItems] = useState<any[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null);
@@ -76,7 +77,7 @@ export function BankReconciliation({
   const accountTransactions = transactions.filter((transaction) => transaction.accountId === selectedAccountId);
   const statementDates = importedLines.map((line) => String(line.date || "")).filter((date) => /^\\d{4}-\\d{2}-\\d{2}$/.test(date)).sort();
   const statementStartDate = statementDates[0] || "";
-  const statementEndDate = statementDates[statementDates.length - 1] || "";
+  const statementEndDate = statementEndDateInput;
   const historicalBalance = selectedAccount ? calculateAccountBalanceAtDate(selectedAccount, accountTransactions, statementEndDate) : null;
   const ledgerIsComplete = historicalBalance?.ledgerIsComplete === true;
   const ledgerBalanceAtStatementEnd = historicalBalance?.balance ?? null;
@@ -143,6 +144,7 @@ export function BankReconciliation({
     setImportedLines([]);
     setStatementOpeningBalance("");
     setStatementBalance("");
+    setStatementEndDateInput("");
     setReconciliationStatus("analyzing");
     try {
       const fileBytes = await file.arrayBuffer();
@@ -795,6 +797,12 @@ export function BankReconciliation({
                 onChange={handleFileUpload}
               />
             </label>
+            <input
+              type="date" value={statementEndDateInput}
+              onChange={(e) => setStatementEndDateInput(e.target.value)}
+              aria-label="Data de fecho do extrato bancário"
+              className="w-full sm:w-40 px-3 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold"
+            />
             <input
               type="number" step="0.01" value={statementOpeningBalance}
               onChange={(e) => setStatementOpeningBalance(e.target.value === "" ? "" : Number(e.target.value))}
