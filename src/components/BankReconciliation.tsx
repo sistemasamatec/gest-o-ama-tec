@@ -58,6 +58,7 @@ export function BankReconciliation({
   const [showAiAnalysis, setShowAiAnalysis] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [selectedAccountId, setSelectedAccountId] = useState("");
+  const [importedAccountId, setImportedAccountId] = useState("");
   const [statementFileHash, setStatementFileHash] = useState("");
   const [isSaving, setIsSaving] = useState(false);
 
@@ -94,6 +95,9 @@ export function BankReconciliation({
   };
 
   const processUploadedFile = async (file: File) => {
+    const accountIdForImport = selectedAccountId;
+    setImportedAccountId("");
+    setStatementFileHash("");
     setStatementFileName(file.name);
     setImportedLines([]);
     setStatementBalance("");
@@ -103,7 +107,10 @@ export function BankReconciliation({
       const digest = await crypto.subtle.digest("SHA-256", fileBytes);
       setStatementFileHash(Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join(""));
     } catch {
-      setStatementFileHash(`${file.name.replace(/[^a-z0-9]/gi, "")}-${file.size}-${file.lastModified}`);
+      toast.error("Não foi possível calcular o hash SHA-256 do extrato. A gravação foi bloqueada para evitar importações duplicadas.");
+      setStatementFileName(null);
+      setReconciliationStatus("pending");
+      return;
     }
 
     // Detetar o banco pelo nome do ficheiro (ou assumir multicaixa)
@@ -125,16 +132,19 @@ export function BankReconciliation({
         if (extractedLines.length === 0) {
           toast.warning("Não foram encontrados movimentos com data, descrição e valor reconhecíveis.");
           setStatementFileName(null);
+          setImportedAccountId("");
           setReconciliationStatus("pending");
           return;
         }
-        const accountTransactions = transactions.filter((transaction) => transaction.accountId === selectedAccountId);
+        const accountTransactions = transactions.filter((transaction) => transaction.accountId === accountIdForImport);
         const processedLines = matchBankStatementLines(extractedLines, accountTransactions);
+        setImportedAccountId(accountIdForImport);
         setImportedLines(processedLines);
         setReconciliationStatus(processedLines.every((line) => line.status === "conciliado") ? "matched" : "unmatched");
       } catch (error) {
         console.error("Erro ao interpretar extrato bancário", error);
         toast.error("Não foi possível interpretar este extrato. Verifique o formato do ficheiro.");
+        setImportedAccountId("");
         setReconciliationStatus("pending");
       }
     };
@@ -297,7 +307,7 @@ export function BankReconciliation({
       toast.error("A sessão expirou. Inicie sessão novamente.");
       return;
     }
-    if (!selectedAccount || !statementFileHash || importedLines.length === 0 || statementBalance === "") {
+    if (!selectedAccount || !statementFileHash || importedAccountId !== selectedAccountId || importedLines.length === 0 || statementBalance === "") {
       toast.warning("Selecione a conta bancária, importe o extrato e indique o saldo final antes de guardar.");
       return;
     }
@@ -665,6 +675,7 @@ export function BankReconciliation({
               value={selectedAccountId}
               onChange={(e) => {
                 setSelectedAccountId(e.target.value);
+                setImportedAccountId("");
                 setStatementFileName(null);
                 setStatementFileHash("");
                 setImportedLines([]);
@@ -904,7 +915,7 @@ export function BankReconciliation({
                   <button
                     type="button"
                     onClick={handleSaveReconciliation}
-                    disabled={isSaving || !selectedAccount || !statementFileHash || statementBalance === ""}
+                    disabled={isSaving || !selectedAccount || !statementFileHash || importedAccountId !== selectedAccountId || statementBalance === ""}
                     className="px-5 py-3 rounded-xl bg-slate-900 text-white text-xs font-black uppercase tracking-wider disabled:opacity-50"
                   >
                     {isSaving ? "A guardar auditoria..." : "Guardar no histórico"}
