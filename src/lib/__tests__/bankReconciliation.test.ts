@@ -31,7 +31,7 @@ describe("bankReconciliation matching", () => {
       "Data;Histórico;Saídas;Entradas;Saldo",
       "12/12/2026;Fornecedor;1.500,00;;8.500,00",
       "13/12/2026;Cliente;;3.000,00;11.500,00",
-    ].join("\\n"));
+    ].join("\n"));
     expect(lines.map((line) => line.amount)).toEqual([-1500, 3000]);
     expect(lines.every((line) => line.needsReview === false)).toBe(true);
   });
