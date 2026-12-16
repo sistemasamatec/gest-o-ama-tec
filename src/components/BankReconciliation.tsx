@@ -24,18 +24,27 @@ import {
   LayoutGrid,
   List,
 } from "lucide-react";
-import { Transaction, Invoice } from "../types";
+import { Transaction, Invoice, FinancialAccount } from "../types";
+import { matchBankStatementLines, parseBankStatementText } from "../lib/bankReconciliation";
+import { auth, db } from "../firebase";
+import { doc, runTransaction, serverTimestamp, writeBatch, updateDoc } from "firebase/firestore";
 
 interface BankReconciliationProps {
   transactions: Transaction[];
   invoices: Invoice[];
   bankBalance: number;
+  accounts: FinancialAccount[];
+  companyId: string;
+  branchId?: string;
 }
 
 export function BankReconciliation({
   transactions,
   invoices,
   bankBalance,
+  accounts,
+  companyId,
+  branchId,
 }: BankReconciliationProps) {
   const [statementBalance, setStatementBalance] = useState<number | "">("");
   const [statementFileName, setStatementFileName] = useState<string | null>(
@@ -48,8 +57,24 @@ export function BankReconciliation({
   const [bankDetected, setBankDetected] = useState<string | null>(null);
   const [showAiAnalysis, setShowAiAnalysis] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [selectedAccountId, setSelectedAccountId] = useState("");
+  const [importedAccountId, setImportedAccountId] = useState("");
+  const [statementFileHash, setStatementFileHash] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
 
-  const systemBalance = bankBalance;
+  const selectableAccounts = accounts.filter((account) =>
+    account.status === "active" &&
+    !account.isInternal &&
+    (account.type === "banco" || account.type === "empresarial")
+  );
+  const selectedAccount = selectableAccounts.find((account) => account.id === selectedAccountId);
+  const systemBalance = selectedAccount ? Number(selectedAccount.currentBalance) || 0 : bankBalance;
+
+  useEffect(() => {
+    if (!selectedAccountId && selectableAccounts.length > 0) {
+      setSelectedAccountId(selectableAccounts[0].id);
+    }
+  }, [selectedAccountId, selectableAccounts]);
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
@@ -70,8 +95,23 @@ export function BankReconciliation({
   };
 
   const processUploadedFile = async (file: File) => {
+    const accountIdForImport = selectedAccountId;
+    setImportedAccountId("");
+    setStatementFileHash("");
     setStatementFileName(file.name);
+    setImportedLines([]);
+    setStatementBalance("");
     setReconciliationStatus("analyzing");
+    try {
+      const fileBytes = await file.arrayBuffer();
+      const digest = await crypto.subtle.digest("SHA-256", fileBytes);
+      setStatementFileHash(Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join(""));
+    } catch {
+      toast.error("Não foi possível calcular o hash SHA-256 do extrato. A gravação foi bloqueada para evitar importações duplicadas.");
+      setStatementFileName(null);
+      setReconciliationStatus("pending");
+      return;
+    }
 
     // Detetar o banco pelo nome do ficheiro (ou assumir multicaixa)
     setBankDetected(
@@ -87,132 +127,31 @@ export function BankReconciliation({
     );
 
     const processContent = (text: string) => {
-      // Adicionado atraso para simular "IA / processamento" e manter UX
-      setTimeout(() => {
-        try {
-          const delimiter = text.indexOf(';') !== -1 ? ';' : text.indexOf('\t') !== -1 ? '\t' : ',';
-          const rows = text.split('\n').map(r => r.trim()).filter(r => r.length > 0);
-          
-          const extractedLines = [];
-          
-          for (let i = 0; i < rows.length; i++) {
-            const cols = rows[i].split(delimiter);
-            
-            // if single column, might be space separated (PDF)
-            let columnsToProcess = cols;
-            if (cols.length < 3) {
-                // Try to split by multiple spaces for PDF lines
-                columnsToProcess = rows[i].split(/\s{2,}/);
-            }
-
-            if (columnsToProcess.length >= 3 || (cols.length < 3 && columnsToProcess.length >= 3)) {
-              // Procura por data simples na primeira coluna (e.g. 12-10-2023, 2023/10/12)
-              const hasDate = /(\d{2,4}[-\/]\d{2}[-\/]\d{2,4})/.test(columnsToProcess[0]) || /^\d{2}\s\w{3,}\s\d{4}$/.test(columnsToProcess[0]);
-              
-              if (hasDate && !/data|date/i.test(columnsToProcess[0])) {
-                let amountCol = -1;
-                // Procurar montante começando das últimas colunas
-                for (let j = columnsToProcess.length - 1; j >= 0; j--) {
-                  const cleanCol = columnsToProcess[j].replace(/"/g, '').trim();
-                  // Regra de Angolan Kwanza: 1.000,00 -> 1000.00
-                  // e 1,000.00 -> 1000.00
-                  let potentialAmount = cleanCol;
-                  if (potentialAmount.includes(',') && potentialAmount.includes('.')) {
-                      // Formato 1.000,50 ou 1,000.50
-                      if (potentialAmount.lastIndexOf(',') > potentialAmount.lastIndexOf('.')) {
-                          potentialAmount = potentialAmount.replace(/\./g, "").replace(",", ".");
-                      } else {
-                          potentialAmount = potentialAmount.replace(/,/g, "");
-                      }
-                  } else if (potentialAmount.includes(',')) {
-                      potentialAmount = potentialAmount.replace(',', '.');
-                  }
-                  
-                  if (!isNaN(parseFloat(potentialAmount)) && cleanAmountReg(cleanCol)) {
-                    amountCol = j;
-                    break;
-                  }
-                }
-
-                if (amountCol !== -1) {
-                  let cleanedAmountRaw = columnsToProcess[amountCol].replace(/"/g, '').trim();
-                  let val = parseFloat(cleanedAmountRaw);
-                  
-                  if (cleanedAmountRaw.includes(',') && cleanedAmountRaw.includes('.')) {
-                      if (cleanedAmountRaw.lastIndexOf(',') > cleanedAmountRaw.lastIndexOf('.')) {
-                         val = parseFloat(cleanedAmountRaw.replace(/\./g, "").replace(",", "."));
-                      } else {
-                         val = parseFloat(cleanedAmountRaw.replace(/,/g, ""));
-                      }
-                  } else if (cleanedAmountRaw.includes(',')) {
-                      val = parseFloat(cleanedAmountRaw.replace(",", "."));
-                  }
-
-                  const description = columnsToProcess.slice(1, amountCol).join(" ").replace(/"/g, "").trim();
-                  
-                  extractedLines.push({
-                    id: extractedLines.length + 1,
-                    date: columnsToProcess[0].replace(/"/g, '').trim(),
-                    description: description || "Movimentação Bancária",
-                    amount: val,
-                    status: "calculando",
-                    suggestion: "",
-                    reason: ""
-                  });
-                }
-              }
-            }
-          }
-
-          if (extractedLines.length === 0) {
-            toast.warning("Não foram encontrados dados compatíveis no ficheiro. A IA necessita de Data, Descrição e Valor (crédito/débito).");
-            setStatementFileName(null);
-            setReconciliationStatus("pending");
-            return;
-          }
-
-          // Conciliação IA
-          let balanceDiff = 0;
-          const processedLines = extractedLines.map(line => {
-             const absAmount = Math.abs(line.amount);
-             // Tentar encontrar transações c/ msm valor no sistema ERP
-             const match = transactions.find(t => Math.abs(t.amount - absAmount) < 2);
-             
-             if (match) {
-                 return {
-                    ...line,
-                    status: "conciliado",
-                    suggestion: `Correspondência exata: ${match.description}`,
-                    reason: ""
-                 };
-             } else {
-                 balanceDiff += line.amount;
-                 return {
-                    ...line,
-                    status: line.amount < 0 ? "divergente" : "suspeito",
-                    suggestion: line.amount < 0 ? "Despesa por registar" : "Receita não registada",
-                    reason: "Sem contrapartida"
-                 };
-             }
-          });
-
-          setImportedLines(processedLines);
-          setReconciliationStatus("unmatched"); // Força análise final a ser acionada pelo user se houver diff
-
-          if (statementBalance === "") {
-             setStatementBalance(systemBalance + balanceDiff); // Estimar saldo baseado no offset
-          }
-
-        } catch (error) {
-           console.error("Erro ao analisar extrato", error);
-           setReconciliationStatus("pending");
+      try {
+        const extractedLines = parseBankStatementText(text);
+        if (extractedLines.length === 0) {
+          toast.warning("Não foram encontrados movimentos com data, descrição e valor reconhecíveis.");
+          setStatementFileName(null);
+          setImportedAccountId("");
+          setReconciliationStatus("pending");
+          return;
         }
-      }, 1500);
+        const accountTransactions = transactions.filter((transaction) => transaction.accountId === accountIdForImport);
+        const processedLines = matchBankStatementLines(extractedLines, accountTransactions);
+        setImportedAccountId(accountIdForImport);
+        setImportedLines(processedLines);
+        setReconciliationStatus(processedLines.every((line) => line.status === "conciliado") ? "matched" : "unmatched");
+      } catch (error) {
+        console.error("Erro ao interpretar extrato bancário", error);
+        toast.error("Não foi possível interpretar este extrato. Verifique o formato do ficheiro.");
+        setImportedAccountId("");
+        setReconciliationStatus("pending");
+      }
     };
 
-    if (file.name.endsWith('.csv') || file.name.endsWith('.txt')) {
+    if (file.name.toLowerCase().endsWith('.csv') || file.name.toLowerCase().endsWith('.txt')) {
        const reader = new FileReader();
-       reader.onload = async (event) => {
+       reader.onload = (event) => {
          const text = event.target?.result as string;
          if (text) processContent(text);
        };
@@ -240,7 +179,7 @@ export function BankReconciliation({
          toast.error("Não foi possível carregar o módulo Excel.");
          setReconciliationStatus("pending");
        }
-    } else if (file.name.endsWith('.pdf')) {
+    } else if (file.name.toLowerCase().endsWith('.pdf')) {
        try {
          const pdfjsLib = await import('pdfjs-dist');
          
@@ -321,28 +260,136 @@ export function BankReconciliation({
 
 
   const handleSimulateReconciliation = () => {
-    if (!statementFileName) {
-      toast.warning(
-        "Por favor, importe um extrato bancário (Excel, CSV ou PDF) antes de conciliar.",
-      );
+    if (!statementFileName || importedLines.length === 0) {
+      toast.warning("Importe um extrato válido antes de validar a conciliação.");
       return;
     }
-
     if (statementBalance === "") {
-      toast.warning(
-        "Por favor, introduza o saldo do extrato bancário para prosseguir com a conciliação.",
-      );
+      toast.warning("Introduza o saldo final indicado no extrato bancário.");
+      return;
+    }
+    const balanceMatches = Math.abs(systemBalance - Number(statementBalance)) <= 0.01;
+    const allLinesMatched = importedLines.every((line) => line.status === "conciliado");
+    setReconciliationStatus(balanceMatches && allLinesMatched ? "matched" : "unmatched");
+  };
+
+  const handleManualMatch = (lineId: number | string, transactionId: string) => {
+    const transaction = transactions.find((item) =>
+      item.id === transactionId && item.accountId === selectedAccountId
+    );
+    if (!transaction) {
+      toast.error("O movimento selecionado não pertence à conta bancária em conciliação.");
+      return;
+    }
+    const alreadyUsed = importedLines.some((line: any) =>
+      String(line.id) !== String(lineId) && line.matchedTransactionId === transactionId
+    );
+    if (alreadyUsed) {
+      toast.warning("Este movimento do ERP já foi associado a outra linha do extrato.");
+      return;
+    }
+    setImportedLines((current: any[]) => current.map((line) =>
+      String(line.id) === String(lineId)
+        ? {
+            ...line,
+            status: "conciliado",
+            suggestion: "Correspondência confirmada manualmente",
+            reason: "Associação confirmada pelo utilizador",
+            matchedTransactionId: transaction.id,
+            matchedTransactionDescription: transaction.description,
+          }
+        : line
+    ));
+  };
+
+  const handleSaveReconciliation = async () => {
+    if (!auth.currentUser) {
+      toast.error("A sessão expirou. Inicie sessão novamente.");
+      return;
+    }
+    if (!companyId.trim() || !selectedAccount || !statementFileHash || importedAccountId !== selectedAccountId || importedLines.length === 0 || statementBalance === "") {
+      toast.warning("Selecione a conta bancária, importe o extrato e indique o saldo final antes de guardar.");
       return;
     }
 
-    setReconciliationStatus("analyzing");
-    setTimeout(() => {
-      if (Number(statementBalance) === systemBalance) {
-        setReconciliationStatus("matched");
-      } else {
-        setReconciliationStatus("unmatched");
+    setIsSaving(true);
+    try {
+      const reconciliationId = `${companyId}_${selectedAccount.id}_${statementFileHash}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+      const reconciliationRef = doc(db, "bank_reconciliations", reconciliationId);
+      const matchedCount = importedLines.filter((line) => line.status === "conciliado").length;
+      const ambiguousCount = importedLines.filter((line) => line.status === "suspeito").length;
+      const unmatchedCount = importedLines.length - matchedCount;
+
+      const existingStatus = await runTransaction(db, async (transaction) => {
+        const existing = await transaction.get(reconciliationRef);
+        if (existing.exists()) {
+          const data = existing.data();
+          if (data.fileHash !== statementFileHash || data.accountId !== selectedAccount.id) {
+            throw new Error("Conflito de identificador do extrato. Contacte o suporte.");
+          }
+          return data.status as string;
+        }
+        transaction.set(reconciliationRef, {
+          companyId,
+          ...(branchId ? { branchId } : {}),
+          accountId: selectedAccount.id,
+          accountName: selectedAccount.name,
+          bankName: bankDetected || selectedAccount.bankName || "Banco",
+          fileName: statementFileName,
+          fileHash: statementFileHash,
+          statementBalance: Number(statementBalance),
+          systemBalance,
+          balanceDifference: Math.round((Number(statementBalance) - systemBalance) * 100) / 100,
+          totalLines: importedLines.length,
+          matchedLines: matchedCount,
+          unmatchedLines: unmatchedCount,
+          ambiguousLines: ambiguousCount,
+          status: "processing",
+          createdAt: serverTimestamp(),
+          createdByUid: auth.currentUser!.uid,
+          createdByName: auth.currentUser!.displayName || auth.currentUser!.email || "Utilizador",
+        });
+        return "processing";
+      });
+
+      if (existingStatus === "saved") {
+        toast.info("Este extrato já foi guardado anteriormente para esta conta.");
+        return;
       }
-    }, 1500);
+
+      for (let offset = 0; offset < importedLines.length; offset += 450) {
+        const batch = writeBatch(db);
+        const chunk = importedLines.slice(offset, offset + 450);
+        chunk.forEach((line: any, index: number) => {
+          const lineId = String(offset + index + 1).padStart(6, "0");
+          const lineRef = doc(db, "bank_reconciliations", reconciliationId, "lines", lineId);
+          batch.set(lineRef, {
+            lineNumber: offset + index + 1,
+            date: String(line.date || ""),
+            description: String(line.description || ""),
+            amount: Number(line.amount) || 0,
+            status: String(line.status || "suspeito"),
+            suggestion: String(line.suggestion || ""),
+            reason: String(line.reason || ""),
+            matchedTransactionId: line.matchedTransactionId || null,
+            matchedTransactionDescription: line.matchedTransactionDescription || null,
+            candidateTransactionIds: line.candidateTransactionIds || [],
+          });
+        });
+        await batch.commit();
+      }
+
+      await updateDoc(reconciliationRef, {
+        status: "saved",
+        savedAt: serverTimestamp(),
+      });
+      toast.success("Conciliação guardada no histórico de auditoria. Os movimentos e saldos não foram alterados.");
+    } catch (error: any) {
+      console.error("Erro ao guardar conciliação bancária", error);
+      toast.error(error?.message || "Não foi possível guardar a conciliação.");
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const currentDiff =
@@ -359,11 +406,11 @@ export function BankReconciliation({
               Reconciliação Inteligente
             </h2>
             <span className="px-2 py-0.5 bg-gradient-to-r from-brand-500 to-indigo-500 text-white text-[9px] font-black uppercase tracking-wider rounded-full shadow-lg shadow-brand-500/20 flex items-center gap-1">
-              <BrainCircuit size={10} /> IA ERP
+              <Shield size={10} /> AUDITORIA ERP
             </span>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider">
-            Centro neuro-financeiro de deteção e auditoria bancária
+            Importação e correspondência auditável de extratos bancários
           </p>
         </div>
         <div className="flex gap-2">
@@ -371,7 +418,7 @@ export function BankReconciliation({
             onClick={() => setShowAiAnalysis(!showAiAnalysis)}
             className="flex items-center gap-2 px-4 py-2.5 bg-indigo-50 dark:bg-indigo-900/20 text-indigo-600 dark:text-indigo-400 rounded-xl text-xs font-black uppercase tracking-wider hover:bg-indigo-100 transition-colors border border-indigo-100 dark:border-indigo-800"
           >
-            <BrainCircuit size={16} /> Painel IA
+            <Shield size={16} /> Painel de Auditoria
           </button>
           <button className="flex items-center gap-2 px-4 py-2.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-black uppercase tracking-wider hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">
             <Download size={16} /> Exportar
@@ -624,6 +671,30 @@ export function BankReconciliation({
           </div>
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full md:w-auto mt-4 md:mt-0">
+            <select
+              value={selectedAccountId}
+              onChange={(e) => {
+                setSelectedAccountId(e.target.value);
+                setImportedAccountId("");
+                setStatementFileName(null);
+                setStatementFileHash("");
+                setImportedLines([]);
+                setStatementBalance("");
+                setReconciliationStatus("pending");
+              }}
+              className="px-3 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold"
+              aria-label="Conta bancária a conciliar"
+            >
+              <option value="">Selecionar conta bancária</option>
+              {selectableAccounts.map((account) => (
+                <option key={account.id} value={account.id}>{account.name}</option>
+              ))}
+            </select>
+            {selectableAccounts.length === 0 && (
+              <span className="text-[10px] font-bold text-amber-600">
+                Cadastre uma conta bancária/empresarial ativa antes de conciliar.
+              </span>
+            )}
             <label className="flex-1 sm:flex-none cursor-pointer flex items-center justify-center gap-2 px-6 py-3.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 rounded-2xl text-[11px] font-black uppercase tracking-wider hover:bg-slate-100 dark:hover:bg-slate-800 transition-all shadow-sm">
               <UploadCloud size={18} />
               <span className="truncate max-w-[150px]">
@@ -636,11 +707,20 @@ export function BankReconciliation({
                 onChange={handleFileUpload}
               />
             </label>
+            <input
+              type="number"
+              step="0.01"
+              value={statementBalance}
+              onChange={(e) => setStatementBalance(e.target.value === "" ? "" : Number(e.target.value))}
+              placeholder="Saldo final do extrato"
+              className="w-full sm:w-44 px-3 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold"
+              aria-label="Saldo final do extrato bancário"
+            />
             <button
               onClick={handleSimulateReconciliation}
               className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-8 py-3.5 bg-brand-500 text-white rounded-2xl text-[11px] font-black uppercase tracking-wider hover:bg-brand-600 hover:-translate-y-0.5 transition-all shadow-xl shadow-brand-500/30"
             >
-              <Cpu size={16} /> Processar IA
+              <Cpu size={16} /> Validar conciliação
             </button>
           </div>
         </div>
@@ -665,7 +745,7 @@ export function BankReconciliation({
                     <BrainCircuit className="text-indigo-500" size={36} />
                   </div>
                   <h3 className="text-xl font-black text-slate-900 dark:text-white tracking-tight mb-2">
-                    A Executar OCR Financeiro
+                    A processar extrato bancário
                   </h3>
                   <p className="text-slate-500 text-sm font-medium">
                     Extraindo dados, limpando descrições sujas e a calcular
@@ -712,7 +792,7 @@ export function BankReconciliation({
                 <div className="flex items-center gap-2">
                   <div className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 rounded-xl text-[10px] font-black uppercase tracking-wider text-slate-500 flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0 animate-pulse"></span>{" "}
-                    Análise IA Ocupada
+                    Correspondência automática
                   </div>
                   <div className="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
                     <button className="p-1.5 bg-white dark:bg-slate-700 rounded-lg shadow-sm text-slate-700 dark:text-white">
@@ -802,6 +882,24 @@ export function BankReconciliation({
                                 Divergência: {line.reason}
                               </p>
                             )}
+                            {line.candidateTransactionIds?.length > 0 && line.status !== "conciliado" && (
+                              <select
+                                value=""
+                                onChange={(event) => handleManualMatch(line.id, event.target.value)}
+                                className="mt-2 w-full rounded-lg border border-amber-200 bg-white px-2 py-2 text-[10px] font-bold text-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                                aria-label="Selecionar movimento do ERP para correspondência manual"
+                              >
+                                <option value="">Selecionar movimento ERP...</option>
+                                {line.candidateTransactionIds.map((candidateId: string) => {
+                                  const candidate = transactions.find((item) => item.id === candidateId);
+                                  return candidate ? (
+                                    <option key={candidateId} value={candidateId}>
+                                      {candidate.date} · {candidate.description} · {Number(candidate.amount).toLocaleString("pt-AO")} Kz
+                                    </option>
+                                  ) : null;
+                                })}
+                              </select>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -809,6 +907,21 @@ export function BankReconciliation({
                   </tbody>
                 </table>
               </div>
+              {importedLines.length > 0 && (
+                <div className="mt-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-t border-slate-100 dark:border-slate-700 pt-4">
+                  <p className="text-xs text-slate-500">
+                    {importedLines.filter((line: any) => line.status === "conciliado").length} de {importedLines.length} movimentos correspondidos. Guardar cria um registo de auditoria, sem alterar os movimentos nem os saldos.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleSaveReconciliation}
+                    disabled={isSaving || !companyId.trim() || !selectedAccount || !statementFileHash || importedAccountId !== selectedAccountId || statementBalance === ""}
+                    className="px-5 py-3 rounded-xl bg-slate-900 text-white text-xs font-black uppercase tracking-wider disabled:opacity-50"
+                  >
+                    {isSaving ? "A guardar auditoria..." : "Guardar no histórico"}
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

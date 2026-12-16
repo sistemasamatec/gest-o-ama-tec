@@ -5131,6 +5131,9 @@ export function FinanceView({
           transactions={transactions}
           invoices={invoices}
           bankBalance={bankBalance}
+          accounts={financialAccounts || []}
+          companyId={companyInfo.companyId || ""}
+          branchId={branchId}
         />
       ) : activeSubTab === "audit" ? (
         <section className="space-y-6">
