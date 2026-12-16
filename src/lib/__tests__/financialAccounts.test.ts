@@ -458,3 +458,29 @@ describe('transaction reversal accounting', () => {
     expect(balances[account.id].totalExpense).toBe(0);
   });
 });
+
+
+describe('income cancellation balance regression', () => {
+  it('removes only the exact original income amount instead of adding an estorno', () => {
+    const account: FinancialAccount = {
+      id: 'conta_gestao_operacional', name: 'Conta de Gestão Operacional',
+      type: 'gestao_operacional', currency: 'AOA', status: 'active',
+      openingBalance: 100000, currentBalance: 150000, isInternal: true,
+    };
+    const postedIncome = {
+      id: 'income-errado', type: 'income' as const, amount: 50000,
+      date: '2026-12-16', category: 'Recebimento', description: 'Receita lançada por engano',
+      status: 'completed' as const, accountId: account.id,
+    };
+    const beforeCancellation = calculateAccountBalances([account], [postedIncome]);
+    expect(beforeCancellation[account.id].balance).toBe(150000);
+
+    const cancelledIncome = {
+      ...postedIncome, status: 'anulado' as const, reversed: true,
+      reversalReason: 'Valor lançado incorretamente',
+    };
+    const afterCancellation = calculateAccountBalances([account], [cancelledIncome]);
+    expect(afterCancellation[account.id].balance).toBe(100000);
+    expect(getTransactionReversalDetails(postedIncome).accountBalanceDelta).toBe(-50000);
+  });
+});
