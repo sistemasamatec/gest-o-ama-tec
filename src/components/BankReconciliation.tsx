@@ -48,6 +48,7 @@ export function BankReconciliation({
 }: BankReconciliationProps) {
   const [statementOpeningBalance, setStatementOpeningBalance] = useState<number | "">("");
   const [statementBalance, setStatementBalance] = useState<number | "">("");
+  const [statementStartDateInput, setStatementStartDateInput] = useState("");
   const [statementEndDateInput, setStatementEndDateInput] = useState("");
   const [historyItems, setHistoryItems] = useState<any[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -76,8 +77,9 @@ export function BankReconciliation({
   const selectedAccount = selectableAccounts.find((account) => account.id === selectedAccountId);
   const accountTransactions = transactions.filter((transaction) => transaction.accountId === selectedAccountId);
   const statementDates = importedLines.map((line) => String(line.date || "")).filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date)).sort();
-  const statementStartDate = statementDates[0] || "";
+  const statementStartDate = statementStartDateInput;
   const statementEndDate = statementEndDateInput;
+  const allLinesWithinStatementPeriod = Boolean(statementStartDate && statementEndDate) && importedLines.every((line) => String(line.date || "") >= statementStartDate && String(line.date || "") <= statementEndDate);
   const historicalBalance = selectedAccount ? calculateAccountBalanceAtDate(selectedAccount, accountTransactions, statementEndDate) : null;
   const ledgerIsComplete = historicalBalance?.ledgerIsComplete === true;
   const ledgerBalanceAtStatementEnd = historicalBalance?.balance ?? null;
@@ -144,6 +146,7 @@ export function BankReconciliation({
     setImportedLines([]);
     setStatementOpeningBalance("");
     setStatementBalance("");
+    setStatementStartDateInput("");
     setStatementEndDateInput("");
     setReconciliationStatus("analyzing");
     try {
@@ -311,7 +314,7 @@ export function BankReconciliation({
     if (statementOpeningBalance === "" || statementBalance === "") {
       toast.warning("Introduza o saldo inicial e o saldo final do extrato."); return;
     }
-    if (!statementStartDate || !statementEndDate) {
+    if (!statementStartDate || !statementEndDate || !allLinesWithinStatementPeriod) {
       toast.warning("Não foi possível determinar o período do extrato pelas datas dos movimentos."); return;
     }
     if (!ledgerIsComplete || ledgerBalanceAtStatementEnd === null) {
@@ -366,7 +369,7 @@ export function BankReconciliation({
       ? Math.round((Number(statementBalance) - ledgerBalanceAtStatementEnd) * 100) / 100 : null;
     if (!companyId.trim() || !selectedAccount || !statementFileHash || importedAccountId !== selectedAccountId ||
         importedLines.length === 0 || statementOpeningBalance === "" || statementBalance === "" ||
-        !statementStartDate || !statementEndDate || !ledgerIsComplete || ledgerBalanceAtStatementEnd === null ||
+        !statementStartDate || !statementEndDate || !allLinesWithinStatementPeriod || !ledgerIsComplete || ledgerBalanceAtStatementEnd === null ||
         Math.abs(statementArithmeticDifference ?? 1) > 0.01 || Math.abs(ledgerDifference ?? 1) > 0.01 ||
         !importedLines.every((line) => line.status === "conciliado")) {
       toast.warning("Só pode guardar depois de validar o período, os saldos inicial/final, a integridade do livro e todas as correspondências."); return;
@@ -771,7 +774,8 @@ export function BankReconciliation({
                 setImportedLines([]);
                 setStatementOpeningBalance("");
                 setStatementBalance("");
-                setStatementEndDateInput("");
+                setStatementStartDateInput("");
+    setStatementEndDateInput("");
                 setExpandedHistoryId(null);
                 setReconciliationStatus("pending");
               }}
@@ -800,6 +804,12 @@ export function BankReconciliation({
                 onChange={handleFileUpload}
               />
             </label>
+            <input
+              type="date" value={statementStartDateInput}
+              onChange={(e) => setStatementStartDateInput(e.target.value)}
+              aria-label="Data inicial do período do extrato"
+              className="w-full sm:w-40 px-3 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold"
+            />
             <input
               type="date" value={statementEndDateInput}
               onChange={(e) => setStatementEndDateInput(e.target.value)}
