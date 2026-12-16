@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   calculateAccountBalances,
+  getTransactionReversalDetails,
   isValidTransaction,
   isTransactionReversal,
   isTransactionCancelledOrReversed,
@@ -404,3 +405,34 @@ describe('isTransactionReversal / isTransactionCancelledOrReversed / isValidTran
   });
 });
 
+
+
+describe('transaction reversal accounting', () => {
+  it('reverses expenses as positive income and restores the account balance', () => {
+    expect(getTransactionReversalDetails({ type: 'expense', amount: -25000 })).toEqual({
+      reversalType: 'income', amount: 25000, accountBalanceDelta: 25000,
+    });
+    expect(getTransactionReversalDetails({ type: 'despesa', amount: 25000 })).toEqual({
+      reversalType: 'income', amount: 25000, accountBalanceDelta: 25000,
+    });
+  });
+
+  it('reverses income as an expense and reduces the account balance', () => {
+    expect(getTransactionReversalDetails({ type: 'income', amount: 50000 })).toEqual({
+      reversalType: 'expense', amount: 50000, accountBalanceDelta: -50000,
+    });
+    expect(getTransactionReversalDetails({ type: 'receita', amount: 50000 })).toEqual({
+      reversalType: 'expense', amount: 50000, accountBalanceDelta: -50000,
+    });
+  });
+
+  it('refuses to reverse a single leg of an internal transfer', () => {
+    expect(() => getTransactionReversalDetails({ type: 'transfer_out', amount: -10000 }))
+      .toThrow(/Transferências internas/);
+  });
+
+  it('rejects zero-value transactions', () => {
+    expect(() => getTransactionReversalDetails({ type: 'expense', amount: 0 }))
+      .toThrow(/valor válido/);
+  });
+});
