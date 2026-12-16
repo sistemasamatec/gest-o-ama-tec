@@ -237,6 +237,7 @@ export interface ReverseFinancialTransactionOptions {
   branchId?: string;
   description?: string;
   extraData?: Record<string, unknown>;
+  persistAccountBalance?: boolean;
 }
 
 /**
@@ -270,7 +271,9 @@ export async function reverseFinancialTransaction(
     const details = getTransactionReversalDetails(original);
     const accountId = original.accountId || getAccountIdForPaymentMethod(original.paymentMethod);
     const accountRef = doc(db, "financial_accounts", accountId);
-    const accountSnap = await firestoreTransaction.get(accountRef);
+    const accountSnap = options.persistAccountBalance === false
+      ? null
+      : await firestoreTransaction.get(accountRef);
 
     const reversal: Record<string, unknown> = {
       ...options.extraData,
@@ -309,7 +312,7 @@ export async function reverseFinancialTransaction(
       updatedAt: serverTimestamp(),
     });
 
-    if (accountSnap.exists()) {
+    if (accountSnap?.exists()) {
       const accountData = accountSnap.data();
       const currentBalance = Number(accountData.currentBalance ?? accountData.openingBalance ?? 0) || 0;
       const nextBalance = Math.round((currentBalance + details.accountBalanceDelta) * 100) / 100;
