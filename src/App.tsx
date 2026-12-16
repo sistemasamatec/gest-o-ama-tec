@@ -5946,6 +5946,12 @@ function App() {
           return;
         }
 
+        if (tx.isInternalTransfer || tx.type === "transfer_in" || tx.type === "transfer_out") {
+          showToast("Esta é uma transferência interna. Estorne a transferência completa pelas duas contas; não elimine apenas um dos movimentos.", "error");
+          handleBack();
+          return;
+        }
+
         const alreadyHasReversal = transactions.some(
           (other) =>
             other.id !== tx.id &&
