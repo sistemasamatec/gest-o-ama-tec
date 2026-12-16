@@ -25,9 +25,9 @@ import {
   List,
 } from "lucide-react";
 import { Transaction, Invoice, FinancialAccount } from "../types";
-import { matchBankStatementLines, parseBankStatementText } from "../lib/bankReconciliation";
+import { calculateAccountBalanceAtDate, matchBankStatementLines, parseBankStatementText } from "../lib/bankReconciliation";
 import { auth, db } from "../firebase";
-import { doc, runTransaction, serverTimestamp, writeBatch, updateDoc } from "firebase/firestore";
+import { collection, doc, getDocs, query, runTransaction, serverTimestamp, writeBatch, updateDoc, where } from "firebase/firestore";
 
 interface BankReconciliationProps {
   transactions: Transaction[];
@@ -46,7 +46,12 @@ export function BankReconciliation({
   companyId,
   branchId,
 }: BankReconciliationProps) {
+  const [statementOpeningBalance, setStatementOpeningBalance] = useState<number | "">("");
   const [statementBalance, setStatementBalance] = useState<number | "">("");
+  const [historyItems, setHistoryItems] = useState<any[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null);
+  const [historyLines, setHistoryLines] = useState<Record<string, any[]>>({});
   const [statementFileName, setStatementFileName] = useState<string | null>(
     null,
   );
@@ -68,13 +73,49 @@ export function BankReconciliation({
     (account.type === "banco" || account.type === "empresarial")
   );
   const selectedAccount = selectableAccounts.find((account) => account.id === selectedAccountId);
-  const systemBalance = selectedAccount ? Number(selectedAccount.currentBalance) || 0 : bankBalance;
+  const accountTransactions = transactions.filter((transaction) => transaction.accountId === selectedAccountId);
+  const statementDates = importedLines.map((line) => String(line.date || "")).filter((date) => /^\\d{4}-\\d{2}-\\d{2}$/.test(date)).sort();
+  const statementStartDate = statementDates[0] || "";
+  const statementEndDate = statementDates[statementDates.length - 1] || "";
+  const historicalBalance = selectedAccount ? calculateAccountBalanceAtDate(selectedAccount, accountTransactions, statementEndDate) : null;
+  const ledgerIsComplete = historicalBalance?.ledgerIsComplete === true;
+  const ledgerBalanceAtStatementEnd = historicalBalance?.balance ?? null;
+  const systemBalance = ledgerBalanceAtStatementEnd ?? (selectedAccount ? Number(selectedAccount.currentBalance) || 0 : bankBalance);
 
   useEffect(() => {
     if (!selectedAccountId && selectableAccounts.length > 0) {
       setSelectedAccountId(selectableAccounts[0].id);
     }
   }, [selectedAccountId, selectableAccounts]);
+
+  useEffect(() => { void refreshHistory(); }, [companyId, selectedAccountId]);
+
+  const refreshHistory = async () => {
+    if (!companyId.trim() || !auth.currentUser) { setHistoryItems([]); return; }
+    setHistoryLoading(true);
+    try {
+      const snapshot = await getDocs(query(collection(db, "bank_reconciliations"), where("companyId", "==", companyId)));
+      const items = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+      items.sort((a: any, b: any) => (b.savedAt?.toMillis?.() ?? b.createdAt?.toMillis?.() ?? 0) - (a.savedAt?.toMillis?.() ?? a.createdAt?.toMillis?.() ?? 0));
+      setHistoryItems(items);
+    } catch (error) {
+      console.error("Erro ao carregar histórico de reconciliações", error);
+      toast.error("Não foi possível carregar o histórico. Verifique as permissões financeiras.");
+    } finally { setHistoryLoading(false); }
+  };
+
+  const toggleHistoryDetails = async (id: string) => {
+    if (expandedHistoryId === id) { setExpandedHistoryId(null); return; }
+    setExpandedHistoryId(id);
+    if (historyLines[id]) return;
+    try {
+      const snapshot = await getDocs(collection(db, "bank_reconciliations", id, "lines"));
+      setHistoryLines((current) => ({ ...current, [id]: snapshot.docs.map((item) => item.data()).sort((a: any, b: any) => a.lineNumber - b.lineNumber) }));
+    } catch (error) {
+      console.error("Erro ao consultar linhas da reconciliação", error);
+      toast.error("Não foi possível consultar as linhas deste extrato.");
+    }
+  };
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
@@ -100,6 +141,7 @@ export function BankReconciliation({
     setStatementFileHash("");
     setStatementFileName(file.name);
     setImportedLines([]);
+    setStatementOpeningBalance("");
     setStatementBalance("");
     setReconciliationStatus("analyzing");
     try {
@@ -264,13 +306,21 @@ export function BankReconciliation({
       toast.warning("Importe um extrato válido antes de validar a conciliação.");
       return;
     }
-    if (statementBalance === "") {
-      toast.warning("Introduza o saldo final indicado no extrato bancário.");
-      return;
+    if (statementOpeningBalance === "" || statementBalance === "") {
+      toast.warning("Introduza o saldo inicial e o saldo final do extrato."); return;
     }
-    const balanceMatches = Math.abs(systemBalance - Number(statementBalance)) <= 0.01;
+    if (!statementStartDate || !statementEndDate) {
+      toast.warning("Não foi possível determinar o período do extrato pelas datas dos movimentos."); return;
+    }
+    if (!ledgerIsComplete || ledgerBalanceAtStatementEnd === null) {
+      toast.error("O saldo histórico do ERP não pode ser calculado com segurança. Verifique se o saldo de abertura e todos os movimentos da conta estão carregados e fecham com o saldo atual.");
+      setReconciliationStatus("unmatched"); return;
+    }
+    const movementTotal = importedLines.reduce((total, line) => total + (Number(line.amount) || 0), 0);
+    const arithmeticDifference = Number(statementOpeningBalance) + movementTotal - Number(statementBalance);
+    const ledgerDifference = Number(statementBalance) - ledgerBalanceAtStatementEnd;
     const allLinesMatched = importedLines.every((line) => line.status === "conciliado");
-    setReconciliationStatus(balanceMatches && allLinesMatched ? "matched" : "unmatched");
+    setReconciliationStatus(Math.abs(arithmeticDifference) <= 0.01 && Math.abs(ledgerDifference) <= 0.01 && allLinesMatched ? "matched" : "unmatched");
   };
 
   const handleManualMatch = (lineId: number | string, transactionId: string) => {
@@ -307,9 +357,17 @@ export function BankReconciliation({
       toast.error("A sessão expirou. Inicie sessão novamente.");
       return;
     }
-    if (!companyId.trim() || !selectedAccount || !statementFileHash || importedAccountId !== selectedAccountId || importedLines.length === 0 || statementBalance === "") {
-      toast.warning("Selecione a conta bancária, importe o extrato e indique o saldo final antes de guardar.");
-      return;
+    const statementMovementTotal = importedLines.reduce((total, line) => total + (Number(line.amount) || 0), 0);
+    const statementArithmeticDifference = statementOpeningBalance !== "" && statementBalance !== ""
+      ? Math.round((Number(statementOpeningBalance) + statementMovementTotal - Number(statementBalance)) * 100) / 100 : null;
+    const ledgerDifference = ledgerBalanceAtStatementEnd !== null && statementBalance !== ""
+      ? Math.round((Number(statementBalance) - ledgerBalanceAtStatementEnd) * 100) / 100 : null;
+    if (!companyId.trim() || !selectedAccount || !statementFileHash || importedAccountId !== selectedAccountId ||
+        importedLines.length === 0 || statementOpeningBalance === "" || statementBalance === "" ||
+        !statementStartDate || !statementEndDate || !ledgerIsComplete || ledgerBalanceAtStatementEnd === null ||
+        Math.abs(statementArithmeticDifference ?? 1) > 0.01 || Math.abs(ledgerDifference ?? 1) > 0.01 ||
+        !importedLines.every((line) => line.status === "conciliado")) {
+      toast.warning("Só pode guardar depois de validar o período, os saldos inicial/final, a integridade do livro e todas as correspondências."); return;
     }
 
     setIsSaving(true);
@@ -337,9 +395,16 @@ export function BankReconciliation({
           bankName: bankDetected || selectedAccount.bankName || "Banco",
           fileName: statementFileName,
           fileHash: statementFileHash,
+          statementOpeningBalance: Number(statementOpeningBalance),
           statementBalance: Number(statementBalance),
-          systemBalance,
-          balanceDifference: Math.round((Number(statementBalance) - systemBalance) * 100) / 100,
+          statementMovementTotal: Math.round(statementMovementTotal * 100) / 100,
+          statementArithmeticDifference,
+          periodStartDate: statementStartDate,
+          periodEndDate: statementEndDate,
+          systemBalance: Number(ledgerBalanceAtStatementEnd),
+          ledgerBalanceAtEnd: Number(ledgerBalanceAtStatementEnd),
+          ledgerDifference: Number(ledgerDifference),
+          balanceDifference: Number(ledgerDifference),
           totalLines: importedLines.length,
           matchedLines: matchedCount,
           unmatchedLines: unmatchedCount,
@@ -384,6 +449,7 @@ export function BankReconciliation({
         savedAt: serverTimestamp(),
       });
       toast.success("Conciliação guardada no histórico de auditoria. Os movimentos e saldos não foram alterados.");
+      await refreshHistory();
     } catch (error: any) {
       console.error("Erro ao guardar conciliação bancária", error);
       toast.error(error?.message || "Não foi possível guardar a conciliação.");
@@ -392,10 +458,12 @@ export function BankReconciliation({
     }
   };
 
-  const currentDiff =
-    statementBalance !== ""
-      ? Math.abs(systemBalance - Number(statementBalance))
-      : 0;
+  const movementTotalForView = importedLines.reduce((total, line) => total + (Number(line.amount) || 0), 0);
+  const arithmeticDifferenceForView = statementOpeningBalance !== "" && statementBalance !== ""
+    ? Number(statementOpeningBalance) + movementTotalForView - Number(statementBalance) : 0;
+  const ledgerDifferenceForView = ledgerBalanceAtStatementEnd !== null && statementBalance !== ""
+    ? Number(statementBalance) - ledgerBalanceAtStatementEnd : 0;
+  const currentDiff = Math.max(Math.abs(arithmeticDifferenceForView), Math.abs(ledgerDifferenceForView));
 
   return (
     <section className="space-y-6">
@@ -424,6 +492,26 @@ export function BankReconciliation({
             <Download size={16} /> Exportar
           </button>
         </div>
+      </div>
+
+      <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><h3 className="text-sm font-black uppercase tracking-wide text-slate-900 dark:text-white">Histórico de extratos conciliados</h3><p className="text-xs text-slate-500 mt-1">Consulta de auditoria; não altera movimentos nem saldos.</p></div>
+          <button type="button" onClick={() => void refreshHistory()} disabled={historyLoading} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-bold disabled:opacity-50">{historyLoading ? "A atualizar..." : "Atualizar histórico"}</button>
+        </div>
+        {historyLoading && historyItems.length === 0 ? <p className="text-xs text-slate-500">A carregar histórico...</p> :
+          historyItems.filter((item) => !selectedAccountId || item.accountId === selectedAccountId).length === 0 ? <p className="text-xs text-slate-500">Ainda não existem extratos guardados para esta conta.</p> :
+          <div className="space-y-2">{historyItems.filter((item) => !selectedAccountId || item.accountId === selectedAccountId).map((item) => (
+            <div key={item.id} className="border border-slate-100 dark:border-slate-700 rounded-xl overflow-hidden">
+              <button type="button" onClick={() => void toggleHistoryDetails(item.id)} className="w-full text-left p-3 flex flex-wrap items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-900/40">
+                <span className="min-w-0"><span className="block text-xs font-bold text-slate-900 dark:text-white truncate">{item.fileName || "Extrato bancário"} · {item.accountName || item.accountId}</span><span className="block text-[10px] text-slate-500 mt-1">{item.periodStartDate || "—"} a {item.periodEndDate || "—"} · {item.totalLines || 0} movimentos · {item.status === "saved" ? "Guardado" : item.status}</span></span>
+                <span className="text-right"><span className="block text-xs font-black tabular-nums">{Number(item.statementBalance || 0).toLocaleString("pt-AO")} Kz</span><span className={`block text-[10px] font-bold ${Math.abs(Number(item.balanceDifference || 0)) <= 0.01 ? "text-emerald-600" : "text-amber-600"}`}>Diferença: {Number(item.balanceDifference || 0).toLocaleString("pt-AO")} Kz</span></span>
+              </button>
+              {expandedHistoryId === item.id && <div className="border-t border-slate-100 dark:border-slate-700 p-3 space-y-2">
+                {!historyLines[item.id] ? <p className="text-xs text-slate-500">A carregar linhas...</p> : historyLines[item.id].map((line: any) => <div key={line.lineNumber} className="flex flex-wrap justify-between gap-2 text-xs"><span className="text-slate-500">{line.date} · {line.description}</span><span className="font-bold tabular-nums">{Number(line.amount || 0).toLocaleString("pt-AO")} Kz · {line.status}</span></div>)}
+              </div>}
+            </div>
+          ))}</div>}
       </div>
 
       {showAiAnalysis && (
@@ -708,12 +796,15 @@ export function BankReconciliation({
               />
             </label>
             <input
-              type="number"
-              step="0.01"
-              value={statementBalance}
+              type="number" step="0.01" value={statementOpeningBalance}
+              onChange={(e) => setStatementOpeningBalance(e.target.value === "" ? "" : Number(e.target.value))}
+              placeholder="Saldo inicial" className="w-full sm:w-40 px-3 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold"
+              aria-label="Saldo inicial do extrato bancário"
+            />
+            <input
+              type="number" step="0.01" value={statementBalance}
               onChange={(e) => setStatementBalance(e.target.value === "" ? "" : Number(e.target.value))}
-              placeholder="Saldo final do extrato"
-              className="w-full sm:w-44 px-3 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold"
+              placeholder="Saldo final" className="w-full sm:w-40 px-3 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold"
               aria-label="Saldo final do extrato bancário"
             />
             <button
@@ -915,7 +1006,7 @@ export function BankReconciliation({
                   <button
                     type="button"
                     onClick={handleSaveReconciliation}
-                    disabled={isSaving || !companyId.trim() || !selectedAccount || !statementFileHash || importedAccountId !== selectedAccountId || statementBalance === ""}
+                    disabled={isSaving || !companyId.trim() || !selectedAccount || !statementFileHash || importedAccountId !== selectedAccountId || statementOpeningBalance === "" || statementBalance === "" || !ledgerIsComplete || Math.abs(arithmeticDifferenceForView) > 0.01 || Math.abs(ledgerDifferenceForView) > 0.01 || !importedLines.every((line) => line.status === "conciliado")}
                     className="px-5 py-3 rounded-xl bg-slate-900 text-white text-xs font-black uppercase tracking-wider disabled:opacity-50"
                   >
                     {isSaving ? "A guardar auditoria..." : "Guardar no histórico"}
