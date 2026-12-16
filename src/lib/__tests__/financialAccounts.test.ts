@@ -435,4 +435,26 @@ describe('transaction reversal accounting', () => {
     expect(() => getTransactionReversalDetails({ type: 'expense', amount: 0 }))
       .toThrow(/valor válido/);
   });
+
+  it('does not count either the original or the reversal in the live balance', () => {
+    const account: FinancialAccount = {
+      id: 'acc_reversal', name: 'Caixa', type: 'gestao_operacional',
+      currency: 'AOA', status: 'active', openingBalance: 100000,
+      currentBalance: 100000, isInternal: true,
+    };
+    const original = {
+      id: 'tx-exp', type: 'expense' as const, amount: -25000, date: '2026-12-15',
+      category: 'Material', description: 'Compra', status: 'estornado' as const,
+      reversed: true, reversalTransactionId: 'tx-rev', accountId: account.id,
+    };
+    const reversal = {
+      id: 'tx-rev', type: 'income' as const, amount: 25000, date: '2026-12-16',
+      category: 'Estorno', description: '[ESTORNO] Compra', status: 'completed' as const,
+      isReversal: true, originalTransactionId: original.id, accountId: account.id,
+    };
+    const balances = calculateAccountBalances([account], [original, reversal]);
+    expect(balances[account.id].balance).toBe(100000);
+    expect(balances[account.id].totalIncome).toBe(0);
+    expect(balances[account.id].totalExpense).toBe(0);
+  });
 });
