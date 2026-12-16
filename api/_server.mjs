@@ -2051,6 +2051,7 @@ async function createScheduleServer(adminDb, operator, payload) {
         email: String(nc.email || "").trim(),
         nif: String(nc.nif || "999999999").trim(),
         clientType: nc.clientType === "empresarial" ? "empresarial" : "singular",
+        responsibleName: String(nc.responsibleName || "").trim().slice(0, 120) || void 0,
         province: String(nc.province || "Luanda").trim(),
         municipality: String(nc.municipality || "").trim(),
         neighborhood: String(nc.neighborhood || "Geral").trim(),
@@ -3457,9 +3458,9 @@ function registerRecruitmentRoutes(app, deps) {
           });
         }
         const companySnap = await adminDb.collection("companies").doc("amatec").get();
-        const baseCareersUrl = companySnap.data()?.careersIntegration?.websiteBaseUrl || "https://www.amatec.ao/carreiras";
+        const baseCareersUrl = String(companySnap.data()?.careersIntegration?.websiteBaseUrl || "").trim();
         const slug = job.slug || generateJobSlug(job.title || "vaga", job.code || jobId);
-        const externalUrl = `${String(baseCareersUrl).replace(/\/+$/, "")}/${slug}`;
+        const externalUrl = baseCareersUrl ? `${baseCareersUrl.replace(/\/+$/, "")}/${slug}` : "";
         const syncObj = {
           published: true,
           publishedAt: job.careersSiteSync?.publishedAt || nowIso,
@@ -3481,7 +3482,7 @@ function registerRecruitmentRoutes(app, deps) {
           actorId: operator.uid || "system",
           actorName: operator.name || operator.email || "RH",
           actorRole: operator.role || "rh",
-          details: `Vaga ${job.code || jobId} publicada em ${externalUrl}`,
+          details: externalUrl ? `Vaga ${job.code || jobId} publicada em ${externalUrl}` : `Vaga ${job.code || jobId} publicada no feed Ama Tec Carreiras`,
           timestamp: nowIso
         });
         return res.json({ success: true, careersSiteSync: syncObj });
