@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { collection, doc, getDoc, getDocs, query, setDoc, updateDoc, where } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDoc, getDocs, query, setDoc, updateDoc, where } from "firebase/firestore";
 import { executeInternalAccountTransfer, recoverCashReconciliationSession } from "../financialAccounts";
 import {
   assertFails,
@@ -115,6 +115,43 @@ describe("Firestore rules — fecho de caixa", () => {
     const technicianDb = testEnv.authenticatedContext("technician-1").firestore();
     await assertFails(setDoc(doc(technicianDb, "transactions/tx-technician-created"), {
       companyId: "amatec", type: "expense", amount: 500, status: "completed",
+    }));
+  });
+
+  it("permite ao financeiro guardar uma conciliação bancária e linhas imutáveis", async () => {
+    const db = testEnv.authenticatedContext("finance-1").firestore();
+    await assertSucceeds(setDoc(doc(db, "bank_reconciliations/bankrec-1"), {
+      companyId: "amatec", accountId: "bank-main", accountName: "BAI",
+      bankName: "BAI Directo", fileName: "extrato.csv", fileHash: "hash-001",
+      statementBalance: 15000, systemBalance: 15000, balanceDifference: 0,
+      totalLines: 1, matchedLines: 1, unmatchedLines: 0, ambiguousLines: 0,
+      status: "processing", createdAt: new Date(), createdByUid: "finance-1",
+      createdByName: "Financeiro",
+    }));
+    await assertSucceeds(setDoc(doc(db, "bank_reconciliations/bankrec-1/lines/000001"), {
+      lineNumber: 1, date: "2026-12-15", description: "Recebimento", amount: 15000,
+      status: "conciliado", suggestion: "Correspondência", reason: "",
+      matchedTransactionId: "tx-1", matchedTransactionDescription: "Recebimento",
+      candidateTransactionIds: [],
+    }));
+    await assertSucceeds(updateDoc(doc(db, "bank_reconciliations/bankrec-1"), {
+      status: "saved", savedAt: new Date(),
+    }));
+    await assertFails(updateDoc(doc(db, "bank_reconciliations/bankrec-1/lines/000001"), {
+      amount: 1,
+    }));
+    await assertFails(deleteDoc(doc(db, "bank_reconciliations/bankrec-1")));
+  });
+
+  it("impede atendimento de criar conciliações bancárias", async () => {
+    const db = testEnv.authenticatedContext("attendant-1").firestore();
+    await assertFails(setDoc(doc(db, "bank_reconciliations/forbidden"), {
+      companyId: "amatec", accountId: "bank-main", accountName: "BAI",
+      bankName: "BAI", fileName: "extrato.csv", fileHash: "hash-002",
+      statementBalance: 0, systemBalance: 0, balanceDifference: 0,
+      totalLines: 0, matchedLines: 0, unmatchedLines: 0, ambiguousLines: 0,
+      status: "processing", createdAt: new Date(), createdByUid: "attendant-1",
+      createdByName: "Atendimento",
     }));
   });
 
