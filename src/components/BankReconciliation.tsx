@@ -76,7 +76,6 @@ export function BankReconciliation({
   );
   const selectedAccount = selectableAccounts.find((account) => account.id === selectedAccountId);
   const accountTransactions = transactions.filter((transaction) => transaction.accountId === selectedAccountId);
-  const statementDates = importedLines.map((line) => String(line.date || "")).filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date)).sort();
   const statementStartDate = statementStartDateInput;
   const statementEndDate = statementEndDateInput;
   const allLinesWithinStatementPeriod = Boolean(statementStartDate && statementEndDate) && importedLines.every((line) => String(line.date || "") >= statementStartDate && String(line.date || "") <= statementEndDate);
@@ -775,7 +774,7 @@ export function BankReconciliation({
                 setStatementOpeningBalance("");
                 setStatementBalance("");
                 setStatementStartDateInput("");
-    setStatementEndDateInput("");
+                setStatementEndDateInput("");
                 setExpandedHistoryId(null);
                 setReconciliationStatus("pending");
               }}
