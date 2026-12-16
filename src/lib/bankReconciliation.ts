@@ -1,4 +1,4 @@
-import type { Transaction } from "../types";
+import type { FinancialAccount, Transaction } from "../types";
 
 export interface BankStatementLineInput {
   id: number | string;
@@ -45,6 +45,55 @@ export function normalizeBankDate(value: unknown): string | null {
 }
 
  
+export interface HistoricalAccountBalance {
+  balance: number | null;
+  calculatedCurrentBalance: number;
+  ledgerIsComplete: boolean;
+}
+
+/** Reconstitui o saldo na data do extrato; só valida quando a abertura + livro
+ * de movimentos carregado reproduz o saldo atual da conta.
+ */
+export function calculateAccountBalanceAtDate(
+  account: Pick<FinancialAccount, "id" | "openingBalance" | "currentBalance">,
+  transactions: Transaction[],
+  endDate: string,
+): HistoricalAccountBalance {
+  const validEndDate = normalizeBankDate(endDate);
+  const openingBalance = Number(account.openingBalance) || 0;
+  if (!validEndDate) return { balance: null, calculatedCurrentBalance: openingBalance, ledgerIsComplete: false };
+  let allMovementTotal = 0;
+  let movementUntilEnd = 0;
+  let hasInvalidMovement = false;
+  for (const transaction of transactions) {
+    const status = String(transaction.status || "").toLowerCase();
+    if (transaction.accountId !== account.id ||
+        ["pending", "rejected", "estornado", "anulado", "cancelled"].includes(status) ||
+        transaction.isReversal) continue;
+    const transactionDate = normalizeBankDate(transaction.date);
+    if (!transactionDate) { hasInvalidMovement = true; continue; }
+    const type = String(transaction.type || "").toLowerCase();
+    const isTransfer = transaction.isInternalTransfer || type === "transfer_in" || type === "transfer_out";
+    const direction = isTransfer
+      ? (type === "transfer_in" || Number(transaction.amount) > 0 ? 1 : -1)
+      : type === "income" || type === "receita" ? 1
+        : type === "expense" || type === "despesa" ? -1 : null;
+    const amount = Number(transaction.amount);
+    if (direction === null || !Number.isFinite(amount)) { hasInvalidMovement = true; continue; }
+    const signedAmount = direction * Math.abs(amount);
+    allMovementTotal += signedAmount;
+    if (transactionDate <= validEndDate) movementUntilEnd += signedAmount;
+  }
+  const calculatedCurrentBalance = openingBalance + allMovementTotal;
+  const ledgerIsComplete = !hasInvalidMovement &&
+    Math.abs(calculatedCurrentBalance - Number(account.currentBalance || 0)) <= 0.01;
+  return {
+    balance: ledgerIsComplete ? Math.round((openingBalance + movementUntilEnd) * 100) / 100 : null,
+    calculatedCurrentBalance: Math.round(calculatedCurrentBalance * 100) / 100,
+    ledgerIsComplete,
+  };
+}
+
 function splitDelimitedRow(row: string, delimiter: string): string[] {
   const cells: string[] = [];
   let cell = "";
