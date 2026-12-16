@@ -915,7 +915,7 @@ export function BankReconciliation({
                   <button
                     type="button"
                     onClick={handleSaveReconciliation}
-                    disabled={isSaving || !selectedAccount || !statementFileHash || importedAccountId !== selectedAccountId || statementBalance === ""}
+                    disabled={isSaving || !companyId.trim() || !selectedAccount || !statementFileHash || importedAccountId !== selectedAccountId || statementBalance === ""}
                     className="px-5 py-3 rounded-xl bg-slate-900 text-white text-xs font-black uppercase tracking-wider disabled:opacity-50"
                   >
                     {isSaving ? "A guardar auditoria..." : "Guardar no histórico"}
