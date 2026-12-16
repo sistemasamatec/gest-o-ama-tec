@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { Transaction, Invoice, FinancialAccount } from "../types";
 import { calculateAccountBalanceAtDate, matchBankStatementLines, parseBankStatementText } from "../lib/bankReconciliation";
+import { getAccountIdForPaymentMethod } from "../lib/financialAccounts";
 import { auth, db } from "../firebase";
 import { collection, doc, getDocs, query, runTransaction, serverTimestamp, writeBatch, updateDoc, where } from "firebase/firestore";
 
@@ -75,7 +76,9 @@ export function BankReconciliation({
     (account.type === "banco" || account.type === "empresarial")
   );
   const selectedAccount = selectableAccounts.find((account) => account.id === selectedAccountId);
-  const accountTransactions = transactions.filter((transaction) => transaction.accountId === selectedAccountId);
+  const accountTransactions = transactions
+    .filter((transaction) => (transaction.accountId || getAccountIdForPaymentMethod(transaction.paymentMethod)) === selectedAccountId)
+    .map((transaction) => ({ ...transaction, accountId: selectedAccountId }));
   const statementStartDate = statementStartDateInput;
   const statementEndDate = statementEndDateInput;
   const allLinesWithinStatementPeriod = Boolean(statementStartDate && statementEndDate) && importedLines.every((line) => String(line.date || "") >= statementStartDate && String(line.date || "") <= statementEndDate);
