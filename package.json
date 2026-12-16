@@ -95,6 +95,14 @@
     "uuid": "^11.1.1"
   },
   "engines": {
-    "node": ">=22.0.0"
+    "node": "22.x"
+  },
+  "allowScripts": {
+    "@firebase/util@1.15.4": true,
+    "core-js@3.49.0": false,
+    "esbuild@0.28.2": true,
+    "esbuild@0.27.2": true,
+    "esbuild@0.25.12": true,
+    "protobufjs@7.6.6": true
   }
 }
