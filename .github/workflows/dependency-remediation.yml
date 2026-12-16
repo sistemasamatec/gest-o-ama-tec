@@ -1,0 +1,51 @@
+name: Dependency remediation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "package.json"
+      - "package-lock.json"
+      - "server.ts"
+      - "src/lib/firebaseAdmin.ts"
+      - "src/lib/connectPartnerPaymentsAdmin.ts"
+      - "src/test/agt_fase2_security_fixes.test.ts"
+      - "src/lib/xlsxCompat.ts"
+      - "src/lib/__tests__/xlsxCompat.test.ts"
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  validate-dependency-remediation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Audit high and critical vulnerabilities
+        run: npm audit --audit-level=high
+      - name: TypeScript validation
+        run: npm run lint
+      - name: Unit tests
+        run: npm run test
+      - name: Firestore Emulator tests
+        run: npm run test:rules
+      - name: Production build
+        run: npm run build
+      - name: Generate dependency audit report
+        if: always()
+        run: |
+          npm audit --json > dependency-audit.json || true
+          node -e "const a=require('./dependency-audit.json'); console.log(JSON.stringify({metadata:a.metadata?.vulnerabilities, advisories:Object.entries(a.vulnerabilities||{}).map(([name,v])=>({name,severity:v.severity,isDirect:v.isDirect,range:v.range,fixAvailable:v.fixAvailable,via:(v.via||[]).map(x=>typeof x==='string'?x:x.title)}))},null,2))"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependency-audit-report
+          path: dependency-audit.json
+          retention-days: 14

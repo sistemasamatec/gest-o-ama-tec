@@ -1,7 +1,12 @@
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
-var __esm = (fn, res) => function __init() {
-  return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+var __esm = (fn, res, err) => function __init() {
+  if (err) throw err[0];
+  try {
+    return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+  } catch (e) {
+    throw err = [e], e;
+  }
 };
 var __export = (target, all) => {
   for (var name in all)
@@ -70,10 +75,10 @@ __export(connectPartnerPaymentsAdmin_exports, {
   checkAndSyncAllPartnersPaymentsAdmin: () => checkAndSyncAllPartnersPaymentsAdmin,
   syncPartnerPaymentStatusAdmin: () => syncPartnerPaymentStatusAdmin
 });
-import admin2 from "firebase-admin";
+import { Timestamp as Timestamp2 } from "firebase-admin/firestore";
 async function syncPartnerPaymentStatusAdmin(adminDb, partnerId, newPaymentStatus, extraPartnerFields) {
   const batch = adminDb.batch();
-  const now2 = admin2.firestore.Timestamp.now();
+  const now2 = Timestamp2.now();
   const partnerRef = adminDb.collection("connect_partners").doc(partnerId);
   batch.update(partnerRef, {
     currentPaymentStatus: newPaymentStatus,
@@ -146,7 +151,9 @@ import { Resend as Resend3 } from "resend";
 import { GoogleGenAI, Type } from "@google/genai";
 
 // src/lib/firebaseAdmin.ts
-import admin from "firebase-admin";
+import { cert, getApps, initializeApp } from "firebase-admin/app";
+import { getFirestore } from "firebase-admin/firestore";
+import { getAuth } from "firebase-admin/auth";
 
 // firebase-applet-config.json
 var firebase_applet_config_default = {
@@ -333,8 +340,8 @@ function isServiceAccountConfigured() {
 }
 function getFirebaseAdminApp() {
   if (adminApp) return adminApp;
-  if (admin.apps.length > 0) {
-    adminApp = admin.apps[0];
+  if (getApps().length > 0) {
+    adminApp = getApps()[0];
     return adminApp;
   }
   const candidates = [
@@ -355,8 +362,8 @@ function getFirebaseAdminApp() {
             parseResult.fixesApplied.join(", ")
           );
         }
-        adminApp = admin.initializeApp({
-          credential: admin.credential.cert(sa),
+        adminApp = initializeApp({
+          credential: cert(sa),
           projectId: sa.project_id || firebase_applet_config_default.projectId
         });
         return adminApp;
@@ -369,12 +376,12 @@ function getFirebaseAdminApp() {
     }
   }
   try {
-    adminApp = admin.initializeApp({
+    adminApp = initializeApp({
       projectId: firebase_applet_config_default.projectId
     });
   } catch (e) {
-    if (admin.apps.length > 0) {
-      adminApp = admin.apps[0];
+    if (getApps().length > 0) {
+      adminApp = getApps()[0];
     } else {
       throw e;
     }
@@ -386,24 +393,20 @@ function getAdminFirestore() {
   const app = getFirebaseAdminApp();
   const dbId = firebase_applet_config_default.firestoreDatabaseId;
   if (dbId && dbId !== "(default)") {
-    adminFirestoreInstance = admin.firestore(app);
-    try {
-      adminFirestoreInstance.settings({ databaseId: dbId, ignoreUndefinedProperties: true });
-    } catch {
-    }
+    adminFirestoreInstance = getFirestore(app, dbId);
   } else {
-    adminFirestoreInstance = admin.firestore(app);
-    try {
-      adminFirestoreInstance.settings({ ignoreUndefinedProperties: true });
-    } catch {
-    }
+    adminFirestoreInstance = getFirestore(app);
+  }
+  try {
+    adminFirestoreInstance.settings({ ignoreUndefinedProperties: true });
+  } catch {
   }
   return adminFirestoreInstance;
 }
 function getAdminAuth() {
   if (adminAuthInstance) return adminAuthInstance;
   const app = getFirebaseAdminApp();
-  adminAuthInstance = admin.auth(app);
+  adminAuthInstance = getAuth(app);
   return adminAuthInstance;
 }
 
@@ -3658,7 +3661,7 @@ function registerRecruitmentRoutes(app, deps) {
 }
 
 // server.ts
-import admin3 from "firebase-admin";
+import { FieldValue } from "firebase-admin/firestore";
 import rateLimit4 from "express-rate-limit";
 
 // server/lib/agt/agtBackend.ts
@@ -6328,7 +6331,7 @@ async function createApiApp() {
           previousHash: prevHash,
           systemEntryDate,
           date: dateStr,
-          serverSignedAt: admin3.firestore.FieldValue.serverTimestamp()
+          serverSignedAt: FieldValue.serverTimestamp()
         });
         return {
           success: true,
@@ -6389,7 +6392,7 @@ async function createApiApp() {
         status: invoiceData?.status || "pago",
         isContingency: true,
         createdAt: now2.toISOString(),
-        serverCreatedAt: admin3.firestore.FieldValue.serverTimestamp()
+        serverCreatedAt: FieldValue.serverTimestamp()
       };
       const docRef = await adminDb.collection("invoices").add(certifiedData);
       res.json({
@@ -6421,7 +6424,7 @@ async function createApiApp() {
         failedCount: syncResult.failed,
         normalizedInvoices: syncResult.normalizedInvoices,
         timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-        serverTimestamp: admin3.firestore.FieldValue.serverTimestamp()
+        serverTimestamp: FieldValue.serverTimestamp()
       });
       res.json(syncResult);
     } catch (err) {
@@ -6444,7 +6447,7 @@ async function createApiApp() {
         validationErrors: saftResult.validationErrors,
         statistics: saftResult.statistics,
         createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-        serverCreatedAt: admin3.firestore.FieldValue.serverTimestamp(),
+        serverCreatedAt: FieldValue.serverTimestamp(),
         storageUrl: `/api/agt/saft/${period}/download`,
         status: saftResult.isValid ? "GENERATED" : "INVALID",
         xml: saftResult.xml,
@@ -6524,7 +6527,7 @@ async function createApiApp() {
       await docRef.update({
         status: "TRANSMITTING",
         message: "A transmitir ficheiro SAF-T para a AGT...",
-        updatedAt: admin3.firestore.FieldValue.serverTimestamp()
+        updatedAt: FieldValue.serverTimestamp()
       });
       const result = await submitSaftToAgt(id, data.period, data.xml, data.hash);
       res.json(result);
@@ -6596,7 +6599,7 @@ async function createApiApp() {
         status: "received_and_validated",
         receiptId,
         timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-        serverCreatedAt: admin3.firestore.FieldValue.serverTimestamp()
+        serverCreatedAt: FieldValue.serverTimestamp()
       });
       res.json({
         success: true,
@@ -7003,8 +7006,8 @@ async function createApiApp() {
         invoiceNumber: invNumber,
         hash: invoiceHash,
         atcud: `AMAT-${invNumber}`,
-        createdAt: admin3.firestore.FieldValue.serverTimestamp(),
-        updatedAt: admin3.firestore.FieldValue.serverTimestamp()
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp()
       };
       const docRef = await adminDb.collection("invoices").add(finalInvoiceData);
       if (finalInvoiceData.status === "pago") {
@@ -7018,8 +7021,8 @@ async function createApiApp() {
           companyId: finalInvoiceData.companyId,
           invoiceId: docRef.id,
           status: "completed",
-          createdAt: admin3.firestore.FieldValue.serverTimestamp(),
-          updatedAt: admin3.firestore.FieldValue.serverTimestamp()
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp()
         };
         await adminDb.collection("transactions").add(transactionData);
       }

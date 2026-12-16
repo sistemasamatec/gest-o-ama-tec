@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import * as XLSX from "xlsx";
+import * as XLSX from "../../lib/xlsxCompat";
 import {
   AlertCircle,
   Calendar,

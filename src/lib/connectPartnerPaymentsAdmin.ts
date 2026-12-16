@@ -1,5 +1,5 @@
 import type { Firestore as AdminFirestore } from "firebase-admin/firestore";
-import admin from "firebase-admin";
+import { Timestamp } from "firebase-admin/firestore";
 import type {
   ConnectPartner,
   ConnectPartnerPayment,
@@ -26,7 +26,7 @@ export async function syncPartnerPaymentStatusAdmin(
   }
 ): Promise<void> {
   const batch = adminDb.batch();
-  const now = admin.firestore.Timestamp.now();
+  const now = Timestamp.now();
 
   // 1. Atualizar Documento do Parceiro
   const partnerRef = adminDb.collection("connect_partners").doc(partnerId);

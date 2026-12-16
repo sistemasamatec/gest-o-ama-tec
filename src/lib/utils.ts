@@ -100,7 +100,7 @@ export const calculatePayroll = (
 };
 
 export const exportPayrollToExcel = async (payrolls: Payroll[]) => {
-  const XLSX = await import('xlsx');
+  const XLSX = await import("./xlsxCompat");
   const worksheet = XLSX.utils.json_to_sheet(payrolls.map(p => ({
     "Mês": p.month,
     "Nome": p.employeeName,
@@ -135,7 +135,7 @@ export const exportPayrollToExcel = async (payrolls: Payroll[]) => {
 
 export const exportToExcel = async (data: any[], filename: string) => {
   if (data.length === 0) return;
-  const XLSX = await import('xlsx');
+  const XLSX = await import("./xlsxCompat");
   const worksheet = XLSX.utils.json_to_sheet(data);
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, "Dados");
@@ -144,7 +144,7 @@ export const exportToExcel = async (data: any[], filename: string) => {
 
 export const exportToCSV = async (data: any[], filename: string) => {
   if (data.length === 0) return;
-  const XLSX = await import('xlsx');
+  const XLSX = await import("./xlsxCompat");
   const worksheet = XLSX.utils.json_to_sheet(data);
   const csv = XLSX.utils.sheet_to_csv(worksheet);
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });

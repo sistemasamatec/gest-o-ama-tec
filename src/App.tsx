@@ -321,7 +321,7 @@ const exportAttendanceToExcel = async (
   attendance: Attendance[],
   employees: Employee[],
 ) => {
-  const XLSX = await import("xlsx");
+  const XLSX = await import("./lib/xlsxCompat");
   const empById = new Map(employees.map((e) => [e.id, e]));
   const data = attendance.map((a) => {
     const emp = empById.get(a.employeeId);

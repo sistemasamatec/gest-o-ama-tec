@@ -1,9 +1,9 @@
-import admin from "firebase-admin";
-import type { Firestore as AdminFirestore } from "firebase-admin/firestore";
-import type { Auth as AdminAuth } from "firebase-admin/auth";
+import { cert, getApps, initializeApp, type App } from "firebase-admin/app";
+import { getFirestore, type Firestore as AdminFirestore } from "firebase-admin/firestore";
+import { getAuth, type Auth as AdminAuth } from "firebase-admin/auth";
 import firebaseConfig from "../../firebase-applet-config.json" with { type: "json" };
 
-let adminApp: admin.app.App | null = null;
+let adminApp: App | null = null;
 let adminFirestoreInstance: AdminFirestore | null = null;
 let adminAuthInstance: AdminAuth | null = null;
 
@@ -262,11 +262,11 @@ export function isServiceAccountConfigured(): boolean {
 /**
  * Obtém ou inicializa o app Firebase Admin de forma segura (sem vazar credenciais em logs)
  */
-export function getFirebaseAdminApp(): admin.app.App {
+export function getFirebaseAdminApp(): App {
   if (adminApp) return adminApp;
 
-  if (admin.apps.length > 0) {
-    adminApp = admin.apps[0]!;
+  if (getApps().length > 0) {
+    adminApp = getApps()[0]!;
     return adminApp;
   }
 
@@ -290,8 +290,8 @@ export function getFirebaseAdminApp(): admin.app.App {
             parseResult.fixesApplied.join(", ")
           );
         }
-        adminApp = admin.initializeApp({
-          credential: admin.credential.cert(sa),
+        adminApp = initializeApp({
+          credential: cert(sa),
           projectId: sa.project_id || firebaseConfig.projectId,
         });
         return adminApp;
@@ -306,13 +306,13 @@ export function getFirebaseAdminApp(): admin.app.App {
 
   // Fallback para Application Default Credentials (GCP / Cloud Run / ficheiro GOOGLE_APPLICATION_CREDENTIALS)
   try {
-    adminApp = admin.initializeApp({
+    adminApp = initializeApp({
       projectId: firebaseConfig.projectId,
     });
   } catch (e: any) {
     // Se já estiver inicializado
-    if (admin.apps.length > 0) {
-      adminApp = admin.apps[0]!;
+    if (getApps().length > 0) {
+      adminApp = getApps()[0]!;
     } else {
       throw e;
     }
@@ -333,19 +333,14 @@ export function getAdminFirestore(): AdminFirestore {
   const dbId = firebaseConfig.firestoreDatabaseId;
 
   if (dbId && dbId !== "(default)") {
-    adminFirestoreInstance = admin.firestore(app);
-    try {
-      adminFirestoreInstance.settings({ databaseId: dbId, ignoreUndefinedProperties: true });
-    } catch {
-      // Se já tiver sido configurado
-    }
+    adminFirestoreInstance = getFirestore(app, dbId);
   } else {
-    adminFirestoreInstance = admin.firestore(app);
-    try {
-      adminFirestoreInstance.settings({ ignoreUndefinedProperties: true });
-    } catch {
-      // Ignorar se já configurado
-    }
+    adminFirestoreInstance = getFirestore(app);
+  }
+  try {
+    adminFirestoreInstance.settings({ ignoreUndefinedProperties: true });
+  } catch {
+    // Ignorar se já tiver sido configurado
   }
 
   return adminFirestoreInstance;
@@ -357,7 +352,7 @@ export function getAdminFirestore(): AdminFirestore {
 export function getAdminAuth(): AdminAuth {
   if (adminAuthInstance) return adminAuthInstance;
   const app = getFirebaseAdminApp();
-  adminAuthInstance = admin.auth(app);
+  adminAuthInstance = getAuth(app);
   return adminAuthInstance;
 }
 

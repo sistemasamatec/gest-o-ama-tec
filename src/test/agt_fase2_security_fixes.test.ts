@@ -3,7 +3,8 @@ import { spawn, spawnSync, ChildProcess } from "child_process";
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
-import admin from "firebase-admin";
+import { initializeApp } from "firebase-admin/app";
+import { getFirestore } from "firebase-admin/firestore";
 import { resolveAgtRole } from "../lib/agtRoleResolver.ts";
 
 const firebaseConfig = JSON.parse(
@@ -77,11 +78,11 @@ async function runAllSecurityFixTests() {
     });
     process.env.AGT_SOFTWARE_SIGNING_KEY_PRIVATE = privateKey;
   }
-  const adminApp = admin.initializeApp({ projectId: firebaseConfig.projectId }, "sec-test-" + Date.now());
-  const adminDb = admin.firestore(adminApp);
-  if (firebaseConfig.firestoreDatabaseId && firebaseConfig.firestoreDatabaseId !== "(default)") {
-    adminDb.settings({ databaseId: firebaseConfig.firestoreDatabaseId, ignoreUndefinedProperties: true });
-  }
+  const adminApp = initializeApp({ projectId: firebaseConfig.projectId }, "sec-test-" + Date.now());
+  const adminDb = firebaseConfig.firestoreDatabaseId && firebaseConfig.firestoreDatabaseId !== "(default)"
+    ? getFirestore(adminApp, firebaseConfig.firestoreDatabaseId)
+    : getFirestore(adminApp);
+  adminDb.settings({ ignoreUndefinedProperties: true });
 
   console.log("\n[SETUP] Iniciando servidor de teste na porta 3009...");
   testServerProcess = spawn("npx", ["tsx", "server.ts"], {
