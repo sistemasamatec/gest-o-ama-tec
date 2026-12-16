@@ -89,8 +89,6 @@ export function BankReconciliation({
     }
   }, [selectedAccountId, selectableAccounts]);
 
-  useEffect(() => { void refreshHistory(); }, [companyId, selectedAccountId]);
-
   const refreshHistory = async () => {
     if (!companyId.trim() || !auth.currentUser) { setHistoryItems([]); return; }
     setHistoryLoading(true);
@@ -117,6 +115,8 @@ export function BankReconciliation({
       toast.error("Não foi possível consultar as linhas deste extrato.");
     }
   };
+
+  useEffect(() => { void refreshHistory(); }, [companyId, selectedAccountId]);
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
@@ -769,7 +769,10 @@ export function BankReconciliation({
                 setStatementFileName(null);
                 setStatementFileHash("");
                 setImportedLines([]);
+                setStatementOpeningBalance("");
                 setStatementBalance("");
+                setStatementEndDateInput("");
+                setExpandedHistoryId(null);
                 setReconciliationStatus("pending");
               }}
               className="px-3 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold"
