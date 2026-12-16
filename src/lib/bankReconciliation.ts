@@ -126,7 +126,7 @@ export function parseBankStatementText(text: string): BankStatementLineInput[] {
     const headers = cells.map(normalizeHeader);
     const hasDate = headers.some((h) => h === "date" || h.startsWith("data") || h.includes("datamovimento"));
     const hasAmount = headers.some((h) => h === "amount" || h.startsWith("valor") || h.startsWith("montante"));
-    const hasDebitCredit = headers.some((h) => h.includes("debito") || h.includes("credito"));
+    const hasDebitCredit = headers.some((h) => h.includes("debito") || h.includes("credito") || h.includes("saida") || h.includes("entrada") || h.includes("levantamento") || h.includes("deposito"));
     return hasDate && (hasAmount || hasDebitCredit);
   });
 
