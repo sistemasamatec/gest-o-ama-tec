@@ -10,9 +10,14 @@ import {
 } from "@firebase/rules-unit-testing";
 
 const projectId = "demo-amatec-cash-reconciliation";
+const firebaseConfig = JSON.parse(readFileSync("firebase.json", "utf8"));
+const appFirebaseConfig = JSON.parse(readFileSync("firebase-applet-config.json", "utf8"));
+const configuredDatabaseId = firebaseConfig.firestore?.[0]?.database;
 let testEnv: RulesTestEnvironment;
 
 beforeAll(async () => {
+  expect(configuredDatabaseId).toBe(appFirebaseConfig.firestoreDatabaseId);
+  expect(configuredDatabaseId).not.toBe("(default)");
   testEnv = await initializeTestEnvironment({
     projectId,
     firestore: {
@@ -123,7 +128,9 @@ describe("Firestore rules — fecho de caixa", () => {
     await assertSucceeds(setDoc(doc(db, "bank_reconciliations/bankrec-1"), {
       companyId: "amatec", accountId: "bank-main", accountName: "BAI",
       bankName: "BAI Directo", fileName: "extrato.csv", fileHash: "hash-001",
-      statementBalance: 15000, systemBalance: 15000, balanceDifference: 0,
+      statementOpeningBalance: 0, statementBalance: 15000, statementMovementTotal: 15000,
+      statementArithmeticDifference: 0, periodStartDate: "2026-12-15", periodEndDate: "2026-12-15",
+      systemBalance: 15000, ledgerBalanceAtEnd: 15000, ledgerDifference: 0, balanceDifference: 0,
       totalLines: 1, matchedLines: 1, unmatchedLines: 0, ambiguousLines: 0,
       status: "processing", createdAt: new Date(), createdByUid: "finance-1",
       createdByName: "Financeiro",
@@ -141,6 +148,13 @@ describe("Firestore rules — fecho de caixa", () => {
       amount: 1,
     }));
     await assertFails(deleteDoc(doc(db, "bank_reconciliations/bankrec-1")));
+    const history = await assertSucceeds(getDocs(query(collection(db, "bank_reconciliations"), where("companyId", "==", "amatec"))));
+    expect(history.size).toBe(1);
+  });
+
+  it("impede atendimento de listar conciliações bancárias", async () => {
+    const db = testEnv.authenticatedContext("attendant-1").firestore();
+    await assertFails(getDocs(query(collection(db, "bank_reconciliations"), where("companyId", "==", "amatec"))));
   });
 
   it("impede atendimento de criar conciliações bancárias", async () => {
