@@ -228,19 +228,31 @@ service cloud.firestore {
                     canManageBankReconciliation() &&
                     request.resource.data.keys().hasAll([
                       'companyId', 'accountId', 'accountName', 'bankName', 'fileName',
-                      'fileHash', 'statementBalance', 'systemBalance', 'balanceDifference',
+                      'fileHash', 'statementOpeningBalance', 'statementBalance', 'statementMovementTotal',
+                      'statementArithmeticDifference', 'periodStartDate', 'periodEndDate',
+                      'systemBalance', 'ledgerBalanceAtEnd', 'ledgerDifference', 'balanceDifference',
                       'totalLines', 'matchedLines', 'unmatchedLines', 'ambiguousLines',
                       'status', 'createdAt', 'createdByUid', 'createdByName'
                     ]) &&
                     request.resource.data.keys().hasOnly([
                       'companyId', 'branchId', 'accountId', 'accountName', 'bankName',
-                      'fileName', 'fileHash', 'statementBalance', 'systemBalance',
-                      'balanceDifference', 'totalLines', 'matchedLines', 'unmatchedLines',
+                      'fileName', 'fileHash', 'statementOpeningBalance', 'statementBalance', 'statementMovementTotal',
+                      'statementArithmeticDifference', 'periodStartDate', 'periodEndDate',
+                      'systemBalance', 'ledgerBalanceAtEnd', 'ledgerDifference', 'balanceDifference',
+                      'totalLines', 'matchedLines', 'unmatchedLines',
                       'ambiguousLines', 'status', 'createdAt', 'createdByUid',
                       'createdByName', 'savedAt', 'isTestData'
                     ]) &&
                     request.resource.data.accountId is string &&
                     request.resource.data.fileHash is string &&
+                    request.resource.data.statementOpeningBalance is number &&
+                    request.resource.data.statementBalance is number &&
+                    request.resource.data.statementMovementTotal is number &&
+                    request.resource.data.statementArithmeticDifference is number &&
+                    request.resource.data.periodStartDate is string &&
+                    request.resource.data.periodEndDate is string &&
+                    request.resource.data.ledgerBalanceAtEnd is number &&
+                    request.resource.data.ledgerDifference is number &&
                     request.resource.data.status == 'processing' &&
                     request.resource.data.totalLines is int &&
                     request.resource.data.matchedLines is int &&
