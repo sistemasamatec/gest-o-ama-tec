@@ -4,7 +4,6 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - ".github/workflows/dependency-remediation.yml"
       - "package.json"
       - "package-lock.json"
       - "server.ts"
@@ -15,35 +14,22 @@ on:
       - "src/lib/__tests__/xlsxCompat.test.ts"
 
 permissions:
-  contents: write
+  contents: read
   pull-requests: read
 
 jobs:
-  safe-audit-fix:
+  validate-dependency-remediation:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.ref }}
       - uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: "22"
           cache: npm
-      - name: Upgrade Firebase SDKs to patched major releases
-        run: npm install firebase@13.5.1 firebase-admin@14.6.0
-      - name: Align Firebase rules testing with Firebase SDK 13
-        run: npm install --save-dev @firebase/rules-unit-testing@6.0.0
-      - name: Replace vulnerable SheetJS package with ExcelJS
-        run: |
-          npm install exceljs@4.4.0
-          npm uninstall xlsx
-          npm install vite-plugin-pwa@2.0.0
-          npm pkg set 'overrides.tar=^8.0.2' 'overrides.glob=^14.0.6' 'overrides.minimatch=^11.0.8' 'overrides.qs=^6.16.1' 'overrides.unzipper=^0.12.5' 'overrides.uuid=^11.1.1'
-          npm pkg set 'engines.node=>=22.0.0'
-          npm install
-      - name: Apply non-breaking security fixes
-        continue-on-error: true
-        run: npm audit fix
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Audit high and critical vulnerabilities
+        run: npm audit --audit-level=high
       - name: TypeScript validation
         run: npm run lint
       - name: Unit tests
@@ -63,15 +49,3 @@ jobs:
           name: dependency-audit-report
           path: dependency-audit.json
           retention-days: 14
-      - name: Commit lockfile only after all validations pass
-        if: success()
-        run: |
-          if git diff --quiet -- package.json package-lock.json; then
-            echo "No dependency changes were required."
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package.json package-lock.json
-          git commit -m "chore(deps): apply non-breaking security updates"
-          git push origin HEAD:${{ github.event.pull_request.head.ref }}
