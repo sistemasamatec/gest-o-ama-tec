@@ -26,6 +26,16 @@ describe("bankReconciliation matching", () => {
     ]);
   });
 
+  it("reconhece cabeçalhos de entradas e saídas sem confundir saldo", () => {
+    const lines = parseBankStatementText([
+      "Data;Histórico;Saídas;Entradas;Saldo",
+      "12/12/2026;Fornecedor;1.500,00;;8.500,00",
+      "13/12/2026;Cliente;;3.000,00;11.500,00",
+    ].join("\\n"));
+    expect(lines.map((line) => line.amount)).toEqual([-1500, 3000]);
+    expect(lines.every((line) => line.needsReview === false)).toBe(true);
+  });
+
   it("bloqueia matching automático quando o extrato não tem cabeçalhos reconhecidos", () => {
     const lines = parseBankStatementText("10/12/2026  Recebimento cliente  12.500,00");
     expect(lines).toHaveLength(1);
