@@ -1,5 +1,5 @@
 import { safeOpen, calculatePayroll, formatNotificationMessage, safeStringDate, exportPayrollToExcel, sanitizePhoneForStorage } from './lib/utils';
-import { createIdempotentTransaction, getAccountIdForPaymentMethod, updateFinancialAccountBalance, DEFAULT_ACCOUNTS, calculateAccountBalances, isTransactionReversal, isTransactionCancelledOrReversed } from './lib/financialAccounts';
+import { createIdempotentTransaction, getAccountIdForPaymentMethod, updateFinancialAccountBalance, DEFAULT_ACCOUNTS, calculateAccountBalances, isTransactionReversal, isTransactionCancelledOrReversed, reverseFinancialTransaction } from './lib/financialAccounts';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -5121,55 +5121,21 @@ function App() {
               // AUD-005: Eliminação física (deleteDoc) estritamente proibida em transações financeiras.
               // Execução atómica de estorno contabilístico formal via writeBatch, com auditoria isolada e toast de erro.
               let reversalSuccessful = false;
-              const reversalDocRef = doc(collection(db, "transactions"));
-              const originalTxDocRef = doc(db, "transactions", existingTransaction.id);
-              const reversalAmount = Number(existingTransaction.amount || 0);
-              const pm = existingTransaction.paymentMethod || "Transferência bancária";
-              const targetAccountId = existingTransaction.accountId || getAccountIdForPaymentMethod(pm);
-              const nowIso = new Date().toISOString();
+              const reversalAmount = Math.abs(Number(existingTransaction.amount || 0));
               const userName = currentUserData?.name || user?.displayName || user?.email || "Sistema";
-
-              const reversalData = {
-                id: reversalDocRef.id,
-                companyId: currentUserData?.companyId || existingTransaction.companyId || "amatec",
-                type: "expense",
-                amount: reversalAmount,
-                description: `[ESTORNO] Anulação da Fatura ${invoiceShortId} - ${data.clientName || oldInvoice.clientName}`,
-                date: nowIso.split("T")[0],
-                category: "Estorno",
-                paymentMethod: pm,
-                accountId: targetAccountId,
-                branchId: currentBranchId || existingTransaction.branchId || "default",
-                invoiceId: id,
-                invoiceNumber: invoiceShortId,
-                status: "completed",
-                isReversal: true,
-                isIvaDeductible: false,
-                originalTransactionId: existingTransaction.id,
-                createdBy: userName,
-                createdByUid: user?.uid || "",
-                createdAt: serverTimestamp(),
-                updatedAt: serverTimestamp(),
-              };
+              let reversalData: Record<string, unknown> | null = null;
 
               try {
-                const batch = writeBatch(db);
-                
-                // 1. Movimento compensatório de estorno (saída)
-                batch.set(reversalDocRef, reversalData);
-
-                // 2. Transação original marcada como estornada
-                batch.update(originalTxDocRef, {
-                  status: "estornado",
-                  reversed: true,
-                  reversedAt: serverTimestamp(),
-                  reversedBy: userName,
-                  reversalTransactionId: reversalDocRef.id,
-                  reversalReason: `Fatura ${invoiceShortId} alterada para status ${data.status}`,
-                  updatedAt: serverTimestamp(),
+                const result = await reverseFinancialTransaction(db, existingTransaction.id, {
+                  reason: `Fatura ${invoiceShortId} alterada para status ${data.status}`,
+                  description: `Anulação da Fatura ${invoiceShortId} - ${data.clientName || oldInvoice.clientName}`,
+                  userName,
+                  userId: user?.uid || "",
+                  companyId: currentUserData?.companyId || existingTransaction.companyId,
+                  branchId: currentBranchId || existingTransaction.branchId,
+                  extraData: { invoiceId: id, invoiceNumber: invoiceShortId },
                 });
-
-                await batch.commit();
+                reversalData = result.reversal;
                 reversalSuccessful = true;
               } catch (e) {
                 console.error("Erro crítico ao processar estorno da transação de fatura anulada:", e);
@@ -5918,40 +5884,15 @@ function App() {
             try {
               const tx = transactions.find(t => t.id === payroll.transactionId);
               if (tx && !isTransactionReversal(tx) && !isTransactionCancelledOrReversed(tx)) {
-                const batch = writeBatch(db);
-                const reversalDocRef = doc(collection(db, "transactions"));
-                const originalTxDocRef = doc(db, "transactions", tx.id);
                 const actorName = currentUserData?.name || user?.displayName || user?.email || "Sistema";
-                
-                batch.set(reversalDocRef, {
-                  companyId: currentUserData?.companyId || "amatec",
-                  type: tx.type === "expense" ? "income" : "expense",
-                  amount: tx.amount,
-                  description: `[ESTORNO] Pagamento Salário - ${payroll.employeeName}`,
-                  date: new Date().toISOString().split("T")[0],
-                  category: "Estorno",
-                  paymentMethod: tx.paymentMethod || "Transferência bancária",
-                  accountId: tx.accountId || null,
+                await reverseFinancialTransaction(db, tx.id, {
+                  reason: "Remoção do processamento de salário",
+                  description: `Pagamento Salário - ${payroll.employeeName}`,
+                  userName: actorName,
+                  userId: user?.uid || "",
+                  companyId: currentUserData?.companyId || tx.companyId,
                   branchId: tx.branchId || currentBranchId,
-                  status: "completed",
-                  isReversal: true,
-                  isIvaDeductible: false,
-                  originalTransactionId: tx.id,
-                  createdAt: serverTimestamp(),
-                  updatedAt: serverTimestamp(),
                 });
-                
-                batch.update(originalTxDocRef, {
-                  status: "estornado",
-                  reversed: true,
-                  reversedAt: serverTimestamp(),
-                  reversedBy: actorName,
-                  reversalTransactionId: reversalDocRef.id,
-                  reversalReason: `Remoção do processamento de salário`,
-                  updatedAt: serverTimestamp(),
-                });
-                
-                await batch.commit();
                 
                 await logAction(
                   "REVERSAL_TRANSACTION",
@@ -5970,40 +5911,15 @@ function App() {
             try {
               const tx = transactions.find(t => t.id === payroll.feeTransactionId);
               if (tx && !isTransactionReversal(tx) && !isTransactionCancelledOrReversed(tx)) {
-                const batch = writeBatch(db);
-                const reversalDocRef = doc(collection(db, "transactions"));
-                const originalTxDocRef = doc(db, "transactions", tx.id);
                 const actorName = currentUserData?.name || user?.displayName || user?.email || "Sistema";
-                
-                batch.set(reversalDocRef, {
-                  companyId: currentUserData?.companyId || "amatec",
-                  type: tx.type === "expense" ? "income" : "expense",
-                  amount: tx.amount,
-                  description: `[ESTORNO] Taxa bancária Salário - ${payroll.employeeName}`,
-                  date: new Date().toISOString().split("T")[0],
-                  category: "Estorno",
-                  paymentMethod: tx.paymentMethod || "Transferência bancária",
-                  accountId: tx.accountId || null,
+                await reverseFinancialTransaction(db, tx.id, {
+                  reason: "Remoção do processamento de salário (Taxa)",
+                  description: `Taxa bancária Salário - ${payroll.employeeName}`,
+                  userName: actorName,
+                  userId: user?.uid || "",
+                  companyId: currentUserData?.companyId || tx.companyId,
                   branchId: tx.branchId || currentBranchId,
-                  status: "completed",
-                  isReversal: true,
-                  isIvaDeductible: false,
-                  originalTransactionId: tx.id,
-                  createdAt: serverTimestamp(),
-                  updatedAt: serverTimestamp(),
                 });
-                
-                batch.update(originalTxDocRef, {
-                  status: "estornado",
-                  reversed: true,
-                  reversedAt: serverTimestamp(),
-                  reversedBy: actorName,
-                  reversalTransactionId: reversalDocRef.id,
-                  reversalReason: `Remoção do processamento de salário (Taxa)`,
-                  updatedAt: serverTimestamp(),
-                });
-                
-                await batch.commit();
                 
                 await logAction(
                   "REVERSAL_TRANSACTION",
@@ -6058,41 +5974,18 @@ function App() {
             );
             showToast("Transação pendente cancelada com sucesso!");
           } else {
-            // Estorno contabilístico
-            const batch = writeBatch(db);
-            const reversalDocRef = doc(collection(db, "transactions"));
-            const originalTxDocRef = doc(db, "transactions", tx.id);
+            // Estorno atómico: grava o contra-movimento, bloqueia o original
+            // e corrige o saldo persistido da conta numa única transação Firestore.
             const actorName = currentUserData?.name || user?.displayName || user?.email || "Sistema";
-            
-            batch.set(reversalDocRef, {
-              companyId: currentUserData?.companyId || "amatec",
-              type: tx.type === "expense" ? "income" : "expense",
-              amount: tx.amount,
-              description: `[ESTORNO] ${(tx.originalDescription || tx.description).replace(/^(\[ESTORNO\]\s*)+/gi, '')}`,
-              date: new Date().toISOString().split("T")[0],
-              category: "Estorno",
-              paymentMethod: tx.paymentMethod || "Transferência bancária",
-              accountId: tx.accountId || null,
+            await reverseFinancialTransaction(db, tx.id, {
+              reason: "Anulação manual da transação",
+              description: (tx.originalDescription || tx.description || "Movimento financeiro")
+                .replace(/^(\[ESTORNO\]\s*)+/gi, ""),
+              userName: actorName,
+              userId: user?.uid || "",
+              companyId: currentUserData?.companyId || tx.companyId,
               branchId: tx.branchId || currentBranchId,
-              status: "completed",
-              isReversal: true,
-              isIvaDeductible: false,
-              originalTransactionId: tx.id,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
             });
-            
-            batch.update(originalTxDocRef, {
-              status: "estornado",
-              reversed: true,
-              reversedAt: serverTimestamp(),
-              reversedBy: actorName,
-              reversalTransactionId: reversalDocRef.id,
-              reversalReason: `Anulação manual da transação`,
-              updatedAt: serverTimestamp(),
-            });
-            
-            await batch.commit();
             
             await logAction(
               "REVERSAL_TRANSACTION",
