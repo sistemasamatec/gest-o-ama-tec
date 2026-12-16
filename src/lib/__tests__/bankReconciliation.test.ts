@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Transaction } from "../../types";
-import { matchBankStatementLines, normalizeBankDate, parseBankStatementText } from "../bankReconciliation";
+import { calculateAccountBalanceAtDate, matchBankStatementLines, normalizeBankDate, parseBankStatementText } from "../bankReconciliation";
 
 const tx = (overrides: Partial<Transaction> = {}): Transaction => ({
   id: "tx-1",
@@ -98,5 +98,26 @@ describe("bankReconciliation matching", () => {
       { id: 1, date: "10/12/2026", description: "Crédito", amount: 12500 },
     ], [tx({ status: "pending" })]);
     expect(result[0].status).toBe("suspeito");
+  });
+});
+
+describe("historical bank account balance", () => {
+  it("calculates the statement-date balance instead of using today's balance", () => {
+    const account = { id: "bank-1", openingBalance: 10000, currentBalance: 14500 };
+    const transactions = [
+      tx({ id: "old-in", accountId: "bank-1", type: "income", amount: 5000, date: "2026-12-01" }),
+      tx({ id: "old-out", accountId: "bank-1", type: "expense", amount: 2000, date: "2026-12-05" }),
+      tx({ id: "future-in", accountId: "bank-1", type: "income", amount: 3000, date: "2026-12-20" }),
+      tx({ id: "future-out", accountId: "bank-1", type: "expense", amount: 1500, date: "2026-12-22" }),
+    ];
+    expect(calculateAccountBalanceAtDate(account, transactions, "2026-12-10")).toEqual({
+      balance: 13000, calculatedCurrentBalance: 14500, ledgerIsComplete: true,
+    });
+  });
+  it("blocks historical comparison when loaded movements do not reproduce current balance", () => {
+    const account = { id: "bank-1", openingBalance: 10000, currentBalance: 20000 };
+    expect(calculateAccountBalanceAtDate(account, [tx({ accountId: "bank-1", amount: 5000 })], "2026-12-10")).toEqual({
+      balance: null, calculatedCurrentBalance: 15000, ledgerIsComplete: false,
+    });
   });
 });
