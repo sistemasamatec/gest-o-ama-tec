@@ -5133,6 +5133,7 @@ function App() {
                   userId: user?.uid || "",
                   companyId: currentUserData?.companyId || existingTransaction.companyId,
                   branchId: currentBranchId || existingTransaction.branchId,
+                  persistAccountBalance: ["admin", "gerente", "financeiro", "superadmin"].includes(String(currentUserData?.role || "").toLowerCase()) || Boolean(currentUserData?.isSuperAdmin),
                   extraData: { invoiceId: id, invoiceNumber: invoiceShortId },
                 });
                 reversalData = result.reversal;
@@ -5892,6 +5893,7 @@ function App() {
                   userId: user?.uid || "",
                   companyId: currentUserData?.companyId || tx.companyId,
                   branchId: tx.branchId || currentBranchId,
+                  persistAccountBalance: ["admin", "gerente", "financeiro", "superadmin"].includes(String(currentUserData?.role || "").toLowerCase()) || Boolean(currentUserData?.isSuperAdmin),
                 });
                 
                 await logAction(
@@ -5919,6 +5921,7 @@ function App() {
                   userId: user?.uid || "",
                   companyId: currentUserData?.companyId || tx.companyId,
                   branchId: tx.branchId || currentBranchId,
+                  persistAccountBalance: ["admin", "gerente", "financeiro", "superadmin"].includes(String(currentUserData?.role || "").toLowerCase()) || Boolean(currentUserData?.isSuperAdmin),
                 });
                 
                 await logAction(
@@ -5991,6 +5994,7 @@ function App() {
               userId: user?.uid || "",
               companyId: currentUserData?.companyId || tx.companyId,
               branchId: tx.branchId || currentBranchId,
+              persistAccountBalance: ["admin", "gerente", "financeiro", "superadmin"].includes(String(currentUserData?.role || "").toLowerCase()) || Boolean(currentUserData?.isSuperAdmin),
             });
             
             await logAction(
