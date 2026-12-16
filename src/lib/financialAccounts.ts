@@ -274,7 +274,7 @@ export async function reverseFinancialTransaction(
 
     const reversal: Record<string, unknown> = {
       ...options.extraData,
-      companyId: options.companyId || original.companyId,
+      companyId: options.companyId || original.companyId || "amatec",
       type: details.reversalType,
       amount: details.amount,
       description: `[ESTORNO] ${options.description || original.description || "Movimento financeiro"}`,
