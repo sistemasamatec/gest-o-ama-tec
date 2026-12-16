@@ -66,14 +66,18 @@ export function calculateAccountBalanceAtDate(
   let movementUntilEnd = 0;
   let hasInvalidMovement = false;
   for (const transaction of transactions) {
-    if (transaction.accountId !== account.id || transaction.status === "pending" ||
-        transaction.status === "rejected" || transaction.status === "cancelled" ||
+    const status = String(transaction.status || "").toLowerCase();
+    if (transaction.accountId !== account.id ||
+        ["pending", "rejected", "estornado", "anulado", "cancelled"].includes(status) ||
         transaction.isReversal) continue;
     const transactionDate = normalizeBankDate(transaction.date);
     if (!transactionDate) { hasInvalidMovement = true; continue; }
     const type = String(transaction.type || "").toLowerCase();
-    const direction = type === "income" || type === "receita" || type === "transfer_in" ? 1
-      : type === "expense" || type === "despesa" || type === "transfer_out" ? -1 : null;
+    const isTransfer = transaction.isInternalTransfer || type === "transfer_in" || type === "transfer_out";
+    const direction = isTransfer
+      ? (type === "transfer_in" || Number(transaction.amount) > 0 ? 1 : -1)
+      : type === "income" || type === "receita" ? 1
+        : type === "expense" || type === "despesa" ? -1 : null;
     const amount = Number(transaction.amount);
     if (direction === null || !Number.isFinite(amount)) { hasInvalidMovement = true; continue; }
     const signedAmount = direction * Math.abs(amount);
