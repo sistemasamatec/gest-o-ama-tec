@@ -206,6 +206,128 @@ export async function updateFinancialAccountBalance(
   }
 }
 
+
+export function getTransactionReversalDetails(
+  original: Pick<Transaction, "type" | "amount" | "isInternalTransfer">,
+): { reversalType: Transaction["type"]; amount: number; accountBalanceDelta: number } {
+  const type = String(original.type || "").trim().toLowerCase();
+  const amount = Math.abs(Number(original.amount) || 0);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new Error("Não é possível estornar uma transação sem valor válido.");
+  }
+  if (original.isInternalTransfer || type === "transfer_in" || type === "transfer_out") {
+    throw new Error("Transferências internas devem ser estornadas em conjunto, pelas duas contas.");
+  }
+
+  const isIncome = type === "income" || type === "receita" ||
+    (!(type === "expense" || type === "despesa") && Number(original.amount) > 0);
+
+  return {
+    reversalType: isIncome ? "expense" : "income",
+    amount,
+    accountBalanceDelta: isIncome ? -amount : amount,
+  };
+}
+
+export interface ReverseFinancialTransactionOptions {
+  reason: string;
+  userName: string;
+  userId?: string;
+  companyId?: string;
+  branchId?: string;
+  description?: string;
+  extraData?: Record<string, unknown>;
+}
+
+/**
+ * Reverses a confirmed financial transaction exactly once.
+ * The reversal record, original status and persisted account balance are committed atomically.
+ */
+export async function reverseFinancialTransaction(
+  db: any,
+  transactionId: string,
+  options: ReverseFinancialTransactionOptions,
+): Promise<{ reversalId: string; accountId: string; accountBalanceDelta: number; reversal: Record<string, unknown> }> {
+  if (!transactionId) throw new Error("ID da transação não fornecido.");
+  if (!options.reason?.trim()) throw new Error("O motivo do estorno é obrigatório.");
+
+  const originalRef = doc(db, "transactions", transactionId);
+  const reversalRef = doc(collection(db, "transactions"));
+
+  return runTransaction(db, async (firestoreTransaction) => {
+    const originalSnap = await firestoreTransaction.get(originalRef);
+    if (!originalSnap.exists()) throw new Error("Transação original não encontrada.");
+    const original = { id: originalSnap.id, ...originalSnap.data() } as Transaction;
+
+    if (isTransactionReversal(original) || isTransactionCancelledOrReversed(original)) {
+      throw new Error("Esta transação já foi anulada ou estornada.");
+    }
+    const status = String(original.status || "").trim().toLowerCase();
+    if (status === "pending" || status === "pendente") {
+      throw new Error("Transações pendentes devem ser canceladas sem estorno.");
+    }
+
+    const details = getTransactionReversalDetails(original);
+    const accountId = original.accountId || getAccountIdForPaymentMethod(original.paymentMethod);
+    const accountRef = doc(db, "financial_accounts", accountId);
+    const accountSnap = await firestoreTransaction.get(accountRef);
+
+    const reversal: Record<string, unknown> = {
+      ...options.extraData,
+      companyId: options.companyId || original.companyId,
+      type: details.reversalType,
+      amount: details.amount,
+      description: `[ESTORNO] ${options.description || original.description || "Movimento financeiro"}`,
+      date: new Date().toISOString().slice(0, 10),
+      category: "Estorno",
+      paymentMethod: original.paymentMethod || "Transferência bancária",
+      accountId,
+      branchId: options.branchId || original.branchId,
+      status: "completed",
+      isReversal: true,
+      isIvaDeductible: false,
+      originalTransactionId: original.id,
+      reversesTransactionId: original.id,
+      reversalReason: options.reason.trim(),
+      createdBy: options.userName || "Sistema",
+      createdByUid: options.userId || "",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    Object.keys(reversal).forEach((key) => {
+      if (reversal[key] === undefined) delete reversal[key];
+    });
+
+    firestoreTransaction.set(reversalRef, reversal);
+    firestoreTransaction.update(originalRef, {
+      status: "estornado",
+      reversed: true,
+      reversedAt: serverTimestamp(),
+      reversedBy: options.userName || "Sistema",
+      reversalTransactionId: reversalRef.id,
+      reversalReason: options.reason.trim(),
+      updatedAt: serverTimestamp(),
+    });
+
+    if (accountSnap.exists()) {
+      const accountData = accountSnap.data();
+      const currentBalance = Number(accountData.currentBalance ?? accountData.openingBalance ?? 0) || 0;
+      const nextBalance = Math.round((currentBalance + details.accountBalanceDelta) * 100) / 100;
+      firestoreTransaction.update(accountRef, {
+        currentBalance: nextBalance,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    return {
+      reversalId: reversalRef.id,
+      accountId,
+      accountBalanceDelta: details.accountBalanceDelta,
+      reversal,
+    };
+  });
+}
+
 /**
  * Executes an internal transfer between two financial accounts atomically.
  * Uses writeBatch(db) so that:
