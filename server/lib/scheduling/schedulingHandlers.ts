@@ -420,6 +420,7 @@ export async function createScheduleServer(
         email: String(nc.email || "").trim(),
         nif: String(nc.nif || "999999999").trim(),
         clientType: nc.clientType === "empresarial" ? "empresarial" : "singular",
+        responsibleName: String(nc.responsibleName || "").trim().slice(0, 120) || undefined,
         province: String(nc.province || "Luanda").trim(),
         municipality: String(nc.municipality || "").trim(),
         neighborhood: String(nc.neighborhood || "Geral").trim(),

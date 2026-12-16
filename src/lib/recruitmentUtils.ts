@@ -293,7 +293,8 @@ export function buildUtmTrackingUrl(
     campaign: string;
   },
 ): string {
-  const cleanBase = (baseCareersUrl || "https://www.amatec.ao/carreiras").replace(/\/+$/, "");
+  const cleanBase = String(baseCareersUrl || "").trim().replace(/\/+$/, "");
+  if (!cleanBase) return "";
   const target = jobSlugOrId ? `${cleanBase}/${encodeURIComponent(jobSlugOrId)}` : cleanBase;
   const search = new URLSearchParams({
     utm_source: params.source || "amatec",

@@ -78,6 +78,7 @@ export interface CreateScheduleInput {
     email?: string;
     nif?: string;
     clientType?: "singular" | "empresarial";
+    responsibleName?: string;
     province?: string;
     municipality?: string;
     neighborhood?: string;
@@ -212,6 +213,7 @@ export async function resolveOrCreateClient(
     email: (input.email || "").trim(),
     nif: (input.nif || "999999999").trim(),
     clientType: input.clientType || "singular",
+    responsibleName: (input.responsibleName || "").trim().slice(0, 120) || undefined,
     province: input.province || "Luanda",
     municipality: input.municipality || "",
     neighborhood: input.neighborhood || "Geral",

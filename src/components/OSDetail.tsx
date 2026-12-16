@@ -836,6 +836,11 @@ export function OSDetail({
               <h3 className="text-lg font-bold text-slate-900 dark:text-white">
                 {client.name}
               </h3>
+              {client.responsibleName && (
+                <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                  Responsável: {client.responsibleName}
+                </p>
+              )}
               <p className="text-slate-500 dark:text-slate-400 text-sm">
                 {order.equipmentType} • {order.brand} {order.model}
               </p>

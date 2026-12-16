@@ -16,6 +16,7 @@ import {
   Calendar,
   CalendarPlus,
   Clock,
+  Undo2,
 } from "lucide-react";
 import {
   Client,
@@ -33,6 +34,11 @@ import {
   extractLuandaDateAndTime,
   getScheduleStatusMeta,
 } from "../lib/schedulingUtils";
+import {
+  isValidTransaction,
+  isTransactionReversal,
+  isTransactionCancelledOrReversed,
+} from "../lib/financialAccounts";
 
 interface ClientDetailProps {
   client: Client;
@@ -206,6 +212,11 @@ export function ClientDetail({
           <h3 className="text-xl font-bold text-slate-900 dark:text-white transition-colors">
             {client.name}
           </h3>
+          {client.responsibleName && (
+            <p className="text-slate-600 dark:text-slate-300 text-xs font-medium mt-0.5 transition-colors">
+              Responsável: {client.responsibleName}
+            </p>
+          )}
           <p className="text-slate-500 dark:text-slate-400 text-xs transition-colors">
             {client.email}
           </p>
@@ -286,6 +297,16 @@ export function ClientDetail({
                   {client.clientType}
                 </p>
               </div>
+              {client.responsibleName && (
+                <div className="space-y-1">
+                  <p className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase transition-colors">
+                    Responsável
+                  </p>
+                  <p className="text-sm font-medium text-slate-700 dark:text-slate-300 transition-colors">
+                    {client.responsibleName}
+                  </p>
+                </div>
+              )}
               <div className="space-y-1">
                 <p className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase transition-colors">
                   Província
@@ -584,7 +605,7 @@ export function ClientDetail({
               <p className="text-brand-accent font-black text-sm">
                 Total: Kz{" "}
                 {transactions
-                  .filter((t) => t.type === "income")
+                  .filter((t) => isValidTransaction(t) && (t.type === "income" || t.type === "receita"))
                   .reduce((sum, t) => sum + (t.amount || 0), 0)
                   .toLocaleString()}
               </p>
@@ -592,38 +613,77 @@ export function ClientDetail({
 
             <div className="space-y-3">
               {transactions.length > 0 ? (
-                transactions.map((t) => (
+                transactions.map((t) => {
+                  const isReversal = isTransactionReversal(t);
+                  const isCancelledOrReversed = isTransactionCancelledOrReversed(t);
+                  const isInactive = isReversal || isCancelledOrReversed;
+                  const isIncome = t.type === "income" || t.type === "receita";
+                  return (
                   <div
                     key={t.id}
-                    className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex items-center justify-between transition-colors"
+                    className={`p-4 rounded-2xl border shadow-sm flex items-center justify-between transition-colors ${
+                      isInactive
+                        ? "bg-slate-50/90 dark:bg-slate-800/50 border-dashed border-slate-200 dark:border-slate-700 opacity-75"
+                        : "bg-white dark:bg-slate-800 border-slate-100 dark:border-slate-700"
+                    }`}
                   >
                     <div className="flex items-center gap-3 text-left">
                       <div
-                        className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors ${t.type === "income" ? "bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600 dark:text-emerald-400" : "bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400"}`}
+                        className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors ${
+                          isReversal
+                            ? "bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-400"
+                            : isCancelledOrReversed
+                              ? "bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400"
+                              : isIncome
+                                ? "bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600 dark:text-emerald-400"
+                                : "bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400"
+                        }`}
                       >
-                        {t.type === "income" ? (
+                        {isInactive ? (
+                          <Undo2 size={18} />
+                        ) : isIncome ? (
                           <TrendingUp size={18} />
                         ) : (
                           <TrendingUp size={18} className="rotate-180" />
                         )}
                       </div>
                       <div>
-                        <p className="font-bold text-slate-900 dark:text-white text-sm transition-colors">
-                          {t.description}
-                        </p>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="font-bold text-slate-900 dark:text-white text-sm transition-colors">
+                            {t.description}
+                          </p>
+                          {isInactive && (
+                            <span
+                              className={`px-1.5 py-0.5 text-[9px] font-bold uppercase rounded-md border ${
+                                isReversal
+                                  ? "bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800"
+                                  : "bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-600"
+                              }`}
+                            >
+                              {isReversal ? "Estorno" : "Estornada"}
+                            </span>
+                          )}
+                        </div>
                         <p className="text-slate-400 dark:text-slate-500 text-[10px] transition-colors">
                           {new Date(t.date).toLocaleDateString()}
                         </p>
                       </div>
                     </div>
                     <p
-                      className={`font-black uppercase tracking-tight text-sm ${t.type === "income" ? "text-emerald-600" : "text-red-600"}`}
+                      className={`font-black uppercase tracking-tight text-sm ${
+                        isInactive
+                          ? "text-slate-400 dark:text-slate-500 line-through"
+                          : isIncome
+                            ? "text-emerald-600"
+                            : "text-red-600"
+                      }`}
                     >
-                      {t.type === "income" ? "+" : "-"} {t.amount?.toLocaleString()}{" "}
+                      {isIncome ? "+" : "-"} {t.amount?.toLocaleString()}{" "}
                       Kz
                     </p>
                   </div>
-                ))
+                  );
+                })
               ) : (
                 <p className="text-center text-slate-400 dark:text-slate-500 text-sm py-8 italic transition-colors">
                   Nenhum registo financeiro encontrado.

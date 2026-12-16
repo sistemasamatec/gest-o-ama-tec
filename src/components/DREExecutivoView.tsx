@@ -42,6 +42,7 @@ import { StatusBadge } from "../ui/StatusBadge";
 import { ChartCard } from "../ui/ChartCard";
 import * as XLSX from "../lib/xlsxCompat";
 import { safeFmt } from "../lib/utils";
+import { isValidTransaction } from "../lib/financialAccounts";
 
 const COLORS = ["#34C759", "#007AFF", "#FF9500", "#FF3B30", "#AF52DE", "#5856D6", "#30B0C7", "#FFCC00"];
 
@@ -124,6 +125,7 @@ export function DREExecutivoView({
 
     // Filtered lists (excluding internal account transfers & test data)
     const filteredT = transactions.filter((t) => {
+      if (!isValidTransaction(t)) return false;
       if (t.isTestData || t.isSimulated || t.isInternalTransfer || t.type === "transfer_in" || t.type === "transfer_out") {
         return false;
       }
@@ -220,7 +222,7 @@ export function DREExecutivoView({
     const currentYear = new Date(startDate).getFullYear() || new Date().getFullYear();
     transactions
       .filter((t) => {
-        if (!t.date) return false;
+        if (!t.date || !isValidTransaction(t)) return false;
         const d = new Date(t.date);
         return d.getFullYear() === currentYear;
       })
@@ -297,6 +299,7 @@ export function DREExecutivoView({
     const prevYearEnd = `${currentEndYear - 1}-12-31`;
 
     const prevT = transactions.filter((t) => {
+      if (!isValidTransaction(t)) return false;
       const dateStr = safeStringDate(t.date);
       if (!dateStr) return false;
       const d = dateStr.split("T")[0];
@@ -367,6 +370,7 @@ export function DREExecutivoView({
     const countMap: Record<string, number> = {};
 
     transactions.forEach((t) => {
+      if (!isValidTransaction(t)) return;
       const cat = t.category || "Geral";
       sumMap[cat] = (sumMap[cat] || 0) + t.amount;
       countMap[cat] = (countMap[cat] || 0) + 1;

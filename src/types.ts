@@ -87,7 +87,8 @@ export interface Client {
   phone: string;
   whatsapp: string;
   nif: string;
-  clientType: 'singular' | 'empresa';
+  clientType: 'singular' | 'empresa' | 'empresarial';
+  responsibleName?: string;
   province: string;
   neighborhood: string;
   city?: string;
@@ -521,7 +522,7 @@ export interface Transaction {
   fromAccountId?: string;
   toAccountId?: string;
   documentNumber?: string;
-  status?: 'pending' | 'approved' | 'rejected' | 'completed' | 'cancelled';
+  status?: 'pending' | 'approved' | 'rejected' | 'completed' | 'cancelled' | 'estornado' | 'anulado' | 'cancelado';
   isIvaDeductible?: boolean;
   attachment?: string;
   attachmentName?: string;
@@ -546,8 +547,15 @@ export interface Transaction {
   approvalStatus?: 'pending_approval' | 'approved' | 'rejected';
   approvedBy?: string;
   approvedAt?: string;
+  companyId?: string;
   isReversal?: boolean;
   reversesTransactionId?: string;
+  originalTransactionId?: string;
+  reversalTransactionId?: string;
+  reversalReason?: string;
+  reversed?: boolean;
+  reversedAt?: any;
+  reversedBy?: string;
   // Account correction audit fields
   accountPreviousValue?: string;
   accountCorrectedBy?: string;
@@ -1225,6 +1233,7 @@ export interface CompanyInfo {
   companyId?: string;
   name: string;
   brandName?: string;
+  responsibleName?: string;
   nif: string;
   address: string;
   operationalAddress?: string;

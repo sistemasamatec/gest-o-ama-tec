@@ -746,10 +746,11 @@ export function registerRecruitmentRoutes(app: Express, deps: RecruitmentRoutesD
         }
 
         const companySnap = await adminDb.collection("companies").doc("amatec").get();
-        const baseCareersUrl =
-          companySnap.data()?.careersIntegration?.websiteBaseUrl || "https://www.amatec.ao/carreiras";
+        const baseCareersUrl = String(companySnap.data()?.careersIntegration?.websiteBaseUrl || "").trim();
         const slug = job.slug || generateJobSlug(job.title || "vaga", job.code || jobId);
-        const externalUrl = `${String(baseCareersUrl).replace(/\/+$/, "")}/${slug}`;
+        const externalUrl = baseCareersUrl
+          ? `${baseCareersUrl.replace(/\/+$/, "")}/${slug}`
+          : "";
 
         const syncObj = {
           published: true,
@@ -774,7 +775,9 @@ export function registerRecruitmentRoutes(app: Express, deps: RecruitmentRoutesD
           actorId: operator.uid || "system",
           actorName: operator.name || operator.email || "RH",
           actorRole: operator.role || "rh",
-          details: `Vaga ${job.code || jobId} publicada em ${externalUrl}`,
+          details: externalUrl
+            ? `Vaga ${job.code || jobId} publicada em ${externalUrl}`
+            : `Vaga ${job.code || jobId} publicada no feed Ama Tec Carreiras`,
           timestamp: nowIso,
         });
 

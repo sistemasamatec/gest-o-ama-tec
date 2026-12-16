@@ -19,6 +19,7 @@
       "type": "object",
       "properties": {
         "name": { "type": "string" },
+        "responsibleName": { "type": "string", "maxLength": 120, "description": "Name of the company's responsible person" },
         "nif": { "type": "string" },
         "planId": { "type": "string" },
         "validUntil": { "type": "string" },
@@ -48,6 +49,7 @@
       "properties": {
         "companyId": { "type": "string" },
         "name": { "type": "string" },
+        "responsibleName": { "type": "string", "maxLength": 120, "description": "Name of the responsible contact for company clients" },
         "email": { "type": "string" }
       },
       "required": ["companyId", "name"]

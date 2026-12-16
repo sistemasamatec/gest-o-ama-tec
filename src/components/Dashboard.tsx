@@ -1,7 +1,13 @@
 import React, { useState, useMemo, useEffect, useDeferredValue } from "react";
 import { DashboardSkeleton } from "./DashboardSkeleton";
 export { DashboardSkeleton };
-import { calculateAccountBalances, DEFAULT_ACCOUNTS } from "../lib/financialAccounts";
+import {
+  calculateAccountBalances,
+  DEFAULT_ACCOUNTS,
+  isValidTransaction,
+  isTransactionReversal,
+  isTransactionCancelledOrReversed,
+} from "../lib/financialAccounts";
 import { safeFmt } from "../lib/utils";
 import { DEFAULT_WEEKLY_TARGET, getMonthlyTarget } from "../constants/targets";
 import {
@@ -711,7 +717,7 @@ export function Dashboard({
     }));
     
     transactions.forEach(t => {
-       if (!t.date) return;
+       if (!t.date || t.isTestData || t.isSimulated || !isValidTransaction(t)) return;
        const date = new Date(t.date);
        const yr = date.getFullYear();
        if (yr === targetYear) {
@@ -726,7 +732,14 @@ export function Dashboard({
   }, [transactions, selectedYearTab]);
 
   const recentTransactions = useMemo(() => {
-    return [...transactions]
+    return transactions
+      .filter(
+        (t) =>
+          !t.isTestData &&
+          !t.isSimulated &&
+          !isTransactionReversal(t) &&
+          !isTransactionCancelledOrReversed(t),
+      )
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
       .slice(0, 10);
   }, [transactions]);

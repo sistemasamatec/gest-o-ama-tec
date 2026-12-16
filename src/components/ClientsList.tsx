@@ -146,6 +146,15 @@ export function ClientsList({
           ).toLowerCase(),
           nif: row.NIF || row.nif || "",
           whatsapp: row.WhatsApp || row.whatsapp || "",
+          responsibleName: String(
+            row["Nome do Responsável"] ||
+              row.Responsável ||
+              row.Responsavel ||
+              row.responsibleName ||
+              "",
+          )
+            .trim()
+            .slice(0, 120),
         }))
         .filter((c) => c.name && c.phone);
 
@@ -167,7 +176,8 @@ export function ClientsList({
           (c.name || "").toLowerCase().includes(s) ||
           (c.phone || "").toLowerCase().includes(s) ||
           (c.province || "").toLowerCase().includes(s) ||
-          (c.nif || "").toLowerCase().includes(s),
+          (c.nif || "").toLowerCase().includes(s) ||
+          (c.responsibleName || "").toLowerCase().includes(s),
       );
     }
 
@@ -228,6 +238,7 @@ export function ClientsList({
                 Morada: c.address,
                 Tipo: c.clientType,
                 NIF: c.nif,
+                Responsável: c.responsibleName || "",
               }));
               exportToExcel(
                 excelData,
@@ -322,6 +333,14 @@ export function ClientsList({
                 >
                   {client.name}
                 </p>
+                {client.responsibleName && (
+                  <p
+                    className="text-[11px] font-medium text-slate-600 dark:text-slate-300 truncate"
+                    title={`Responsável: ${client.responsibleName}`}
+                  >
+                    Resp.: {client.responsibleName}
+                  </p>
+                )}
                 <div className="flex items-center gap-3 text-slate-500 dark:text-slate-400 text-[10px] mt-0.5 transition-colors">
                   <div className="flex items-center gap-1 min-w-0">
                     <Phone size={10} className="flex-shrink-0" />

@@ -21,6 +21,7 @@ import {
   Globe,
   Sliders,
   Palette,
+  User,
 } from "lucide-react";
 import { motion } from "motion/react";
 import { CompanyInfo } from "../types";
@@ -212,7 +213,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     try {
       // Clean companyInfo to remove undefined values
       const cleanCompanyInfo = {
-        ...cleanForFirestore(companyInfo),
+        ...cleanForFirestore({
+          ...companyInfo,
+          responsibleName: (companyInfo.responsibleName || "").trim().slice(0, 120),
+        }),
         companyId: "amatec",
         updatedAt: serverTimestamp(),
       };
@@ -488,6 +492,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 }
                 className={`w-full px-4 py-3 rounded-xl border ${darkMode ? "bg-slate-800 border-slate-700 text-white" : "bg-slate-50 border-slate-200 text-slate-900"} focus:ring-2 focus:ring-indigo-500 outline-none transition-all font-bold text-sm`}
               />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">
+                Nome do Responsável
+              </label>
+              <div className="relative">
+                <User
+                  className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
+                  size={16}
+                />
+                <input
+                  type="text"
+                  maxLength={120}
+                  placeholder="Ex: João Manuel"
+                  value={companyInfo.responsibleName || ""}
+                  onChange={(e) =>
+                    setCompanyInfo({
+                      ...companyInfo,
+                      responsibleName: e.target.value,
+                    })
+                  }
+                  className={`w-full pl-12 pr-4 py-3 rounded-xl border ${darkMode ? "bg-slate-800 border-slate-700 text-white" : "bg-slate-50 border-slate-200 text-slate-900"} focus:ring-2 focus:ring-indigo-500 outline-none transition-all font-bold text-sm`}
+                />
+              </div>
             </div>
             <div className="space-y-1">
               <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">

@@ -16,6 +16,7 @@ import {
   Search,
   Check,
   Users,
+  ChevronDown,
 } from "lucide-react";
 import { motion } from "motion/react";
 import {
@@ -161,7 +162,27 @@ export function AddForm({
       )
       .slice(0, 20);
   }, [clients, invoiceClientSearchQuery]);
+  const [showFinanceClientSearch, setShowFinanceClientSearch] = useState(false);
+  const [financeClientSearchQuery, setFinanceClientSearchQuery] = useState("");
+  const financeClientSearchInputRef = useRef<HTMLInputElement>(null);
 
+  const filteredFinanceClients = useMemo(() => {
+    const normalizeText = (v?: unknown) =>
+      String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const q = normalizeText(financeClientSearchQuery.trim());
+    if (!q) return clients.slice(0, 50);
+    return clients
+      .filter(
+        (c) =>
+          normalizeText(c.name).includes(q) ||
+          normalizeText(c.responsibleName).includes(q) ||
+          normalizeText(c.nif).includes(q) ||
+          normalizeText(c.phone).includes(q) ||
+          normalizeText(c.whatsapp).includes(q) ||
+          normalizeText(c.email).includes(q),
+      )
+      .slice(0, 50);
+  }, [clients, financeClientSearchQuery]);
   const equipmentBrands = useMemo(() => Array.from(new Set(equipment.map(e => e.brand).filter(Boolean))), [equipment]);
   const dynamicEquipmentTypes = useMemo(() => {
     const types = new Set(["Televisor / Smart TV", "Máquina de Lavar", "Placa Eletrónica", "Micro-ondas", "Computador / Portátil", "Smartphone / Telemóvel", "Consola de Jogos", "Equipamento de Som"]);
@@ -310,7 +331,10 @@ export function AddForm({
         newErrors.whatsapp = "WhatsApp inválido (Ex: +244 924 509 164 ou 922018397)";
       }
 
-      if (data.clientType === "empresa" && !data.nif) {
+      if (
+        (data.clientType === "empresa" || data.clientType === "empresarial") &&
+        !data.nif
+      ) {
         newErrors.nif = "NIF é obrigatório para empresas";
       } else if (data.nif && !/^\d{9,10}$/.test(data.nif)) {
         newErrors.nif = "NIF inválido (deve ter 9 ou 10 dígitos)";
@@ -831,6 +855,20 @@ export function AddForm({
           };
         }
 
+        if (tab === "clients") {
+          const isCompany =
+            finalData.clientType === "empresa" ||
+            finalData.clientType === "empresarial";
+          if (!isCompany && finalData.responsibleName !== undefined) {
+            finalData = { ...finalData, responsibleName: "" };
+          } else if (typeof finalData.responsibleName === "string") {
+            finalData = {
+              ...finalData,
+              responsibleName: finalData.responsibleName.trim().slice(0, 120),
+            };
+          }
+        }
+
         await onSave(finalData);
         // The parent component (App.tsx) handles the toast notification
         // We just need to go back immediately for a simpler flow
@@ -845,7 +883,10 @@ export function AddForm({
 
   const renderFormFields = () => {
     switch (tab) {
-      case "clients":
+      case "clients": {
+        const isCompanyClient =
+          formData.clientType === "empresa" ||
+          formData.clientType === "empresarial";
         return (
           <div className="space-y-6">
             <div className="space-y-4">
@@ -876,8 +917,12 @@ export function AddForm({
                 }
               />
               <InputField
-                label="Nome Completo"
-                placeholder="Ex: Maria Oliveira"
+                label={isCompanyClient ? "Nome da Empresa" : "Nome Completo"}
+                placeholder={
+                  isCompanyClient
+                    ? "Ex: Empresa ABC, Lda."
+                    : "Ex: Maria Oliveira"
+                }
                 value={formData.name}
                 error={getFieldError("name")}
                 onChange={(v) => handleFieldChange("name", v)}
@@ -900,6 +945,9 @@ export function AddForm({
                     <option value="">Selecionar...</option>
                     <option value="singular">Singular</option>
                     <option value="empresa">Empresa</option>
+                    {formData.clientType === "empresarial" && (
+                      <option value="empresarial">Empresarial</option>
+                    )}
                   </select>
                   {getFieldError("clientType") && (
                     <p className="text-[10px] text-red-500 font-bold">
@@ -914,9 +962,18 @@ export function AddForm({
                   error={getFieldError("nif")}
                   onChange={(v) => handleFieldChange("nif", v)}
                   onBlur={() => handleBlur("nif")}
-                  required={formData.clientType === "empresa"}
+                  required={isCompanyClient}
                 />
               </div>
+              {(isCompanyClient || Boolean(formData.responsibleName)) && (
+                <InputField
+                  label="Nome do Responsável"
+                  placeholder="Ex: João Manuel"
+                  maxLength={120}
+                  value={formData.responsibleName || ""}
+                  onChange={(v) => handleFieldChange("responsibleName", v)}
+                />
+              )}
             </div>
 
             <div className="space-y-4">
@@ -1135,6 +1192,7 @@ export function AddForm({
             </div>
           </div>
         );
+      }
       case "equipment":
         return (
           <div className="space-y-4">
@@ -2483,38 +2541,203 @@ export function AddForm({
 
             {formData.type === "income" ? (
               <>
-                <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-slate-400 uppercase">
-                    Cliente (Opcional)
-                  </label>
-                  <select
-                    className="w-full bg-slate-50 border border-slate-100 rounded-xl p-3 text-sm text-slate-700 outline-none focus:border-indigo-300 transition-colors"
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      if (!val) {
-                        setFormData({
-                          ...formData,
-                          clientId: "",
-                          clientName: "",
-                        });
-                      } else {
-                        const client = clients.find((c) => c.id === val);
-                        setFormData({
-                          ...formData,
-                          clientId: val,
-                          clientName: client?.name,
-                        });
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase">
+                      Cliente (Opcional)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !showFinanceClientSearch;
+                        setShowFinanceClientSearch(next);
+                        if (next) {
+                          setTimeout(() => {
+                            financeClientSearchInputRef.current?.scrollIntoView({
+                              block: "nearest",
+                              behavior: "smooth",
+                            });
+                            financeClientSearchInputRef.current?.focus();
+                          }, 20);
+                        }
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                        showFinanceClientSearch
+                          ? "bg-indigo-600 text-white shadow-sm"
+                          : "bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/50"
+                      }`}
+                    >
+                      <Search size={13} />
+                      {showFinanceClientSearch ? "Fechar Pesquisa" : "Pesquisar"}
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    aria-expanded={showFinanceClientSearch}
+                    aria-haspopup="listbox"
+                    onClick={() => {
+                      const next = !showFinanceClientSearch;
+                      setShowFinanceClientSearch(next);
+                      if (next) {
+                        setTimeout(() => {
+                          financeClientSearchInputRef.current?.scrollIntoView({
+                            block: "nearest",
+                            behavior: "smooth",
+                          });
+                        }, 20);
                       }
                     }}
-                    value={formData.clientId || ""}
+                    className={`w-full bg-slate-50 dark:bg-slate-900/50 border ${
+                      showFinanceClientSearch
+                        ? "border-indigo-400 dark:border-indigo-500"
+                        : "border-slate-100 dark:border-slate-700"
+                    } rounded-xl p-3 text-sm text-slate-700 dark:text-slate-200 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer`}
                   >
-                    <option value="">Nenhum / Geral</option>
-                    {clients.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
+                    <span className="truncate">
+                      {formData.clientId
+                        ? clients.find((c) => c.id === formData.clientId)?.name ||
+                          formData.clientName ||
+                          "Cliente selecionado"
+                        : "Nenhum / Geral"}
+                    </span>
+                    <ChevronDown
+                      size={16}
+                      className={`text-slate-400 shrink-0 transition-transform ${
+                        showFinanceClientSearch ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
+
+                  {showFinanceClientSearch && (
+                    <div className="p-3 bg-white dark:bg-slate-800 rounded-xl border border-indigo-200 dark:border-indigo-800/60 shadow-lg space-y-2.5">
+                      <div className="flex items-center gap-2">
+                        <div className="relative flex-1 min-w-0">
+                          <Search
+                            size={14}
+                            className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                          />
+                          <input
+                            ref={financeClientSearchInputRef}
+                            type="text"
+                            value={financeClientSearchQuery}
+                            onChange={(e) => setFinanceClientSearchQuery(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Escape") {
+                                setShowFinanceClientSearch(false);
+                              } else if (e.key === "Enter") {
+                                e.preventDefault();
+                              }
+                            }}
+                            placeholder={`Pesquisar por nome, NIF ou telefone (${clients.length})...`}
+                            className="w-full pl-9 pr-8 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-800 dark:text-slate-100 outline-none focus:border-indigo-400"
+                          />
+                          {financeClientSearchQuery && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setFinanceClientSearchQuery("");
+                                financeClientSearchInputRef.current?.focus();
+                              }}
+                              aria-label="Limpar pesquisa"
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                            >
+                              <X size={13} />
+                            </button>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => financeClientSearchInputRef.current?.focus()}
+                          className="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold shrink-0 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Search size={13} />
+                          Pesquisar
+                        </button>
+                      </div>
+
+                      <div
+                        role="listbox"
+                        className="max-h-64 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-700/60 rounded-lg border border-slate-100 dark:border-slate-700/60"
+                      >
+                        <button
+                          type="button"
+                          role="option"
+                          aria-selected={!formData.clientId}
+                          onClick={() => {
+                            setFormData({
+                              ...formData,
+                              clientId: "",
+                              clientName: "",
+                            });
+                            setShowFinanceClientSearch(false);
+                            setFinanceClientSearchQuery("");
+                          }}
+                          className="w-full px-3 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center justify-between transition-colors cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <Users size={13} className="text-slate-400 shrink-0" />
+                            <span className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                              Nenhum / Geral
+                            </span>
+                          </div>
+                          {!formData.clientId && (
+                            <Check size={14} className="text-indigo-500 shrink-0 ml-2" />
+                          )}
+                        </button>
+
+                        {filteredFinanceClients.length === 0 ? (
+                          <div className="p-3 text-center text-xs text-slate-400">
+                            Nenhum cliente encontrado com "{financeClientSearchQuery}".
+                          </div>
+                        ) : (
+                          filteredFinanceClients.map((c) => (
+                            <button
+                              key={c.id}
+                              type="button"
+                              role="option"
+                              aria-selected={formData.clientId === c.id}
+                              onClick={() => {
+                                setFormData({
+                                  ...formData,
+                                  clientId: c.id,
+                                  clientName: c.name,
+                                });
+                                setShowFinanceClientSearch(false);
+                                setFinanceClientSearchQuery("");
+                              }}
+                              className="w-full px-3 py-2.5 text-left hover:bg-indigo-50/50 dark:hover:bg-slate-700/50 flex items-center justify-between transition-colors cursor-pointer"
+                            >
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                                  {c.name}
+                                </p>
+                                {(c.responsibleName || c.nif || c.phone) && (
+                                  <p className="text-[10px] text-slate-400 truncate">
+                                    {c.responsibleName ? `Resp.: ${c.responsibleName}` : ""}
+                                    {c.responsibleName && (c.nif || c.phone) ? " · " : ""}
+                                    {c.nif ? `NIF: ${c.nif}` : ""}
+                                    {c.nif && c.phone ? " · " : ""}
+                                    {c.phone ? `Tel: ${c.phone}` : ""}
+                                  </p>
+                                )}
+                              </div>
+                              {formData.clientId === c.id && (
+                                <Check size={14} className="text-emerald-500 shrink-0 ml-2" />
+                              )}
+                            </button>
+                          ))
+                        )}
+                      </div>
+
+                      {!financeClientSearchQuery.trim() &&
+                        clients.length > filteredFinanceClients.length && (
+                          <p className="text-[10px] text-slate-400 text-center">
+                            A mostrar {filteredFinanceClients.length} de {clients.length} clientes. Pesquise para encontrar outros.
+                          </p>
+                        )}
+                    </div>
+                  )}
                 </div>
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-slate-400 uppercase">
@@ -4252,6 +4475,7 @@ export function InputField({
   min,
   max,
   list,
+  maxLength,
 }: {
   label: string;
   placeholder?: string;
@@ -4265,6 +4489,7 @@ export function InputField({
   min?: string | number;
   max?: string | number;
   list?: string;
+  maxLength?: number;
 }) {
   return (
     <div className="space-y-1">
@@ -4285,6 +4510,7 @@ export function InputField({
         min={min}
         max={max}
         list={list}
+        maxLength={maxLength}
         className={`w-full bg-slate-50 dark:bg-slate-900/50 border ${error ? "border-red-500" : "border-slate-100 dark:border-slate-700"} rounded-xl p-3 text-sm text-slate-700 dark:text-slate-300 outline-none focus:border-indigo-600 transition-all ${disabled ? "opacity-60 cursor-not-allowed bg-slate-100 dark:bg-slate-800/60" : ""}`}
       />
       {error && <p className="text-[10px] text-red-500 font-bold">{error}</p>}

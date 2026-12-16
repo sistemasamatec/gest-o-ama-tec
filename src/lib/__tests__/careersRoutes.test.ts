@@ -113,7 +113,7 @@ describe("Ama Tec Carreiras & Recruitment Express Routes", () => {
     mockDb = createMockAdminDb({
       companies: {
         amatec: {
-          careersIntegration: { enabled: true, websiteBaseUrl: "https://www.amatec.ao/carreiras" },
+          careersIntegration: { enabled: true, websiteBaseUrl: "https://example.com/carreiras" },
           webIntegration: { secretToken: "sec_123" },
         },
       },
@@ -269,7 +269,7 @@ describe("Ama Tec Carreiras & Recruitment Express Routes", () => {
         jobTitle: "Técnico de Eletrónica",
         platform: "linkedin",
         caption: "Vaga aberta em Luanda",
-        trackingUrl: "https://www.amatec.ao/carreiras/tec",
+        trackingUrl: "https://example.com/carreiras/tec",
       }),
     });
     expect(pubRes.status).toBe(200);

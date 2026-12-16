@@ -9,6 +9,7 @@ import {
   Payroll,
 } from "../types";
 import { computeTechnicianProductivity } from "../lib/technicianProductivity";
+import { isValidTransaction } from "../lib/financialAccounts";
 import {
   TrendingUp,
   TrendingDown,
@@ -188,7 +189,7 @@ export function AnalyticsView({
   const isLoading = loading !== undefined ? loading : isInitialLoading;
 
   const cleanTransactions = useMemo(
-    () => transactions.filter((t) => !t.isTestData && !t.isSimulated),
+    () => transactions.filter((t) => !t.isTestData && !t.isSimulated && isValidTransaction(t)),
     [transactions],
   );
   const cleanOrders = useMemo(

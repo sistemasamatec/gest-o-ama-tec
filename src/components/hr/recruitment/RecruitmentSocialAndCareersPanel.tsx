@@ -95,8 +95,7 @@ export const RecruitmentSocialAndCareersPanel: React.FC<
   const [careersCfg, setCareersCfg] = useState({
     enabled: companyInfo?.careersIntegration?.enabled !== false,
     websiteBaseUrl:
-      companyInfo?.careersIntegration?.websiteBaseUrl ||
-      "https://www.amatec.ao/carreiras",
+      companyInfo?.careersIntegration?.websiteBaseUrl || "",
     autoPublishApprovedJobs: Boolean(
       companyInfo?.careersIntegration?.autoPublishApprovedJobs,
     ),
@@ -166,9 +165,10 @@ export const RecruitmentSocialAndCareersPanel: React.FC<
   );
 
   const trackingUrl = useMemo(() => {
-    if (!selectedJob) return careersCfg.websiteBaseUrl;
+    const base = careersCfg.websiteBaseUrl.trim();
+    if (!selectedJob || !base) return base;
     return buildUtmTrackingUrl(
-      careersCfg.websiteBaseUrl,
+      base,
       selectedJob.slug || selectedJob.id,
       {
         source: platform,
@@ -320,7 +320,9 @@ export const RecruitmentSocialAndCareersPanel: React.FC<
         "careers_sync",
         "amatec",
         "careers_config_updated",
-        `Configuração Ama Tec Carreiras atualizada (${careersCfg.websiteBaseUrl})`,
+        careersCfg.websiteBaseUrl.trim()
+          ? `Configuração Ama Tec Carreiras atualizada (${careersCfg.websiteBaseUrl.trim()})`
+          : "Configuração Ama Tec Carreiras atualizada",
       );
       showToast?.("Configuração Ama Tec Carreiras guardada.", "success");
     } catch (err: any) {
@@ -335,8 +337,9 @@ export const RecruitmentSocialAndCareersPanel: React.FC<
       const res = await fetch("/api/careers/jobs");
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error || "Erro no feed");
+      const baseUrl = careersCfg.websiteBaseUrl.trim();
       setFeedTestResult(
-        `Feed operacional: ${json.total} vaga(s) publicada(s) e sanitizada(s) disponíveis para ${careersCfg.websiteBaseUrl}.`,
+        `Feed operacional: ${json.total} vaga(s) publicada(s) e sanitizada(s)${baseUrl ? ` disponíveis para ${baseUrl}` : ""}.`,
       );
     } catch (err: any) {
       setFeedTestResult(`Erro ao testar feed: ${err?.message || err}`);
@@ -519,15 +522,19 @@ export const RecruitmentSocialAndCareersPanel: React.FC<
                 <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 truncate">
                     <Link2 size={14} className="shrink-0 text-brand-accent" />
-                    <span className="truncate font-mono">{trackingUrl}</span>
+                    <span className="truncate font-mono">
+                      {trackingUrl || "Sem URL de carreiras configurado"}
+                    </span>
                   </div>
                   <button
                     type="button"
+                    disabled={!trackingUrl}
                     onClick={() => {
+                      if (!trackingUrl) return;
                       navigator.clipboard.writeText(trackingUrl);
                       showToast?.("Link UTM copiado.", "info");
                     }}
-                    className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold shrink-0 flex items-center gap-1"
+                    className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold shrink-0 flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <Copy size={12} /> Copiar Link
                   </button>
@@ -689,6 +696,7 @@ export const RecruitmentSocialAndCareersPanel: React.FC<
                 </label>
                 <input
                   type="url"
+                  placeholder="https://..."
                   value={careersCfg.websiteBaseUrl}
                   onChange={(e) =>
                     setCareersCfg((p) => ({

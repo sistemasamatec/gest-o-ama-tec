@@ -204,6 +204,11 @@ export function EquipmentDetail({
             >
               {client?.name || "Desconhecido"}
             </button>
+            {client?.responsibleName && (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Resp.: {client.responsibleName}
+              </p>
+            )}
           </div>
         </div>
 

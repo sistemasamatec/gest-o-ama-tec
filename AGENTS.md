@@ -7,7 +7,7 @@ Este ficheiro define como qualquer agente de IA (Gemini/AI Studio, Claude, ou ou
 - Sistema **single-tenant** — não usar `companyId` como isolamento multi-tenant. O campo `companyId`/`isTenantAllowed()` já existe no `firestore.rules` como preparação intencional para uma futura transição a SaaS — não é dívida técnica nem scope creep, **não remover nem "corrigir"**.
 - Regime fiscal AmaTec: **0% Exclusão/Isenção de IVA**. Nunca assumir 14% ou 7% em cálculos, testes ou seeds.
 - Faturação eletrónica conforme Decreto 312/18 + 71/25: séries de contingência FT/CO, hash RSA server-side, SAF-T (`AuditFile_AO_1.01_01.xsd`). Documentos fiscais emitidos são **imutáveis** — nunca `update` ou `delete` livre em `invoices`; correção só via Nota de Crédito/anulação vinculada.
-- Deploy real e único critério de aceitação: **Vercel** (projeto `gest-o-ama-tec`, domínio `www.amatec.ao`). URLs do próprio AI Studio (`ais-pre-`/`ais-dev-...run.app`) não são produção.
+- Deploy real e único critério de aceitação: **Vercel** (projeto `gest-o-ama-tec`, URL `https://gest-o-ama-tec.vercel.app`). URLs do próprio AI Studio (`ais-pre-`/`ais-dev-...run.app`) não são produção.
 - Firestore usa uma **base de dados nomeada** (não `(default)`) — `firestoreDatabaseId` tem de estar presente em `firebase-applet-config.json`.
 - RBAC via `usePermission()` + `rbac.ts`, regras com `hasRole()`. Já houve incidentes reais de `allow read, write: if true` expondo coleções inteiras — qualquer regra nova deve ser revista à procura deste padrão.
 

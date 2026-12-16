@@ -182,6 +182,8 @@ export function ScheduleDetailDrawer({
 
   if (!schedule) return null;
 
+  const linkedClient = clients.find((c) => c.id === schedule.clientId);
+
   const statusMeta = getScheduleStatusMeta(schedule.status);
   const luandaDT = extractLuandaDateAndTime(schedule.scheduledDate || schedule.createdAt);
   const endLuandaDT = schedule.endDate ? extractLuandaDateAndTime(schedule.endDate) : null;
@@ -391,6 +393,11 @@ export function ScheduleDetailDrawer({
             <h3 className="text-lg font-black text-slate-900 dark:text-white tracking-tight">
               {schedule.clientName}
             </h3>
+            {linkedClient?.responsibleName && (
+              <p className="text-xs font-medium text-slate-600 dark:text-slate-300 mt-0.5">
+                Responsável: {linkedClient.responsibleName}
+              </p>
+            )}
           </div>
           <button
             type="button"

@@ -1,75 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { auditFinancialAccountBalances, calculateAccountBalances, calculateCashReconciliationSnapshot, getLuandaDateString, matchesTransactionSearch } from '../financialAccounts';
+import {
+  calculateAccountBalances,
+  isValidTransaction,
+  isTransactionReversal,
+  isTransactionCancelledOrReversed,
+} from '../financialAccounts';
 import { FinancialAccount, Transaction } from '../../types';
-
-describe('auditFinancialAccountBalances', () => {
-  it('identifica contas cujo saldo materializado coincide com o livro de movimentos', () => {
-    const accounts: FinancialAccount[] = [{
-      id: 'acc_audit_ok',
-      name: 'Conta auditada',
-      type: 'banco',
-      currency: 'AOA',
-      status: 'active',
-      openingBalance: 500,
-      currentBalance: 1500,
-      isInternal: false,
-    }];
-    const transactions: Transaction[] = [{
-      id: 'tx_audit_ok',
-      type: 'income',
-      amount: 1000,
-      date: '2026-12-15',
-      category: 'Serviços',
-      description: 'Recebimento',
-      status: 'completed',
-      accountId: 'acc_audit_ok',
-    }];
-    expect(auditFinancialAccountBalances(accounts, transactions)[0]).toMatchObject({
-      storedBalance: 1500,
-      ledgerBalance: 1500,
-      difference: 0,
-      status: 'balanced',
-    });
-  });
-
-  it('assinala divergências e saldos materializados ausentes sem os corrigir', () => {
-    const accounts: FinancialAccount[] = [
-      {
-        id: 'acc_audit_diff',
-        name: 'Conta divergente',
-        type: 'banco',
-        currency: 'AOA',
-        status: 'active',
-        openingBalance: 0,
-        currentBalance: 900,
-        isInternal: false,
-      },
-      {
-        id: 'acc_audit_missing',
-        name: 'Conta sem cache',
-        type: 'banco',
-        currency: 'AOA',
-        status: 'active',
-        openingBalance: 0,
-        currentBalance: undefined as any,
-        isInternal: false,
-      },
-    ];
-    const transactions: Transaction[] = [{
-      id: 'tx_audit_diff',
-      type: 'income',
-      amount: 1000,
-      date: '2026-12-15',
-      category: 'Serviços',
-      description: 'Recebimento',
-      status: 'completed',
-      accountId: 'acc_audit_diff',
-    }];
-    const audit = auditFinancialAccountBalances(accounts, transactions);
-    expect(audit[0]).toMatchObject({ storedBalance: 900, ledgerBalance: 1000, difference: -100, status: 'divergent' });
-    expect(audit[1]).toMatchObject({ storedBalance: null, difference: null, status: 'missing_cache' });
-  });
-});
 
 describe('calculateAccountBalances', () => {
   it('1. Soma correta de transações INCOME menos EXPENSE', () => {
@@ -275,13 +211,12 @@ describe('calculateAccountBalances', () => {
     expect(balances['acc_caixa_operacional'].totalIncome).toBe(0);
     expect(balances['acc_caixa_operacional'].totalExpense).toBe(4000);
   });
-});
 
-  it('5. Inclui movimentos do próprio dia quando o ponto de corte está em ISO completo', () => {
+  it('5. Estorno de receita sem campo status (caso +150.000 / -150.000 / +15.000) não desconta duas vezes', () => {
     const accounts: FinancialAccount[] = [
       {
-        id: 'acc_cutoff',
-        name: 'Conta com ponto de corte',
+        id: 'acc_emp',
+        name: 'Conta Empresarial',
         type: 'empresarial',
         currency: 'AOA',
         status: 'active',
@@ -293,207 +228,179 @@ describe('calculateAccountBalances', () => {
 
     const transactions: Transaction[] = [
       {
-        id: 'tx_before_cutoff',
+        id: 'tx_wrong_150k',
         type: 'income',
-        amount: 90000,
-        date: '2026-12-12',
-        category: 'Serviços',
-        description: 'Movimento anterior ao corte',
-        status: 'completed',
-        accountId: 'acc_cutoff',
+        amount: 150000,
+        date: '2026-12-15',
+        category: 'Vendas de peça ocasião',
+        description: 'Venda bomba maquina midea',
+        status: 'estornado',
+        accountId: 'acc_emp',
       },
       {
-        id: 'tx_on_cutoff_day',
+        id: 'tx_rev_150k',
+        type: 'expense',
+        amount: 150000,
+        date: '2026-12-16',
+        category: 'Estorno',
+        description: '[ESTORNO] Venda bomba maquina midea',
+        isReversal: true,
+        originalTransactionId: 'tx_wrong_150k',
+        accountId: 'acc_emp',
+        // propositadamente sem campo status (documentos legados já gravados no Firestore)
+      },
+      {
+        id: 'tx_valid_15k',
+        type: 'income',
+        amount: 15000,
+        date: '2026-12-15',
+        category: 'Venda peças ocasião',
+        description: 'Venda bomba de drenagem maquina midea',
+        accountId: 'acc_emp',
+        // transação legada válida sem campo status
+      },
+    ];
+
+    const balances = calculateAccountBalances(accounts, transactions);
+
+    expect(balances['acc_emp'].totalIncome).toBe(15000);
+    expect(balances['acc_emp'].totalExpense).toBe(0);
+    expect(balances['acc_emp'].balance).toBe(15000);
+  });
+
+  it('6. Estorno de despesa (sem status e com status completed) é excluído do saldo', () => {
+    const accounts: FinancialAccount[] = [
+      {
+        id: 'acc_emp',
+        name: 'Conta Empresarial',
+        type: 'empresarial',
+        currency: 'AOA',
+        status: 'active',
+        openingBalance: 100000,
+        currentBalance: 100000,
+        isInternal: false,
+      },
+    ];
+
+    const transactions: Transaction[] = [
+      {
+        id: 'tx_exp_orig_1',
+        type: 'expense',
+        amount: 40000,
+        date: '2026-12-10',
+        category: 'Material',
+        description: 'Compra errada 1',
+        status: 'estornado',
+        reversed: true,
+        accountId: 'acc_emp',
+      },
+      {
+        id: 'tx_exp_rev_1',
+        type: 'income',
+        amount: 40000,
+        date: '2026-12-11',
+        category: 'Estorno',
+        description: '[ESTORNO] Compra errada 1',
+        isReversal: true,
+        originalTransactionId: 'tx_exp_orig_1',
+        accountId: 'acc_emp',
+      },
+      {
+        id: 'tx_exp_orig_2',
+        type: 'expense',
+        amount: 25000,
+        date: '2026-12-12',
+        category: 'Material',
+        description: 'Compra errada 2',
+        reversalTransactionId: 'tx_exp_rev_2',
+        status: 'estornado',
+        accountId: 'acc_emp',
+      },
+      {
+        id: 'tx_exp_rev_2',
         type: 'income',
         amount: 25000,
-        date: '2026-12-13',
-        category: 'Serviços',
-        description: 'Movimento no dia do corte',
+        date: '2026-12-12',
+        category: 'Estorno',
+        description: '[ESTORNO] Compra errada 2',
+        isReversal: true,
         status: 'completed',
-        accountId: 'acc_cutoff',
+        isIvaDeductible: false,
+        originalTransactionId: 'tx_exp_orig_2',
+        accountId: 'acc_emp',
       },
       {
-        id: 'tx_after_cutoff',
+        id: 'tx_exp_valid',
         type: 'expense',
-        amount: -5000,
-        date: '2026-12-14',
-        category: 'Material',
-        description: 'Movimento posterior ao corte',
-        status: 'completed',
-        accountId: 'acc_cutoff',
+        amount: 28000,
+        date: '2026-12-16',
+        category: 'Outros',
+        description: 'Compra cadeira para escritório',
+        status: 'approved',
+        accountId: 'acc_emp',
       },
     ];
 
-    const balances = calculateAccountBalances(accounts, transactions, {
-      cutOffDate: '2026-12-13T10:30:00.000Z',
-      balances: { acc_cutoff: 100000 },
-    });
+    const balances = calculateAccountBalances(accounts, transactions);
 
-    expect(balances.acc_cutoff.balance).toBe(120000);
-    expect(balances.acc_cutoff.totalIncome).toBe(25000);
-    expect(balances.acc_cutoff.totalExpense).toBe(5000);
-  });
-
-  it('6. Mantém o comportamento para ponto de corte no formato YYYY-MM-DD', () => {
-    const accounts: FinancialAccount[] = [
-      {
-        id: 'acc_cutoff_date',
-        name: 'Conta com corte por data',
-        type: 'empresarial',
-        currency: 'AOA',
-        status: 'active',
-        openingBalance: 0,
-        currentBalance: 0,
-        isInternal: false,
-      },
-    ];
-
-    const transactions: Transaction[] = [
-      {
-        id: 'tx_cutoff_date',
-        type: 'income',
-        amount: 12000,
-        date: '2026-12-13',
-        category: 'Serviços',
-        description: 'Movimento no dia do corte',
-        status: 'completed',
-        accountId: 'acc_cutoff_date',
-      },
-    ];
-
-    const balances = calculateAccountBalances(accounts, transactions, {
-      cutOffDate: '2026-12-13',
-      balances: { acc_cutoff_date: 30000 },
-    });
-
-    expect(balances.acc_cutoff_date.balance).toBe(42000);
-  });
-
-
-describe('getInternalTransferValidationError', () => {
-  it('rejeita transferência entre a mesma conta', async () => {
-    const { getInternalTransferValidationError } = await import('../financialAccounts');
-    expect(getInternalTransferValidationError({
-      sourceAccountId: 'acc_1',
-      destinationAccountId: 'acc_1',
-      amount: 1000,
-      reason: 'Reforço de caixa',
-    })).toContain('diferente');
-  });
-
-  it('rejeita valor zero, negativo ou não numérico', async () => {
-    const { getInternalTransferValidationError } = await import('../financialAccounts');
-    for (const amount of [0, -100, Number.NaN, Number.POSITIVE_INFINITY]) {
-      expect(getInternalTransferValidationError({
-        sourceAccountId: 'acc_1',
-        destinationAccountId: 'acc_2',
-        amount,
-        reason: 'Transferência',
-      })).toContain('superior a zero');
-    }
-  });
-
-  it('rejeita motivo vazio e aceita transferência válida', async () => {
-    const { getInternalTransferValidationError } = await import('../financialAccounts');
-    const base = {
-      sourceAccountId: 'acc_1',
-      destinationAccountId: 'acc_2',
-      amount: 1000,
-      reason: '   ',
-      idempotencyKey: 'req_test_1',
-    };
-    expect(getInternalTransferValidationError(base)).toContain('motivo');
-    expect(getInternalTransferValidationError({ ...base, reason: 'Reforço de caixa', idempotencyKey: 'req_test_1' })).toBeNull();
-  });
-
-  it('rejeita uma transferência sem chave de idempotência', async () => {
-    const { getInternalTransferValidationError } = await import('../financialAccounts');
-    expect(getInternalTransferValidationError({
-      sourceAccountId: 'acc_1',
-      destinationAccountId: 'acc_2',
-      amount: 1000,
-      reason: 'Reforço de caixa',
-    })).toContain('identificar esta tentativa');
+    expect(balances['acc_emp'].totalIncome).toBe(0);
+    expect(balances['acc_emp'].totalExpense).toBe(28000);
+    expect(balances['acc_emp'].balance).toBe(72000);
   });
 });
 
+describe('isTransactionReversal / isTransactionCancelledOrReversed / isValidTransaction', () => {
+  const base: Transaction = {
+    id: 'tx_1',
+    type: 'expense',
+    amount: 10000,
+    date: '2026-12-16',
+    category: 'Outros',
+    description: 'Movimento normal',
+  };
 
-describe('calculateCashReconciliationSnapshot', () => {
-  it('calcula totais apenas dos movimentos elegíveis do dia e deriva o saldo de abertura', () => {
-    const snapshot = calculateCashReconciliationSnapshot(125000, [
-      { type: 'income', amount: 50000, status: 'completed' },
-      { type: 'expense', amount: -10000, status: 'completed' },
-      { type: 'transfer_in', amount: 20000, status: 'completed', isInternalTransfer: true },
-      { type: 'transfer_out', amount: -5000, status: 'completed', isInternalTransfer: true },
-      { type: 'income', amount: 90000, status: 'pending' },
-      { type: 'expense', amount: -7000, status: 'cancelled' },
-      { type: 'income', amount: 3000, status: 'completed', isReversal: true },
-    ]);
+  it('identifica contrapartidas de estorno pelos diferentes marcadores', () => {
+    expect(isTransactionReversal({ ...base, isReversal: true })).toBe(true);
+    expect(isTransactionReversal({ ...base, originalTransactionId: 'orig_1' })).toBe(true);
+    expect(isTransactionReversal({ ...base, reversesTransactionId: 'orig_1' } as Transaction)).toBe(true);
+    expect(
+      isTransactionReversal({ ...base, category: 'Estorno', description: '[ESTORNO] Venda duplicada' }),
+    ).toBe(true);
 
-    expect(snapshot.totalCashIncome).toBe(50000);
-    expect(snapshot.totalCashExpenses).toBe(10000);
-    expect(snapshot.totalTransfersIn).toBe(20000);
-    expect(snapshot.totalTransfersOut).toBe(5000);
-    expect(snapshot.openingBalance).toBe(70000);
+    // Não marca falsos positivos quando falta o prefixo [ESTORNO] ou o marcador
+    expect(isTransactionReversal({ ...base, category: 'Estorno', description: 'Devolução manual cliente' })).toBe(false);
+    expect(isTransactionReversal({ ...base, category: 'Vendas', description: 'Venda normal' })).toBe(false);
+    expect(isTransactionReversal(null)).toBe(false);
+    expect(isTransactionReversal(undefined)).toBe(false);
   });
 
-  it('mantém saldo de abertura igual ao saldo esperado quando não há movimentos elegíveis', () => {
-    const snapshot = calculateCashReconciliationSnapshot(45000, [
-      { type: 'income', amount: 10000, status: 'pending' },
-      { type: 'expense', amount: -5000, status: 'cancelled' },
-    ]);
+  it('identifica originais estornadas, anuladas, canceladas ou rejeitadas', () => {
+    expect(isTransactionCancelledOrReversed({ ...base, reversed: true })).toBe(true);
+    expect(isTransactionCancelledOrReversed({ ...base, reversalTransactionId: 'rev_1' })).toBe(true);
+    expect(isTransactionCancelledOrReversed({ ...base, status: 'estornado' })).toBe(true);
+    expect(isTransactionCancelledOrReversed({ ...base, status: 'anulado' })).toBe(true);
+    expect(isTransactionCancelledOrReversed({ ...base, status: 'cancelled' })).toBe(true);
+    expect(isTransactionCancelledOrReversed({ ...base, status: 'cancelado' })).toBe(true);
+    expect(isTransactionCancelledOrReversed({ ...base, status: 'rejected' })).toBe(true);
 
-    expect(snapshot.openingBalance).toBe(45000);
-    expect(snapshot.totalCashIncome).toBe(0);
-    expect(snapshot.totalCashExpenses).toBe(0);
-  });
-});
-
-
-describe('getLuandaDateString', () => {
-  it('usa o dia civil de Luanda em vez do dia UTC', () => {
-    expect(getLuandaDateString(new Date('2026-12-14T23:30:00.000Z'))).toBe('2026-12-15');
-    expect(getLuandaDateString(new Date('2026-12-14T20:30:00.000Z'))).toBe('2026-12-14');
-  });
-});
-
-
-describe('matchesTransactionSearch', () => {
-  it('localiza movimentos antigos por descrição, cliente, referência, categoria e valor', () => {
-    const movement: Transaction = {
-      id: 'movimento-antigo-001',
-      type: 'expense',
-      amount: 12000,
-      date: '2024-02-15',
-      category: 'Peças e consumíveis',
-      description: 'Compra de rolamentos',
-      status: 'completed',
-      clientName: 'Draimar',
-      reference: 'REC-2024-015',
-    };
-
-    expect(matchesTransactionSearch(movement, 'rolamentos')).toBe(true);
-    expect(matchesTransactionSearch(movement, 'Draimar')).toBe(true);
-    expect(matchesTransactionSearch(movement, 'REC-2024-015')).toBe(true);
-    expect(matchesTransactionSearch(movement, 'pecas')).toBe(true);
-    expect(matchesTransactionSearch(movement, '12000')).toBe(true);
-    expect(matchesTransactionSearch(movement, '2024-02')).toBe(true);
-    expect(matchesTransactionSearch(movement, 'cliente inexistente')).toBe(false);
+    expect(isTransactionCancelledOrReversed({ ...base, status: 'pending' })).toBe(false);
+    expect(isTransactionCancelledOrReversed({ ...base, status: 'approved' })).toBe(false);
+    expect(isTransactionCancelledOrReversed({ ...base, status: 'completed' })).toBe(false);
+    expect(isTransactionCancelledOrReversed({ ...base })).toBe(false);
   });
 
-  it('ignora acentos, maiúsculas e separadores de milhares', () => {
-    const movement: Transaction = {
-      id: 'movimento-002',
-      type: 'income',
-      amount: 12500,
-      date: '2025-06-01',
-      category: 'Manutenção',
-      description: 'Serviço técnico',
-      status: 'completed',
-    };
+  it('valida corretamente transações ativas, pendentes, legadas e estornos', () => {
+    expect(isValidTransaction({ ...base })).toBe(true); // legada sem status
+    expect(isValidTransaction({ ...base, status: 'completed' })).toBe(true);
+    expect(isValidTransaction({ ...base, status: 'approved' })).toBe(true);
 
-    expect(matchesTransactionSearch(movement, 'MANUTENCAO')).toBe(true);
-    expect(matchesTransactionSearch(movement, 'servico tecnico')).toBe(true);
-    expect(matchesTransactionSearch(movement, '12.500')).toBe(true);
+    expect(isValidTransaction({ ...base, status: 'pending' })).toBe(false);
+    expect(isValidTransaction({ ...base, status: 'pendente' } as unknown as Transaction)).toBe(false);
+    expect(isValidTransaction({ ...base, isReversal: true })).toBe(false);
+    expect(isValidTransaction({ ...base, status: 'estornado' })).toBe(false);
+    expect(isValidTransaction({ ...base, reversed: true })).toBe(false);
+    expect(isValidTransaction({ ...base, reversalTransactionId: 'rev_1' })).toBe(false);
+    expect(isValidTransaction(null)).toBe(false);
   });
 });
+

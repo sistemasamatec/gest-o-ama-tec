@@ -38,7 +38,12 @@ import type {
   Transaction,
   UserRole,
 } from "../../types";
-import { calculateAccountBalances, DEFAULT_ACCOUNTS } from "../../lib/financialAccounts";
+import {
+  calculateAccountBalances,
+  DEFAULT_ACCOUNTS,
+  isTransactionReversal,
+  isTransactionCancelledOrReversed,
+} from "../../lib/financialAccounts";
 import { AMATEC_CHART_COLORS } from "../../lib/financeAnalytics";
 import {
   computeConsolidatedCashflowStatement,
@@ -207,6 +212,8 @@ export function TreasuryForecastView({
         (t) =>
           !t.isTestData &&
           !t.isSimulated &&
+          !isTransactionReversal(t) &&
+          !isTransactionCancelledOrReversed(t) &&
           (t.type === "expense" || t.type === "despesa") &&
           (t.approvalStatus === "pending_approval" || t.status === "pending"),
       ),

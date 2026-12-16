@@ -45,17 +45,14 @@ import {
 } from "../types";
 import {
   DEFAULT_ACCOUNTS,
-  auditFinancialAccountBalances,
   calculateAccountBalances,
   executeInternalAccountTransfer,
   createIdempotentTransaction,
   updateFinancialAccountBalance,
   createCashReconciliationSession,
-  recoverCashReconciliationSession,
-  getLuandaDateString,
   getAccountIdForPaymentMethod,
-  matchesTransactionSearch,
-  reassignTransactionAccount
+  reassignTransactionAccount,
+  isValidTransaction
 } from "../lib/financialAccounts";
 import {
   collection,
@@ -76,43 +73,6 @@ import { useAudit } from "../hooks/useAudit";
 
 import { uploadFile } from "../lib/fileStorage";
 import { PrivateFileLink } from "./PrivateFileLink";
-const getInternalTransferRequestId = (
-  userId: string | undefined,
-  payload: {
-    sourceAccountId: string;
-    destinationAccountId: string;
-    amount: number;
-    reason: string;
-    observations: string;
-    branchId?: string;
-    isTestData: boolean;
-  },
-): string => {
-  const storageKey = `amatec:pending-internal-transfer:${userId || "anonymous"}`;
-  const signature = JSON.stringify(payload);
-  const createId = () =>
-    typeof crypto !== "undefined" && "randomUUID" in crypto
-      ? crypto.randomUUID()
-      : `trf_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-  try {
-    const stored = JSON.parse(window.localStorage.getItem(storageKey) || "null");
-    if (stored?.id && stored.signature === signature) return stored.id;
-    const id = createId();
-    window.localStorage.setItem(storageKey, JSON.stringify({ id, signature }));
-    return id;
-  } catch {
-    return createId();
-  }
-};
-
-const clearInternalTransferRequestId = (userId: string | undefined) => {
-  try {
-    window.localStorage.removeItem(`amatec:pending-internal-transfer:${userId || "anonymous"}`);
-  } catch {
-    // O sucesso da transferência não deve depender da disponibilidade do storage local.
-  }
-};
-
 export const formatCurrency = (val: number | undefined | null): string => {
   const num = Number(val) || 0;
   return num.toLocaleString("pt-AO", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " Kz";
@@ -120,7 +80,6 @@ export const formatCurrency = (val: number | undefined | null): string => {
 
 interface OperationalAccountsViewProps {
   transactions: Transaction[];
-  financialAccounts?: FinancialAccount[];
   invoices?: Invoice[];
   clients?: Client[];
   payrolls?: any[];
@@ -227,7 +186,6 @@ type TimeFilter =
 
 export function OperationalAccountsView({
   transactions: rawTransactions = [],
-  financialAccounts: rawFinancialAccounts = [],
   invoices = [],
   clients = [],
   payrolls = [],
@@ -238,7 +196,6 @@ export function OperationalAccountsView({
 }: OperationalAccountsViewProps) {
   const [transfers, setTransfers] = useState<AccountTransfer[]>([]);
   const [reconciliations, setReconciliations] = useState<CashReconciliationSession[]>([]);
-  const [recoveringSessionId, setRecoveringSessionId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<"movimentos" | "transferencias" | "fechos" | "centros_custo" | "projecao">("movimentos");
 
@@ -246,21 +203,6 @@ export function OperationalAccountsView({
   const transactions = useMemo(() => {
     return rawTransactions.filter(t => !t.isTestData && !t.isSimulated);
   }, [rawTransactions]);
-
-  // Usa todas as contas reais recebidas do Firestore; os defaults servem apenas
-  // como fallback de arranque enquanto a coleção ainda não foi carregada.
-  const availableAccounts = useMemo(
-    () => rawFinancialAccounts.length > 0 ? rawFinancialAccounts : DEFAULT_ACCOUNTS,
-    [rawFinancialAccounts],
-  );
-  const activeAccounts = useMemo(
-    () => availableAccounts.filter((account) =>
-      !["inactive", "inativo", "disabled", "archived", "arquivada"].includes(
-        String(account.status || "active").toLowerCase(),
-      ),
-    ),
-    [availableAccounts],
-  );
 
   // Modals
   const [activeModal, setActiveModal] = useState<"income" | "expense" | "transfer" | "reconcile" | null>(null);
@@ -355,37 +297,6 @@ export function OperationalAccountsView({
     discrepancyReason: "",
   });
 
-  // Corrige seleções antigas quando as contas reais são carregadas ou desativadas.
-  useEffect(() => {
-    if (activeAccounts.length === 0) return;
-    const firstId = activeAccounts[0].id;
-    const secondId = activeAccounts.find((account) => account.id !== firstId)?.id || firstId;
-    setMovementForm((previous) =>
-      activeAccounts.some((account) => account.id === previous.accountId)
-        ? previous
-        : { ...previous, accountId: firstId },
-    );
-    setTransferForm((previous) => {
-      const sourceAccountId = activeAccounts.some((account) => account.id === previous.fromAccountId)
-        ? previous.fromAccountId
-        : firstId;
-      const destinationAccountId = activeAccounts.some(
-        (account) => account.id === previous.toAccountId && account.id !== sourceAccountId,
-      )
-        ? previous.toAccountId
-        : (activeAccounts.find((account) => account.id !== sourceAccountId)?.id || secondId);
-      return { ...previous, fromAccountId: sourceAccountId, toAccountId: destinationAccountId };
-    });
-    setReconciliationForm((previous) =>
-      activeAccounts.some((account) => account.id === previous.accountId)
-        ? previous
-        : { ...previous, accountId: firstId },
-    );
-    setNewTargetAccountId((previous) =>
-      activeAccounts.some((account) => account.id === previous) ? previous : firstId,
-    );
-  }, [activeAccounts]);
-
   // RBAC Roles Evaluation
   const userRole = (currentUserRole || currentUser?.role || "").toLowerCase();
   const isMasterAdmin = (currentUser?.email || "").toLowerCase() === "josuefranciscojaime@gmail.com";
@@ -396,36 +307,27 @@ export function OperationalAccountsView({
 
   // Calculate live dynamic balances across all accounts
   const balances = useMemo(() => {
-    return calculateAccountBalances(availableAccounts, transactions, cutoffSettings);
-  }, [transactions, cutoffSettings, availableAccounts]);
-
-  const balanceAudit = useMemo(
-    () => auditFinancialAccountBalances(availableAccounts, transactions, cutoffSettings),
-    [availableAccounts, transactions, cutoffSettings],
-  );
-  const balanceAuditIssues = balanceAudit.filter((item) => item.status !== "balanced");
+    return calculateAccountBalances(DEFAULT_ACCOUNTS, transactions, cutoffSettings);
+  }, [transactions, cutoffSettings]);
 
   const opBalance = balances["conta_gestao_operacional"]?.balance || 0;
   const busBalance = balances["conta_empresarial"]?.balance || 0;
-  const totalBalance = Object.values(balances).reduce(
-    (total, accountBalance) => total + Number(accountBalance.balance || 0),
-    0,
-  );
+  const totalBalance = opBalance + busBalance;
 
   // Métricas extraídas da mesma função centralizada, mas filtradas por data!
   const todayBalances = useMemo(() => {
     const todayStr = new Date().toISOString().split("T")[0];
     const todayTxs = transactions.filter(t => t.date === todayStr);
-    return calculateAccountBalances(availableAccounts, todayTxs, cutoffSettings);
-  }, [transactions, cutoffSettings, availableAccounts]);
+    return calculateAccountBalances(DEFAULT_ACCOUNTS, todayTxs, cutoffSettings);
+  }, [transactions, cutoffSettings]);
 
   const monthBalances = useMemo(() => {
     const now = new Date();
     const todayStr = now.toISOString().split("T")[0];
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split("T")[0];
     const monthTxs = transactions.filter(t => t.date >= startOfMonth && t.date <= todayStr);
-    return calculateAccountBalances(availableAccounts, monthTxs, cutoffSettings);
-  }, [transactions, cutoffSettings, availableAccounts]);
+    return calculateAccountBalances(DEFAULT_ACCOUNTS, monthTxs, cutoffSettings);
+  }, [transactions, cutoffSettings]);
 
   // Filtered Transactions
   const filteredTransactions = useMemo(() => {
@@ -451,14 +353,7 @@ export function OperationalAccountsView({
 
     return transactions.filter((t) => {
       // Base Filters
-      if (
-        t.status === "cancelled" ||
-        t.status === "rejected" ||
-        t.status === "pending" ||
-        (t.status as string) === "estornado" ||
-        (t.status as string) === "anulado" ||
-        (t as any).isReversal
-      ) return false;
+      if (!isValidTransaction(t)) return false;
 
       // Cost Center
       if (selectedCostCenterFilter !== "all" && t.costCenter !== selectedCostCenterFilter) {
@@ -476,30 +371,34 @@ export function OperationalAccountsView({
         return false;
       }
 
-      // Pesquisa global: o texto percorre todo o histórico carregado.
-      const hasGlobalSearch = searchTerm.trim().length > 0;
-      if (hasGlobalSearch && !matchesTransactionSearch(t, searchTerm)) return false;
-
-      const tDate = t.date;
-      if (!tDate && !hasGlobalSearch) return false;
-
-      // Só restringe por datas quando o utilizador escolhe explicitamente
-      // o intervalo personalizado.
-      if (timeFilter === "personalizado") {
-        if (!tDate) return false;
-        if (customStartDate && tDate < customStartDate) return false;
-        if (customEndDate && tDate > customEndDate) return false;
-        return true;
+      // Search term
+      if (searchTerm.trim() !== "") {
+        const queryLower = searchTerm.toLowerCase();
+        const descMatch = (t.description || "").toLowerCase().includes(queryLower);
+        const catMatch = (t.category || "").toLowerCase().includes(queryLower);
+        const refMatch = (t.reference || t.documentNumber || "").toLowerCase().includes(queryLower);
+        const clientMatch = (t.clientName || "").toLowerCase().includes(queryLower);
+        const supplierMatch = (t.supplierName || "").toLowerCase().includes(queryLower);
+        const osMatch = (t.serviceOrderId || "").toLowerCase().includes(queryLower);
+        if (!descMatch && !catMatch && !refMatch && !clientMatch && !supplierMatch && !osMatch) {
+          return false;
+        }
       }
 
-      // Sem texto mantêm-se os períodos rápidos; com texto pesquisa todo o histórico.
-      if (hasGlobalSearch) return true;
+      const tDate = t.date;
+      if (!tDate) return false;
+
       if (timeFilter === "hoje") return tDate === todayStr;
       if (timeFilter === "ontem") return tDate === yesterdayStr;
       if (timeFilter === "esta_semana") return tDate >= startOfWeekStr && tDate <= todayStr;
       if (timeFilter === "este_mes") return tDate >= startOfMonth && tDate <= todayStr;
       if (timeFilter === "mes_anterior") return tDate >= startOfPrevMonth && tDate <= endOfPrevMonth;
       if (timeFilter === "ultimos_30_dias") return tDate >= thirtyDaysAgoStr && tDate <= todayStr;
+      if (timeFilter === "personalizado") {
+        if (customStartDate && tDate < customStartDate) return false;
+        if (customEndDate && tDate > customEndDate) return false;
+        return true;
+      }
       return true;
     });
   }, [
@@ -514,8 +413,8 @@ export function OperationalAccountsView({
   ]);
 
   const filteredBalances = useMemo(() => {
-    return calculateAccountBalances(availableAccounts, filteredTransactions, cutoffSettings);
-  }, [filteredTransactions, cutoffSettings, availableAccounts]);
+    return calculateAccountBalances(DEFAULT_ACCOUNTS, filteredTransactions, cutoffSettings);
+  }, [filteredTransactions, cutoffSettings]);
 
   // Fetch Transfer & Reconciliation History from Firestore
   const fetchHistory = async () => {
@@ -722,22 +621,12 @@ export function OperationalAccountsView({
       return;
     }
 
-    const sourceAccountName = availableAccounts.find((account) => account.id === transferForm.fromAccountId)?.name || transferForm.fromAccountId;
-    const destAccountName = availableAccounts.find((account) => account.id === transferForm.toAccountId)?.name || transferForm.toAccountId;
+    const sourceAccountName = transferForm.fromAccountId === "conta_empresarial" ? "Conta Empresarial (BAI)" : "Conta Gestão Operacional (Caixa)";
+    const destAccountName = transferForm.toAccountId === "conta_empresarial" ? "Conta Empresarial (BAI)" : "Conta Gestão Operacional (Caixa)";
 
     try {
       setLoading(true);
-      const idempotencyKey = getInternalTransferRequestId(currentUser?.uid, {
-        sourceAccountId: transferForm.fromAccountId,
-        destinationAccountId: transferForm.toAccountId,
-        amount: amt,
-        reason: transferForm.reason.trim(),
-        observations: transferForm.observations || "",
-        branchId,
-        isTestData: isSuperAdmin && transferForm.isTestData ? true : false,
-      });
       await executeInternalAccountTransfer(db, {
-        idempotencyKey,
         sourceAccountId: transferForm.fromAccountId,
         sourceAccountName,
         destinationAccountId: transferForm.toAccountId,
@@ -751,7 +640,6 @@ export function OperationalAccountsView({
         isTestData: isSuperAdmin && transferForm.isTestData ? true : false,
       });
 
-      clearInternalTransferRequestId(currentUser?.uid);
       showToast(`Transferência interna de ${formatCurrency(amt)} concluída sem impacto em impostos/DRE.`, "success");
       setActiveModal(null);
       setTransferForm({
@@ -792,11 +680,10 @@ export function OperationalAccountsView({
     try {
       setLoading(true);
       const now = new Date();
-      const dateStr = getLuandaDateString(now);
+      const dateStr = now.toISOString().split("T")[0];
       const sessionCode = `REC-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
 
       const sessionPayload: Omit<CashReconciliationSession, "id"> = {
-        companyId: currentUser?.companyId || undefined,
         accountId: targetAccount,
         accountName: targetAccount === "conta_gestao_operacional" ? "Conta de Gestão Operacional (Caixa)" : "Conta Empresarial (BAI)",
         sessionCode,
@@ -902,7 +789,7 @@ export function OperationalAccountsView({
 
     try {
       // 1. Calcula saldo ANTES do cutoff
-      const oldBalances = calculateAccountBalances(availableAccounts, transactions); // Sem passar cutoffSettings
+      const oldBalances = calculateAccountBalances(DEFAULT_ACCOUNTS, transactions); // Sem passar cutoffSettings
       const auditOldBalanceOp = oldBalances["conta_gestao_operacional"]?.balance || 0;
       const auditOldBalanceBai = oldBalances["conta_empresarial"]?.balance || 0;
 
@@ -947,25 +834,6 @@ export function OperationalAccountsView({
 
   return (
     <div className="space-y-6">
-      {balanceAuditIssues.length > 0 && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
-          <div className="flex items-center gap-2 font-bold text-sm">
-            <AlertTriangle className="w-4 h-4" />
-            Auditoria de saldos — requer verificação
-          </div>
-          <p className="mt-1 text-xs">
-            O saldo materializado de algumas contas não coincide com o livro de movimentos. Nenhum saldo foi corrigido automaticamente.
-          </p>
-          <div className="mt-2 space-y-1">
-            {balanceAuditIssues.map((item) => (
-              <div key={item.accountId} className="flex flex-wrap justify-between gap-2 text-xs">
-                <span>{item.accountName} — {item.status === "missing_cache" ? "saldo materializado em falta" : "diferença " + formatCurrency(item.difference || 0)}</span>
-                <span className="font-mono">Livro: {formatCurrency(item.ledgerBalance)} · Cache: {item.storedBalance === null ? "—" : formatCurrency(item.storedBalance)}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
       {/* 1. Header do Módulo & Enquadramento Fiscal */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
         <div>
@@ -1245,9 +1113,8 @@ export function OperationalAccountsView({
                 className="w-full text-xs font-semibold p-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none"
               >
                 <option value="all">Todas as Contas</option>
-                {availableAccounts.map((account) => (
-                  <option key={account.id} value={account.id}>{account.name}</option>
-                ))}
+                <option value="conta_gestao_operacional">Conta Gestão Operacional</option>
+                <option value="conta_empresarial">Conta Bancária BAI</option>
               </select>
             </div>
 
@@ -1256,14 +1123,11 @@ export function OperationalAccountsView({
               <label className="block text-[11px] font-semibold text-slate-500 mb-1">Pesquisar</label>
               <input
                 type="text"
-                placeholder="Descrição, cliente, referência, OS, valor..."
+                placeholder="Descrição, cliente, OS..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full text-xs p-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none"
               />
-              <p className="mt-1 text-[10px] text-slate-500">
-                A pesquisa procura em todo o histórico carregado. Para limitar por datas, selecione “Personalizado”.
-              </p>
             </div>
 
             {/* Botão Exportar CSV */}
@@ -1557,13 +1421,12 @@ export function OperationalAccountsView({
                   <th className="py-2.5 px-3 text-right">Saldo Contado</th>
                   <th className="py-2.5 px-3 text-right">Diferença</th>
                   <th className="py-2.5 px-3">Justificação</th>
-                  <th className="py-2.5 px-3 text-right">Acção</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
                 {reconciliations.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="text-center py-8 text-slate-400">
+                    <td colSpan={7} className="text-center py-8 text-slate-400">
                       Nenhum fecho diário registado até ao momento.
                     </td>
                   </tr>
@@ -1586,34 +1449,6 @@ export function OperationalAccountsView({
                       </td>
                       <td className="py-3 px-3 text-slate-500 italic max-w-xs truncate">
                         {rec.differenceReason || "Sem divergências"}
-                      </td>
-                      <td className="py-3 px-3 text-right">
-                        {rec.status === "open" && ["admin", "gerente", "financeiro", "caixa"].includes(String(currentUserRole || "").toLowerCase()) ? (
-                          <button
-                            type="button"
-                            disabled={recoveringSessionId === rec.id}
-                            onClick={async () => {
-                              const confirmed = window.confirm("Recuperar este fecho interrompido? Os movimentos já bloqueados serão preservados e os restantes serão verificados antes de concluir.");
-                              if (!confirmed) return;
-                              setRecoveringSessionId(rec.id);
-                              try {
-                                const result = await recoverCashReconciliationSession(db, rec.id, currentUser || {});
-                                showToast(`Fecho recuperado. ${result.recoveredTransactions} movimento(s) foram bloqueados.`, "success");
-                                await fetchHistory();
-                              } catch (error: any) {
-                                showToast(error?.message || "Não foi possível recuperar o fecho.", "error");
-                              } finally {
-                                setRecoveringSessionId(null);
-                              }
-                            }}
-                            className="inline-flex items-center gap-1 rounded-lg border border-amber-300 px-3 py-1.5 text-xs font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-50"
-                          >
-                            <RefreshCw size={13} className={recoveringSessionId === rec.id ? "animate-spin" : ""} />
-                            {recoveringSessionId === rec.id ? "A recuperar..." : "Recuperar fecho"}
-                          </button>
-                        ) : (
-                          <span className="text-xs text-slate-400">{rec.status === "open" ? "Pendente de recuperação" : "Concluído"}</span>
-                        )}
                       </td>
                     </tr>
                   ))
@@ -1802,9 +1637,8 @@ export function OperationalAccountsView({
                     onChange={(e) => setMovementForm({ ...movementForm, accountId: e.target.value })}
                     className="w-full p-2.5 border rounded-xl bg-slate-50 dark:bg-slate-950 dark:border-slate-800 font-semibold"
                   >
-                    {activeAccounts.map((account) => (
-                      <option key={account.id} value={account.id}>{account.name}</option>
-                    ))}
+                    <option value="conta_gestao_operacional">Conta Gestão Operacional (Caixa)</option>
+                    <option value="conta_empresarial">Conta Bancária BAI</option>
                   </select>
                 </div>
               </div>
@@ -1974,9 +1808,8 @@ export function OperationalAccountsView({
                     onChange={(e) => setTransferForm({ ...transferForm, fromAccountId: e.target.value })}
                     className="w-full p-2 border rounded-xl bg-slate-50 dark:bg-slate-950 dark:border-slate-800 font-semibold"
                   >
-                    {activeAccounts.map((account) => (
-                      <option key={account.id} value={account.id}>{account.name}</option>
-                    ))}
+                    <option value="conta_empresarial">Conta Bancária BAI</option>
+                    <option value="conta_gestao_operacional">Conta Gestão Operacional (Caixa)</option>
                   </select>
                 </div>
                 <div>
@@ -1986,9 +1819,8 @@ export function OperationalAccountsView({
                     onChange={(e) => setTransferForm({ ...transferForm, toAccountId: e.target.value })}
                     className="w-full p-2 border rounded-xl bg-slate-50 dark:bg-slate-950 dark:border-slate-800 font-semibold"
                   >
-                    {activeAccounts.map((account) => (
-                      <option key={account.id} value={account.id}>{account.name}</option>
-                    ))}
+                    <option value="conta_gestao_operacional">Conta Gestão Operacional (Caixa)</option>
+                    <option value="conta_empresarial">Conta Bancária BAI</option>
                   </select>
                 </div>
               </div>
@@ -2099,9 +1931,8 @@ export function OperationalAccountsView({
                   onChange={(e) => setReconciliationForm({ ...reconciliationForm, accountId: e.target.value })}
                   className="w-full p-2 border rounded-xl bg-slate-50 dark:bg-slate-950 dark:border-slate-800 font-semibold"
                 >
-                  {activeAccounts.map((account) => (
-                    <option key={account.id} value={account.id}>{account.name}</option>
-                  ))}
+                  <option value="conta_gestao_operacional">Conta Gestão Operacional (Caixa)</option>
+                  <option value="conta_empresarial">Conta Bancária BAI</option>
                 </select>
               </div>
 
@@ -2241,9 +2072,8 @@ export function OperationalAccountsView({
                   onChange={(e) => setNewTargetAccountId(e.target.value)}
                   className="w-full p-2.5 border rounded-xl bg-white dark:bg-slate-950 dark:border-slate-800 font-semibold text-xs text-slate-900 dark:text-slate-100"
                 >
-                  {activeAccounts.map((account) => (
-                    <option key={account.id} value={account.id}>{account.name}</option>
-                  ))}
+                  <option value="conta_gestao_operacional">Conta Gestão Operacional (Caixa Físico)</option>
+                  <option value="conta_empresarial">Conta Bancária BAI (Transferência / TPA / Express)</option>
                 </select>
               </div>
 

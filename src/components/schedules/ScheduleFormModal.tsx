@@ -129,6 +129,7 @@ export function ScheduleFormModal({
   const [newClientEmail, setNewClientEmail] = useState("");
   const [newClientNif, setNewClientNif] = useState("");
   const [newClientType, setNewClientType] = useState<"singular" | "empresarial">("singular");
+  const [newClientResponsibleName, setNewClientResponsibleName] = useState("");
   const [newClientAddress, setNewClientAddress] = useState("");
   const [newClientNeighborhood, setNewClientNeighborhood] = useState("");
   const [newClientMunicipality, setNewClientMunicipality] = useState("");
@@ -177,6 +178,7 @@ export function ScheduleFormModal({
   useEffect(() => {
     if (!isOpen) return;
     setErrorMsg("");
+    setNewClientResponsibleName("");
 
     if (editingSchedule) {
       const luandaDT = extractLuandaDateAndTime(editingSchedule.scheduledDate || editingSchedule.createdAt);
@@ -309,7 +311,8 @@ export function ScheduleFormModal({
           c.name?.toLowerCase().includes(q) ||
           c.phone?.toLowerCase().includes(q) ||
           c.whatsapp?.toLowerCase().includes(q) ||
-          c.nif?.toLowerCase().includes(q)
+          c.nif?.toLowerCase().includes(q) ||
+          c.responsibleName?.toLowerCase().includes(q)
       )
       .slice(0, 30);
   }, [clients, clientSearch]);
@@ -562,6 +565,10 @@ export function ScheduleFormModal({
             email: newClientEmail.trim(),
             nif: newClientNif.trim() || "999999999",
             clientType: newClientType,
+            responsibleName:
+              newClientType === "empresarial"
+                ? newClientResponsibleName.trim().slice(0, 120) || undefined
+                : undefined,
             address: newClientAddress.trim() || fullAddress.trim(),
             neighborhood: newClientNeighborhood.trim() || neighborhood.trim(),
             municipality: newClientMunicipality.trim() || municipality.trim(),
@@ -852,13 +859,19 @@ export function ScheduleFormModal({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div>
                       <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
-                        Nome Completo / Empresa *
+                        {newClientType === "empresarial"
+                          ? "Nome da Empresa *"
+                          : "Nome Completo / Empresa *"}
                       </label>
                       <input
                         type="text"
                         value={newClientName}
                         onChange={(e) => setNewClientName(e.target.value)}
-                        placeholder="Ex: João Manuel"
+                        placeholder={
+                          newClientType === "empresarial"
+                            ? "Ex: Empresa ABC, Lda."
+                            : "Ex: João Manuel"
+                        }
                         className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white"
                       />
                     </div>
@@ -923,6 +936,21 @@ export function ScheduleFormModal({
                         className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white"
                       />
                     </div>
+                    {newClientType === "empresarial" && (
+                      <div className="sm:col-span-2">
+                        <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                          Nome do Responsável
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={120}
+                          value={newClientResponsibleName}
+                          onChange={(e) => setNewClientResponsibleName(e.target.value)}
+                          placeholder="Ex: João Manuel"
+                          className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white"
+                        />
+                      </div>
+                    )}
                     <div>
                       <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                         Bairro
@@ -1579,6 +1607,16 @@ export function ScheduleFormModal({
                   <p className="text-sm font-black text-slate-900 dark:text-white">
                     {clientMode === "new" ? newClientName : selectedClient?.name}
                   </p>
+                  {(clientMode === "new"
+                    ? newClientType === "empresarial" && newClientResponsibleName.trim()
+                    : selectedClient?.responsibleName) && (
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Resp.:{" "}
+                      {clientMode === "new"
+                        ? newClientResponsibleName.trim()
+                        : selectedClient?.responsibleName}
+                    </p>
+                  )}
                   <p className="text-xs text-slate-600 dark:text-slate-300">
                     {clientMode === "new" ? newClientPhone : selectedClient?.phone}
                   </p>

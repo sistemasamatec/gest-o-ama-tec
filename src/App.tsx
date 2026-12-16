@@ -1,5 +1,5 @@
 import { safeOpen, calculatePayroll, formatNotificationMessage, safeStringDate, exportPayrollToExcel, sanitizePhoneForStorage } from './lib/utils';
-import { createIdempotentTransaction, getAccountIdForPaymentMethod, updateFinancialAccountBalance, DEFAULT_ACCOUNTS, calculateAccountBalances } from './lib/financialAccounts';
+import { createIdempotentTransaction, getAccountIdForPaymentMethod, updateFinancialAccountBalance, DEFAULT_ACCOUNTS, calculateAccountBalances, isTransactionReversal, isTransactionCancelledOrReversed } from './lib/financialAccounts';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -421,6 +421,7 @@ function App() {
     show: boolean;
     customCollection?: string;
   } | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [toast, setToast] = useState<{
     message: string;
     type: "success" | "error" | "warning" | "info";
@@ -5130,6 +5131,7 @@ function App() {
 
               const reversalData = {
                 id: reversalDocRef.id,
+                companyId: currentUserData?.companyId || existingTransaction.companyId || "amatec",
                 type: "expense",
                 amount: reversalAmount,
                 description: `[ESTORNO] Anulação da Fatura ${invoiceShortId} - ${data.clientName || oldInvoice.clientName}`,
@@ -5140,7 +5142,9 @@ function App() {
                 branchId: currentBranchId || existingTransaction.branchId || "default",
                 invoiceId: id,
                 invoiceNumber: invoiceShortId,
+                status: "completed",
                 isReversal: true,
+                isIvaDeductible: false,
                 originalTransactionId: existingTransaction.id,
                 createdBy: userName,
                 createdByUid: user?.uid || "",
@@ -5157,7 +5161,9 @@ function App() {
                 // 2. Transação original marcada como estornada
                 batch.update(originalTxDocRef, {
                   status: "estornado",
+                  reversed: true,
                   reversedAt: serverTimestamp(),
+                  reversedBy: userName,
                   reversalTransactionId: reversalDocRef.id,
                   reversalReason: `Fatura ${invoiceShortId} alterada para status ${data.status}`,
                   updatedAt: serverTimestamp(),
@@ -5380,8 +5386,13 @@ function App() {
           'attachment', 'attachmentName'
         ];
         
+        const isLockedByReversal =
+          isTransactionReversal(oldData) || isTransactionCancelledOrReversed(oldData);
         allowedKeys.forEach(k => {
            if (cleanUpdateData[k] !== undefined) {
+             if (isLockedByReversal && k === 'status' && cleanUpdateData[k] !== oldData.status) {
+               return;
+             }
              allowedTxUpdates[k] = cleanUpdateData[k];
            }
         });
@@ -5813,7 +5824,8 @@ function App() {
   };
 
   const confirmDelete = async () => {
-    if (!deleteConfirm) return;
+    if (!deleteConfirm || isDeleting) return;
+    setIsDeleting(true);
     const { id, customCollection } = deleteConfirm;
     const currentTab = (viewState as any).tab || activeTab;
     let collectionName = customCollection || (currentTab as string);
@@ -5838,6 +5850,7 @@ function App() {
         "error",
       );
       setDeleteConfirm(null);
+      setIsDeleting(false);
       return;
     }
 
@@ -5852,6 +5865,7 @@ function App() {
           "error",
         );
         setDeleteConfirm(null);
+        setIsDeleting(false);
         return;
       }
     }
@@ -5892,6 +5906,7 @@ function App() {
         const refPeriod = collectionName === "payrolls" ? oldData?.month : oldData?.date;
         if (refPeriod && !assertPeriodOpenOrToast(refPeriod, "eliminar registo financeiro/fiscal")) {
           setDeleteConfirm(null);
+          setIsDeleting(false);
           return;
         }
       }
@@ -5902,10 +5917,11 @@ function App() {
           if (payroll.transactionId) {
             try {
               const tx = transactions.find(t => t.id === payroll.transactionId);
-              if (tx && tx.status !== "cancelled" && (tx.status as string) !== "estornado" && (tx.status as string) !== "anulado") {
+              if (tx && !isTransactionReversal(tx) && !isTransactionCancelledOrReversed(tx)) {
                 const batch = writeBatch(db);
                 const reversalDocRef = doc(collection(db, "transactions"));
                 const originalTxDocRef = doc(db, "transactions", tx.id);
+                const actorName = currentUserData?.name || user?.displayName || user?.email || "Sistema";
                 
                 batch.set(reversalDocRef, {
                   companyId: currentUserData?.companyId || "amatec",
@@ -5917,7 +5933,9 @@ function App() {
                   paymentMethod: tx.paymentMethod || "Transferência bancária",
                   accountId: tx.accountId || null,
                   branchId: tx.branchId || currentBranchId,
+                  status: "completed",
                   isReversal: true,
+                  isIvaDeductible: false,
                   originalTransactionId: tx.id,
                   createdAt: serverTimestamp(),
                   updatedAt: serverTimestamp(),
@@ -5925,7 +5943,9 @@ function App() {
                 
                 batch.update(originalTxDocRef, {
                   status: "estornado",
+                  reversed: true,
                   reversedAt: serverTimestamp(),
+                  reversedBy: actorName,
                   reversalTransactionId: reversalDocRef.id,
                   reversalReason: `Remoção do processamento de salário`,
                   updatedAt: serverTimestamp(),
@@ -5949,10 +5969,11 @@ function App() {
           if (payroll.feeTransactionId) {
             try {
               const tx = transactions.find(t => t.id === payroll.feeTransactionId);
-              if (tx && tx.status !== "cancelled" && (tx.status as string) !== "estornado" && (tx.status as string) !== "anulado") {
+              if (tx && !isTransactionReversal(tx) && !isTransactionCancelledOrReversed(tx)) {
                 const batch = writeBatch(db);
                 const reversalDocRef = doc(collection(db, "transactions"));
                 const originalTxDocRef = doc(db, "transactions", tx.id);
+                const actorName = currentUserData?.name || user?.displayName || user?.email || "Sistema";
                 
                 batch.set(reversalDocRef, {
                   companyId: currentUserData?.companyId || "amatec",
@@ -5964,7 +5985,9 @@ function App() {
                   paymentMethod: tx.paymentMethod || "Transferência bancária",
                   accountId: tx.accountId || null,
                   branchId: tx.branchId || currentBranchId,
+                  status: "completed",
                   isReversal: true,
+                  isIvaDeductible: false,
                   originalTransactionId: tx.id,
                   createdAt: serverTimestamp(),
                   updatedAt: serverTimestamp(),
@@ -5972,7 +5995,9 @@ function App() {
                 
                 batch.update(originalTxDocRef, {
                   status: "estornado",
+                  reversed: true,
                   reversedAt: serverTimestamp(),
+                  reversedBy: actorName,
                   reversalTransactionId: reversalDocRef.id,
                   reversalReason: `Remoção do processamento de salário (Taxa)`,
                   updatedAt: serverTimestamp(),
@@ -6005,11 +6030,17 @@ function App() {
           return;
         }
 
+        const alreadyHasReversal = transactions.some(
+          (other) =>
+            other.id !== tx.id &&
+            isTransactionReversal(other) &&
+            (other.originalTransactionId === tx.id || other.reversesTransactionId === tx.id),
+        );
+
         if (
-          tx.status !== "cancelled" &&
-          (tx.status as string) !== "estornado" &&
-          (tx.status as string) !== "anulado" &&
-          !(tx as any).isReversal
+          !isTransactionReversal(tx) &&
+          !isTransactionCancelledOrReversed(tx) &&
+          !alreadyHasReversal
         ) {
           if (tx.status === "pending") {
             // Anulação lógica (transação nunca afetou o saldo agregado)
@@ -6031,6 +6062,7 @@ function App() {
             const batch = writeBatch(db);
             const reversalDocRef = doc(collection(db, "transactions"));
             const originalTxDocRef = doc(db, "transactions", tx.id);
+            const actorName = currentUserData?.name || user?.displayName || user?.email || "Sistema";
             
             batch.set(reversalDocRef, {
               companyId: currentUserData?.companyId || "amatec",
@@ -6042,7 +6074,9 @@ function App() {
               paymentMethod: tx.paymentMethod || "Transferência bancária",
               accountId: tx.accountId || null,
               branchId: tx.branchId || currentBranchId,
+              status: "completed",
               isReversal: true,
+              isIvaDeductible: false,
               originalTransactionId: tx.id,
               createdAt: serverTimestamp(),
               updatedAt: serverTimestamp(),
@@ -6050,7 +6084,9 @@ function App() {
             
             batch.update(originalTxDocRef, {
               status: "estornado",
+              reversed: true,
               reversedAt: serverTimestamp(),
+              reversedBy: actorName,
               reversalTransactionId: reversalDocRef.id,
               reversalReason: `Anulação manual da transação`,
               updatedAt: serverTimestamp(),
@@ -6066,7 +6102,7 @@ function App() {
               null,
               currentUserData?.name,
             );
-            showToast("Transação estornada com sucesso!");
+            showToast("Transação estornada! O valor foi retirado dos saldos e mantido em Estornos para auditoria.");
           }
         } else {
           showToast("Esta transação já se encontra anulada ou estornada.", "error");
@@ -6095,6 +6131,7 @@ function App() {
       handleAsyncError(error, OperationType.DELETE, `${collectionName}/${id}`);
     } finally {
       setDeleteConfirm(null);
+      setIsDeleting(false);
     }
   };
 
@@ -7062,7 +7099,7 @@ function App() {
             currentUser={currentUserData || user}
             branchId={currentBranchId}
             onEdit={(id) => setViewState({ type: "edit", id })}
-            onDelete={handleDelete}
+            onDelete={(id) => handleDelete(id, "transactions")}
             onUpdateTransaction={(id, updates) => handleUpdate(id, updates, false, "transactions")}
             onAddInvoice={() => {
               setActiveTab("invoices");
@@ -8245,13 +8282,39 @@ function App() {
 
       {/* Delete Confirmation Modal */}
       <AnimatePresence>
-        {deleteConfirm?.show && (
+        {deleteConfirm?.show && (() => {
+          const resolvedDeleteCol =
+            deleteConfirm.customCollection ||
+            (((viewState as any).tab || activeTab) === "finance" ? "transactions" : "");
+          const isTxAction = resolvedDeleteCol === "transactions";
+          const targetTx = isTxAction ? transactions.find((t) => t.id === deleteConfirm.id) : undefined;
+          const isPendingTx = targetTx?.status === "pending";
+          const modalTitle = isTxAction
+            ? isPendingTx
+              ? "Cancelar Transação"
+              : "Confirmar Estorno"
+            : "Confirmar Eliminação";
+          const modalBody = isTxAction
+            ? isPendingTx
+              ? "Esta transação pendente será marcada como cancelada e não entrará nos saldos."
+              : "Por regra contabilística, transações confirmadas não são apagadas. O valor será retirado dos saldos e relatórios, e o registo ficará guardado em Estornos para auditoria."
+            : "Tem certeza que deseja eliminar este registo? Esta ação não pode ser desfeita.";
+          const confirmLabel = isDeleting
+            ? isTxAction
+              ? "A estornar..."
+              : "A eliminar..."
+            : isTxAction
+              ? isPendingTx
+                ? "Cancelar"
+                : "Estornar"
+              : "Eliminar";
+          return (
           <div key="delete-modal" className="fixed inset-0 z-50 flex items-center justify-center p-6">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              onClick={() => setDeleteConfirm(null)}
+              onClick={() => !isDeleting && setDeleteConfirm(null)}
               className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
             />
             <motion.div
@@ -8266,31 +8329,33 @@ function App() {
               <h3
                 className={`text-lg font-bold text-center mb-2 transition-colors ${darkMode ? "text-white" : "text-slate-900"}`}
               >
-                Confirmar Eliminação
+                {modalTitle}
               </h3>
               <p
                 className={`text-sm text-center mb-6 transition-colors ${darkMode ? "text-slate-400" : "text-slate-500"}`}
               >
-                Tem certeza que deseja eliminar este registo? Esta ação não pode
-                ser desfeita.
+                {modalBody}
               </p>
               <div className="flex gap-3">
                 <button
+                  disabled={isDeleting}
                   onClick={() => setDeleteConfirm(null)}
-                  className={`flex-1 py-3 rounded-2xl font-bold text-sm transition-colors ${darkMode ? "bg-slate-700 text-slate-300 hover:bg-slate-600" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+                  className={`flex-1 py-3 rounded-2xl font-bold text-sm transition-colors disabled:opacity-50 ${darkMode ? "bg-slate-700 text-slate-300 hover:bg-slate-600" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
                 >
-                  Cancelar
+                  Voltar
                 </button>
                 <button
+                  disabled={isDeleting}
                   onClick={confirmDelete}
-                  className="flex-1 py-3 bg-red-600 hover:bg-red-700 text-white rounded-2xl font-bold text-sm transition-all shadow-lg shadow-red-200 dark:shadow-none"
+                  className="flex-1 py-3 bg-red-600 hover:bg-red-700 text-white rounded-2xl font-bold text-sm transition-all shadow-lg shadow-red-200 dark:shadow-none disabled:opacity-50"
                 >
-                  Eliminar
+                  {confirmLabel}
                 </button>
               </div>
             </motion.div>
           </div>
-        )}
+          );
+        })()}
       </AnimatePresence>
 
       {toast &&

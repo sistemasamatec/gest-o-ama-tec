@@ -540,6 +540,7 @@ export function createReversalTransactionPayload(
     accountId: original.accountId,
     status: "completed",
     isReversal: true,
+    isIvaDeductible: false,
     reversesTransactionId: original.id,
     responsibleUserName: userName,
     notes: reason,

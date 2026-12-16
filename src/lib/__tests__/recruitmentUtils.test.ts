@@ -167,14 +167,21 @@ describe("Strategic Recruitment Utilities (Ama Tec 365)", () => {
   });
 
   it("builds UTM tracking URLs, social captions, notification templates, and employee onboarding drafts", () => {
-    const url = buildUtmTrackingUrl("https://www.amatec.ao/carreiras/", "tec-eletronica", {
+    const url = buildUtmTrackingUrl("https://example.com/carreiras/", "tec-eletronica", {
       source: "linkedin",
       medium: "social",
       campaign: "recrutamento-q1",
     });
-    expect(url).toContain("https://www.amatec.ao/carreiras/tec-eletronica?");
+    expect(url).toContain("https://example.com/carreiras/tec-eletronica?");
     expect(url).toContain("utm_source=linkedin");
     expect(url).toContain("utm_campaign=recrutamento-q1");
+    expect(
+      buildUtmTrackingUrl("", "tec-eletronica", {
+        source: "linkedin",
+        medium: "social",
+        campaign: "recrutamento-q1",
+      }),
+    ).toBe("");
 
     const job: JobPosting = {
       id: "job_1",

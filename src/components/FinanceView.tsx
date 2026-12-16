@@ -106,6 +106,11 @@ import { FixedAssetsAuditPanel } from "./finance/FixedAssetsAuditPanel";
 import { findClosedPeriodLock } from "../lib/accountingFase2";
 import { computeBalanceSheet } from "../lib/accountingFase3";
 import { reconcileConvertedProformaTransactions } from "../lib/proformaConversion";
+import {
+  isValidTransaction,
+  isTransactionReversal,
+  isTransactionCancelledOrReversed,
+} from "../lib/financialAccounts";
 import { db, auth } from "../firebase";
 import { useAudit } from "../hooks/useAudit";
 import { Card } from "../ui/Card";
@@ -865,7 +870,12 @@ export function FinanceView({
       if (activeFilters.categories.length > 0 && t.category && !activeFilters.categories.includes(t.category)) return false;
       if (activeFilters.paymentMethods.length > 0 && !activeFilters.paymentMethods.some(pm => matchesPaymentMethod(t.paymentMethod, pm))) return false;
       if (activeFilters.statuses.length > 0) {
-        const mappedStatus = t.status === "approved" ? "Pago" : t.status === "pending" ? "Pendente" : "Cancelado";
+        const mappedStatus =
+          isTransactionReversal(t) || isTransactionCancelledOrReversed(t)
+            ? "Cancelado"
+            : t.status === "pending"
+              ? "Pendente"
+              : "Pago";
         if (!activeFilters.statuses.includes(mappedStatus)) return false;
       }
       if (activeFilters.technicians.length > 0) {
@@ -896,7 +906,7 @@ export function FinanceView({
   const findExistingDuplicates = useMemo(() => {
     // 1. Get manual income transactions (no invoiceId)
     const manualIncomeTransactions = transactions.filter(
-      (t) => t.type === "income" && !t.invoiceId
+      (t) => isValidTransaction(t) && t.type === "income" && !t.invoiceId
     );
 
     // 2. Get all paid invoices
@@ -1007,6 +1017,7 @@ export function FinanceView({
     });
 
     transactions.forEach(t => {
+      if (!isValidTransaction(t)) return;
       if (t.isInternalTransfer || t.type === "transfer_in" || t.type === "transfer_out") return;
       if (cutoffSettings?.cutOffDate && t.date < cutoffSettings.cutOffDate) return; // Respect cutoff
       const tDate = safeStringDate(t.date);
@@ -1303,6 +1314,8 @@ export function FinanceView({
   >("todos");
   const [paymentMethodFilter, setPaymentMethodFilter] =
     useState<string>("todos");
+  const [showReversedTransactions, setShowReversedTransactions] =
+    useState<boolean>(false);
 
   const [balancetePeriod, setBalancetePeriod] = useState<string>("todos");
   const [balanceteMode, setBalanceteMode] = useState<"analitico" | "sintetico">("analitico");
@@ -1506,6 +1519,7 @@ export function FinanceView({
     }
 
     transactions.forEach((t) => {
+      if (!isValidTransaction(t)) return;
       const date = new Date(t.date);
       const monthName = months[date.getMonth()];
       if (dataMap[monthName]) {
@@ -1546,8 +1560,25 @@ export function FinanceView({
     );
   }, [fluxoTechnicianFilter, TECHNICIAN_LOCATIONS]);
 
+  const reversedTransactionsCount = useMemo(
+    () =>
+      transactions.filter(
+        (t) => isTransactionReversal(t) || isTransactionCancelledOrReversed(t),
+      ).length,
+    [transactions],
+  );
+
   const filteredTransactions = useMemo(() => {
     let result = [...transactions];
+
+    if (
+      !showReversedTransactions &&
+      !activeFilters.statuses.includes("Cancelado")
+    ) {
+      result = result.filter(
+        (t) => !isTransactionReversal(t) && !isTransactionCancelledOrReversed(t),
+      );
+    }
 
     if (search) {
       const s = search.toLowerCase();
@@ -1574,7 +1605,15 @@ export function FinanceView({
       if (valA > valB) return sortOrder === "asc" ? 1 : -1;
       return 0;
     });
-  }, [transactions, sortBy, sortOrder, search, paymentMethodFilter]);
+  }, [
+    transactions,
+    sortBy,
+    sortOrder,
+    search,
+    paymentMethodFilter,
+    showReversedTransactions,
+    activeFilters.statuses,
+  ]);
 
   const filteredInvoices = useMemo(() => {
     let result = [...invoices];
@@ -1638,22 +1677,40 @@ export function FinanceView({
   };
 
   const handleExportTransactions = () => {
-    const dataToExport = filteredTransactions.map((t) => ({
-      ID: t.id,
-      Data: t.date,
-      Tipo: t.type === "income" || t.type === "receita" ? "Receita" : "Despesa",
-      Descrição: t.description,
-      "Valor Bruto": t.amount,
-      "Retenção Aplicada": t.isRetentionApplied ? "Sim" : "Não",
-      "Valor Retido": t.isRetentionApplied ? (t.retentionAmount || 0) : 0,
-      "Valor Líquido": t.isRetentionApplied ? (t.amount - (t.retentionAmount || 0)) : t.amount,
-      Categoria: t.category,
-      "Sub-tipo": t.type === "income" || t.type === "receita" ? (t.source || "") : (t.expenseType || ""),
-      "Método de Pagamento": t.paymentMethod || "",
-      "Nº do Documento": t.documentNumber || "",
-      "Dedutível para efeitos de IVA": t.type === "income" || t.type === "receita" ? "N/A" : (t.isIvaDeductible !== false ? "Sim" : "Não"),
-      "Possui Comprovativo": t.attachment ? "Sim" : "Não"
-    }));
+    const dataToExport = filteredTransactions.map((t) => {
+      const isReversal = isTransactionReversal(t);
+      const isCancelledOrReversed = isTransactionCancelledOrReversed(t);
+      const estado = isReversal
+        ? "Estorno"
+        : isCancelledOrReversed
+          ? t.status === "anulado"
+            ? "Anulada"
+            : t.status === "rejected"
+              ? "Rejeitada"
+              : t.status === "cancelled" || t.status === "cancelado"
+                ? "Cancelada"
+                : "Estornada"
+          : t.status === "pending"
+            ? "Pendente"
+            : "Ativa";
+      return {
+        ID: t.id,
+        Data: t.date,
+        Tipo: t.type === "income" || t.type === "receita" ? "Receita" : "Despesa",
+        Estado: estado,
+        Descrição: t.description,
+        "Valor Bruto": t.amount,
+        "Retenção Aplicada": t.isRetentionApplied ? "Sim" : "Não",
+        "Valor Retido": t.isRetentionApplied ? (t.retentionAmount || 0) : 0,
+        "Valor Líquido": t.isRetentionApplied ? (t.amount - (t.retentionAmount || 0)) : t.amount,
+        Categoria: t.category,
+        "Sub-tipo": t.type === "income" || t.type === "receita" ? (t.source || "") : (t.expenseType || ""),
+        "Método de Pagamento": t.paymentMethod || "",
+        "Nº do Documento": t.documentNumber || "",
+        "Dedutível para efeitos de IVA": isReversal || t.type === "income" || t.type === "receita" ? "N/A" : (t.isIvaDeductible !== false ? "Sim" : "Não"),
+        "Possui Comprovativo": t.attachment ? "Sim" : "Não"
+      };
+    });
 
     exportToCSV(
       dataToExport,
@@ -2692,23 +2749,79 @@ export function FinanceView({
                 )}
               </button>
             ))}
+            {reversedTransactionsCount > 0 && (
+              <>
+                <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 mx-1 shrink-0" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activeFilters.statuses.includes("Cancelado")) {
+                      const nextStatuses = activeFilters.statuses.filter((s) => s !== "Cancelado");
+                      setFilterStatuses(nextStatuses);
+                      setActiveFilters({ ...activeFilters, statuses: nextStatuses });
+                      setShowReversedTransactions(false);
+                    } else {
+                      setShowReversedTransactions((prev) => !prev);
+                    }
+                  }}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all whitespace-nowrap border ${
+                    showReversedTransactions || activeFilters.statuses.includes("Cancelado")
+                      ? "bg-amber-50 dark:bg-amber-900/30 border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300"
+                      : "bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:border-amber-300 dark:hover:border-amber-700 hover:text-amber-600"
+                  }`}
+                  title="Mostrar ou ocultar transações estornadas e respetivos lançamentos de estorno"
+                >
+                  <Undo2 size={10} />
+                  {showReversedTransactions || activeFilters.statuses.includes("Cancelado")
+                    ? `Ocultar estornos (${reversedTransactionsCount})`
+                    : `Estornos (${reversedTransactionsCount})`}
+                </button>
+              </>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 items-stretch">
-            {filteredTransactions.map((t) => (
+            {filteredTransactions.map((t) => {
+              const isReversal = isTransactionReversal(t);
+              const isCancelledOrReversed = isTransactionCancelledOrReversed(t);
+              const isInactive = isReversal || isCancelledOrReversed;
+              const isIncome = t.type === "income" || t.type === "receita";
+              return (
               <div
                 key={t.id}
-                className="relative bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200/60 dark:border-slate-700/60 shadow-[0_4px_20px_-4px_rgba(0,0,0,0.05)] dark:shadow-[0_4px_20px_-4px_rgba(0,0,0,0.2)] flex flex-col justify-between transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_8px_30px_-4px_rgba(0,0,0,0.1)] dark:hover:shadow-[0_8px_30px_-4px_rgba(0,0,0,0.3)] group overflow-hidden h-full min-h-[240px]"
+                className={`relative p-5 rounded-2xl border shadow-[0_4px_20px_-4px_rgba(0,0,0,0.05)] dark:shadow-[0_4px_20px_-4px_rgba(0,0,0,0.2)] flex flex-col justify-between transition-all duration-300 group overflow-hidden h-full min-h-[240px] ${
+                  isInactive
+                    ? "bg-slate-50/90 dark:bg-slate-800/60 border-dashed border-slate-300/80 dark:border-slate-600/80 opacity-80"
+                    : "bg-white dark:bg-slate-800 border-slate-200/60 dark:border-slate-700/60 hover:-translate-y-1 hover:shadow-[0_8px_30px_-4px_rgba(0,0,0,0.1)] dark:hover:shadow-[0_8px_30px_-4px_rgba(0,0,0,0.3)]"
+                }`}
               >
                 <div
-                  className={`absolute top-0 left-0 w-1 h-full ${t.type === "income" ? "bg-emerald-500" : "bg-red-500"}`}
+                  className={`absolute top-0 left-0 w-1 h-full ${
+                    isReversal
+                      ? "bg-amber-400"
+                      : isCancelledOrReversed
+                        ? "bg-slate-400"
+                        : isIncome
+                          ? "bg-emerald-500"
+                          : "bg-red-500"
+                  }`}
                 ></div>
 
                 <div className="flex items-start justify-between mb-4">
                   <div
-                    className={`w-12 h-12 rounded-2xl flex items-center justify-center transition-colors shadow-inner ${t.type === "income" ? "bg-gradient-to-br from-emerald-400 to-emerald-600 text-white" : "bg-gradient-to-br from-red-400 to-red-600 text-white"}`}
+                    className={`w-12 h-12 rounded-2xl flex items-center justify-center transition-colors shadow-inner ${
+                      isReversal
+                        ? "bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400"
+                        : isCancelledOrReversed
+                          ? "bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-400"
+                          : isIncome
+                            ? "bg-gradient-to-br from-emerald-400 to-emerald-600 text-white"
+                            : "bg-gradient-to-br from-red-400 to-red-600 text-white"
+                    }`}
                   >
-                    {t.type === "income" ? (
+                    {isInactive ? (
+                      <Undo2 size={20} strokeWidth={2.5} />
+                    ) : isIncome ? (
                       <TrendingUp size={20} strokeWidth={2.5} />
                     ) : (
                       <TrendingDown size={20} strokeWidth={2.5} />
@@ -2716,7 +2829,7 @@ export function FinanceView({
                   </div>
 
                   <div className="flex gap-1.5 opacity-100 transition-opacity ">
-                    {t.type === "expense" && t.status === "pending" && onUpdateTransaction && (
+                    {!isInactive && t.type === "expense" && t.status === "pending" && onUpdateTransaction && (
                       <div className="flex gap-1">
                         <button
                           onClick={() => onUpdateTransaction(t.id, { status: "approved" })}
@@ -2746,47 +2859,80 @@ export function FinanceView({
                         <Paperclip size={14} />
                       </PrivateFileLink>
                     )}
-                    <button
-                      onClick={() => onEdit(t.id)}
-                      className="p-2 bg-slate-100 dark:bg-slate-700 text-slate-500 hover:text-brand-500 hover:bg-brand-50 dark:hover:bg-brand-900/30 rounded-xl transition-all"
-                      title="Editar"
-                    >
-                      <Pencil size={14} />
-                    </button>
-                    <button
-                      onClick={() => onDelete(t.id)}
-                      className="p-2 bg-slate-100 dark:bg-slate-700 text-slate-500 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-xl transition-all"
-                      title="Estornar Transação"
-                    >
-                      <Undo2 size={14} />
-                    </button>
+                    {!isInactive && (
+                      <>
+                        <button
+                          onClick={() => onEdit(t.id)}
+                          className="p-2 bg-slate-100 dark:bg-slate-700 text-slate-500 hover:text-brand-500 hover:bg-brand-50 dark:hover:bg-brand-900/30 rounded-xl transition-all"
+                          title="Editar"
+                        >
+                          <Pencil size={14} />
+                        </button>
+                        <button
+                          onClick={() => onDelete(t.id)}
+                          className="p-2 bg-slate-100 dark:bg-slate-700 text-slate-500 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-xl transition-all"
+                          title="Estornar Transação"
+                        >
+                          <Undo2 size={14} />
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
 
                 <div>
-                  <div className="flex justify-between items-end mb-1">
+                  <div className="flex justify-between items-start gap-2 mb-1">
                     <div className="flex flex-col">
                       <p
-                        className={`text-xl font-black tracking-tight ${t.type === "income" || t.type === "receita" ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}`}
+                        className={`text-xl font-black tracking-tight ${
+                          isReversal
+                            ? "text-amber-700/80 dark:text-amber-400/80 line-through"
+                            : isCancelledOrReversed
+                              ? "text-slate-400 dark:text-slate-500 line-through"
+                              : isIncome
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : "text-red-600 dark:text-red-400"
+                        }`}
                       >
-                        {t.type === "income" || t.type === "receita" ? "+" : "-"}{" "}
+                        {isIncome ? "+" : "-"}{" "}
                         {safeFmt(t.amount)}{" "}
                         <span className="text-xs font-bold opacity-70">Kz</span>
                       </p>
+                      {isInactive && (
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium mt-0.5">
+                          {isReversal
+                            ? "Compensação contabilística · não entra nos saldos"
+                            : "Anulada · não entra nos saldos"}
+                        </p>
+                      )}
                       {t.isRetentionApplied && (
                         <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium mt-0.5">
                           Líquido (Bco): {safeFmt((t.amount || 0) - (t.retentionAmount || 0))} Kz | Retido (6.5%): {safeFmt(t.retentionAmount)} Kz
                         </p>
                       )}
                     </div>
-                    {t.type === "expense" && t.status && (
-                      <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${t.status === 'pending' ? 'bg-amber-50 text-amber-600 border-amber-200' : t.status === 'approved' ? 'bg-emerald-50 text-emerald-600 border-emerald-200' : 'bg-red-50 text-red-600 border-red-200'}`}>
-                        {t.status === 'pending' ? 'Pendente' : t.status === 'approved' ? 'Aprovado' : 'Rejeitado'}
+                    {isReversal ? (
+                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800 whitespace-nowrap">
+                        Estorno
                       </span>
-                    )}
+                    ) : isCancelledOrReversed ? (
+                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-600 whitespace-nowrap">
+                        {t.status === "anulado"
+                          ? "Anulada"
+                          : t.status === "rejected"
+                            ? "Rejeitada"
+                            : t.status === "cancelled" || t.status === "cancelado"
+                              ? "Cancelada"
+                              : "Estornada"}
+                      </span>
+                    ) : t.type === "expense" && (t.status === "pending" || t.status === "approved") ? (
+                      <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border whitespace-nowrap ${t.status === "pending" ? "bg-amber-50 text-amber-600 border-amber-200" : "bg-emerald-50 text-emerald-600 border-emerald-200"}`}>
+                        {t.status === "pending" ? "Pendente" : "Aprovado"}
+                      </span>
+                    ) : null}
                   </div>
 
-                  <p className="font-bold text-slate-900 dark:text-white text-base leading-tight mb-2 line-clamp-2 h-[32px] min-h-[32px]" title={t.description?.replace(/^(?:\[ESTORNO\]\s*)+/gi, '[ESTORNO] ')}>
+                  <p className={`font-bold text-base leading-tight mb-2 line-clamp-2 h-[32px] min-h-[32px] ${isInactive ? "text-slate-600 dark:text-slate-400" : "text-slate-900 dark:text-white"}`} title={t.description?.replace(/^(?:\[ESTORNO\]\s*)+/gi, '[ESTORNO] ')}>
                     {t.description?.replace(/^(?:\[ESTORNO\]\s*)+/gi, '[ESTORNO] ')}
                   </p>
 
@@ -2809,7 +2955,7 @@ export function FinanceView({
                         {t.expenseType}
                       </span>
                     )}
-                    {(t.type === "expense" || t.type === "despesa") && (
+                    {!isReversal && (t.type === "expense" || t.type === "despesa") && (
                       <span className={`px-2 py-0.5 text-[9px] font-bold uppercase rounded-md tracking-wider border ${t.isIvaDeductible !== false ? "bg-emerald-50 dark:bg-emerald-950/20 text-emerald-600 dark:text-emerald-400 border-emerald-100 dark:border-emerald-800" : "bg-rose-50 dark:bg-rose-950/20 text-rose-600 dark:text-rose-400 border-rose-100 dark:border-rose-800"}`}>
                         {t.isIvaDeductible !== false ? "IVA Dedutível" : "IVA Não Dedutível"}
                       </span>
@@ -2840,7 +2986,8 @@ export function FinanceView({
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
             {filteredTransactions.length === 0 && (
               <div className="col-span-full text-center py-12 bg-slate-50 dark:bg-slate-900/50 rounded-xl border-2 border-dashed border-slate-200 dark:border-slate-800 transition-colors">
                 <Wallet
@@ -2853,6 +3000,15 @@ export function FinanceView({
                 <p className="text-slate-400 dark:text-slate-500 text-xs mt-1">
                   Ajuste os filtros ou crie uma nova transação.
                 </p>
+                {reversedTransactionsCount > 0 && !showReversedTransactions && (
+                  <button
+                    type="button"
+                    onClick={() => setShowReversedTransactions(true)}
+                    className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 transition-colors"
+                  >
+                    <Undo2 size={12} /> Mostrar estornos ({reversedTransactionsCount})
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -3510,6 +3666,7 @@ export function FinanceView({
                 <button
                   onClick={() => {
                     const filtered = transactions.filter((t) => {
+                      if (!isValidTransaction(t)) return false;
                       const d = new Date(t.date);
                       return (
                         t.type === "expense" &&

@@ -12,6 +12,7 @@ import type {
   Transaction,
 } from "../types";
 import { calculateOSProfitability, type OSProfitabilityMetrics } from "./osProfitability";
+import { isValidTransaction } from "./financialAccounts";
 import { safeStringDate } from "./utils";
 
 export const COMPLETED_OS_STATUSES = new Set([
@@ -287,7 +288,7 @@ export function computeTechnicianProductivity({
 
   const cleanInvoices = (invoices || []).filter((i) => !i.isTestData && !i.isSimulated);
   const cleanTransactions = (transactions || []).filter(
-    (t) => !t.isTestData && !t.isSimulated,
+    (t) => !t.isTestData && !t.isSimulated && isValidTransaction(t),
   );
 
   interface Accumulator {
@@ -636,7 +637,7 @@ export function calculateTechnicianCommissions({
 
   const cleanInvoices = (invoices || []).filter((i) => !i.isTestData && !i.isSimulated);
   const cleanTransactions = (transactions || []).filter(
-    (t) => !t.isTestData && !t.isSimulated,
+    (t) => !t.isTestData && !t.isSimulated && isValidTransaction(t),
   );
 
   const statsList =
