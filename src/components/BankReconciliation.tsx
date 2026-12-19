@@ -219,17 +219,41 @@ export function BankReconciliation({
        };
        reader.readAsText(file, "UTF-8");
     } else if (file.name.endsWith('.xlsx') || file.name.endsWith('.xls')) {
+       if (file.name.toLowerCase().endsWith('.xls')) {
+         toast.error("Formato .xls antigo não suportado. Guarde o ficheiro como .xlsx ou .csv.");
+         setStatementFileName(null);
+         setReconciliationStatus("pending");
+         return;
+       }
        try {
-         const XLSX = await import('xlsx');
+         const mod: any = await import('exceljs');
+         const ExcelJS = mod.default ?? mod;
          const reader = new FileReader();
-         reader.onload = (event) => {
+         reader.onload = async (event) => {
            try {
-             const data = new Uint8Array(event.target?.result as ArrayBuffer);
-             const workbook = XLSX.read(data, { type: 'array' });
-             const firstSheetName = workbook.SheetNames[0];
-             const worksheet = workbook.Sheets[firstSheetName];
-             const csv = XLSX.utils.sheet_to_csv(worksheet);
-             processContent(csv);
+             const workbook = new ExcelJS.Workbook();
+             await workbook.xlsx.load(event.target?.result as ArrayBuffer);
+             const worksheet = workbook.worksheets[0];
+             const pad = (n: number) => String(n).padStart(2, "0");
+             const cellToText = (v: any): string => {
+               if (v === null || v === undefined) return "";
+               if (v instanceof Date)
+                 return `${pad(v.getUTCDate())}-${pad(v.getUTCMonth() + 1)}-${v.getUTCFullYear()}`;
+               if (typeof v === "object") {
+                 if (v.richText) return v.richText.map((r: any) => r.text).join("");
+                 if ("result" in v) return cellToText(v.result);
+                 if ("text" in v) return String(v.text);
+               }
+               return String(v);
+             };
+             const lines: string[] = [];
+             worksheet.eachRow({ includeEmpty: false }, (row: any) => {
+               const vals = (row.values as any[]).slice(1).map((v) =>
+                 cellToText(v).replace(/[;\r\n]+/g, " ").trim(),
+               );
+               lines.push(vals.join(";"));
+             });
+             processContent(lines.join("\n"));
            } catch (error) {
              console.error("Error reading Excel", error);
              setReconciliationStatus("pending");
