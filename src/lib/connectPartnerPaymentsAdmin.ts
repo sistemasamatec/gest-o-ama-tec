@@ -8,7 +8,7 @@ import type {
 import {
   DEFAULT_PAYMENT_TOLERANCE_DAYS,
   getPartnerPaymentStatus,
-} from "./connectPartnerPayments.ts";
+} from "./connectPartnerPaymentsCore.ts";
 
 /**
  * Executa atualização atómica no Firestore via Admin SDK (WriteBatch com privilégios de sistema)

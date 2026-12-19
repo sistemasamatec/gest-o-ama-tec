@@ -47,20 +47,30 @@ export { resolveAgtRole };
 
 dotenv.config();
 
-// Bloqueio imediato no arranque: se NODE_ENV==="production" && AGT_MODE==="mock" => process.exit(1) com erro claro
+// Bloqueio imediato no arranque: se NODE_ENV==="production" && AGT_MODE==="mock" => termina em servidor standalone; no Vercel bloqueia rotas API com 503 seguro
+let vercelRuntimeConfigIssue: "AGT_MODE_MOCK_IN_PRODUCTION" | "NODE_ENV_NOT_PRODUCTION" | null = null;
+
 if (process.env.NODE_ENV === "production" && process.env.AGT_MODE === "mock") {
-  console.error("ERRO CRÍTICO DE SEGURANÇA: Configuração inválida. AGT_MODE=mock não é permitido em ambiente de produção (NODE_ENV=production). O processo foi terminado.");
-  process.exit(1);
+  console.error("ERRO CRÍTICO DE SEGURANÇA: Configuração inválida. AGT_MODE=mock não é permitido em ambiente de produção (NODE_ENV=production).");
+  if (process.env.VERCEL) {
+    vercelRuntimeConfigIssue = "AGT_MODE_MOCK_IN_PRODUCTION";
+  } else {
+    process.exit(1);
+  }
 }
 
-// Bloqueio imediato no arranque: se NODE_ENV!=="production" e existir K_SERVICE ou VERCEL (ambiente publicado), termina com erro claro
+// Bloqueio imediato no arranque: se NODE_ENV!=="production" e existir K_SERVICE ou VERCEL (ambiente publicado), termina em servidor standalone; no Vercel bloqueia rotas API com 503 seguro
 // Conforme AGENTS.md regra 0: URLs do AI Studio (ais-dev-/ais-pre-) são sandbox de desenvolvimento e não produção publicada
 const isAiStudioSandbox = Boolean(process.env.K_SERVICE && (process.env.K_SERVICE.startsWith("ais-dev-") || process.env.K_SERVICE.startsWith("ais-pre-")));
 const isPublishedService = Boolean(process.env.VERCEL || (process.env.K_SERVICE && !isAiStudioSandbox));
 
-if (process.env.NODE_ENV !== "production" && isPublishedService) {
-  console.error("ERRO CRÍTICO DE SEGURANÇA: Ambiente publicado detetado (K_SERVICE/VERCEL) mas NODE_ENV não é 'production'. O processo foi terminado para prevenir execução vulnerável.");
-  process.exit(1);
+if (!vercelRuntimeConfigIssue && process.env.NODE_ENV !== "production" && isPublishedService) {
+  console.error("ERRO CRÍTICO DE SEGURANÇA: Ambiente publicado detetado (K_SERVICE/VERCEL) mas NODE_ENV não é 'production'.");
+  if (process.env.VERCEL) {
+    vercelRuntimeConfigIssue = "NODE_ENV_NOT_PRODUCTION";
+  } else {
+    process.exit(1);
+  }
 }
 
 const getResendClient = () => {
@@ -116,13 +126,28 @@ export async function createApiApp(): Promise<express.Express> {
   };
 
   app.get("/api/health", (req, res) => {
-    res.json({
-      status: "ok",
+    const nodeMajor = Number(String(process.versions?.node || "0").split(".")[0]) || 0;
+    res.status(vercelRuntimeConfigIssue ? 503 : 200).json({
+      status: vercelRuntimeConfigIssue ? "misconfigured" : "ok",
       timestamp: new Date().toISOString(),
       adminConfigured: isServiceAccountConfigured(),
       environment: process.env.VERCEL ? "vercel" : process.env.NODE_ENV || "development",
+      nodeMajor,
+      ...(vercelRuntimeConfigIssue ? { configIssue: vercelRuntimeConfigIssue } : {}),
     });
   });
+
+  if (vercelRuntimeConfigIssue) {
+    app.use("/api", (_req, res) => {
+      return res.status(503).json({
+        error:
+          vercelRuntimeConfigIssue === "AGT_MODE_MOCK_IN_PRODUCTION"
+            ? "Configuração inválida em produção: remova AGT_MODE=mock das variáveis de ambiente do Vercel."
+            : "Configuração inválida em produção: defina NODE_ENV=production nas variáveis de ambiente do Vercel.",
+        code: vercelRuntimeConfigIssue,
+      });
+    });
+  }
 
   // --- ENVIO DE FICHEIROS (Supabase Storage privado, via servidor) ---
   registerFileRoutes(app, {
@@ -2955,7 +2980,7 @@ async function startServer() {
   const PORT = Number(process.env.PORT) || 3000;
 
   // Vite middleware for development (only when running Node dev/standalone server)
-  if (process.env.NODE_ENV !== "production") {
+  if (!process.env.VERCEL && process.env.NODE_ENV !== "production") {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false, ws: false },

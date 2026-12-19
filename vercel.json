@@ -19,6 +19,12 @@
       ]
     }
   ],
+  "functions": {
+    "api/[...all].ts": {
+      "maxDuration": 60,
+      "includeFiles": "api/_server.mjs"
+    }
+  },
   "rewrites": [
     {
       "source": "/api/:path*",
