@@ -277,4 +277,42 @@ describe("Ama Tec Carreiras & Recruitment Express Routes", () => {
     expect(pubJson.mode).toBe("assistida");
     expect(pubJson.status).toBe("aguardando_acao");
   });
+
+  it("returns 503 ADMIN_PERMISSION_DENIED instead of 500 when Firestore Admin denies access", async () => {
+    const deniedDb = {
+      collection() {
+        return {
+          where() {
+            return {
+              limit() {
+                return {
+                  async get() {
+                    const err: any = new Error("7 PERMISSION_DENIED: Missing or insufficient permissions.");
+                    err.code = 7;
+                    throw err;
+                  },
+                };
+              },
+            };
+          },
+        };
+      },
+    };
+    const deniedApp = express();
+    deniedApp.use(express.json());
+    registerRecruitmentRoutes(deniedApp, {
+      adminDb: deniedDb,
+      requireStaffRole: () => (_req: any, _res: any, next: any) => next(),
+    });
+    const deniedServer = deniedApp.listen(0);
+    try {
+      const deniedUrl = `http://127.0.0.1:${(deniedServer.address() as AddressInfo).port}`;
+      const res = await fetch(`${deniedUrl}/api/careers/jobs`);
+      expect(res.status).toBe(503);
+      const json = await res.json();
+      expect(json.code).toBe("ADMIN_PERMISSION_DENIED");
+    } finally {
+      deniedServer.close();
+    }
+  });
 });

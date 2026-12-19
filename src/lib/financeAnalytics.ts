@@ -1,5 +1,5 @@
 import type { FinancialGoal, Invoice, Transaction } from "../types";
-import { isValidTransaction } from "./financialAccounts";
+import { filterValidTransactions } from "./financialAccounts";
 
 export interface MonthlyFinancePoint {
   key: string;
@@ -113,8 +113,7 @@ export function buildMonthlyFinanceSeries(
     });
   }
 
-  for (const tx of transactions || []) {
-    if (!isValidTransaction(tx)) continue;
+  for (const tx of filterValidTransactions(transactions)) {
     const txType = String(tx.type || "").toLowerCase();
     if (
       txType === "transfer" ||
@@ -163,8 +162,7 @@ export function buildExpenseCategoryBreakdown(
   const totals = new Map<string, { value: number; count: number }>();
   let grandTotal = 0;
 
-  for (const tx of transactions || []) {
-    if (!isValidTransaction(tx)) continue;
+  for (const tx of filterValidTransactions(transactions)) {
     if (String(tx.type || "").toLowerCase() !== "expense") continue;
     if ((tx as any).isInternalTransfer) continue;
 
@@ -236,8 +234,7 @@ export function computeExecutiveSummaryKPIs(
   let calcPrevIncome = 0;
   let calcPrevExpense = 0;
 
-  for (const tx of transactions || []) {
-    if (!isValidTransaction(tx)) continue;
+  for (const tx of filterValidTransactions(transactions)) {
     const amt = Number(tx.amount) || 0;
     const txType = String(tx.type || "").toLowerCase();
 
@@ -274,7 +271,7 @@ export function computeExecutiveSummaryKPIs(
   const lastIncome = stats?.lastMonthRevenue !== undefined ? Number(stats.lastMonthRevenue) || 0 : calcPrevIncome;
   const lastExpense = stats?.lastMonthExpenses !== undefined ? Number(stats.lastMonthExpenses) || 0 : calcPrevExpense;
 
-  const effectiveTotalIncome = Math.max(totalIncome, Number(stats?.totalRevenue || 0));
+  const effectiveTotalIncome = stats?.totalRevenue !== undefined ? Number(stats.totalRevenue) || 0 : totalIncome;
   const netBalance = effectiveTotalIncome - totalExpenses;
   const operatingMarginPct =
     effectiveTotalIncome > 0
@@ -348,8 +345,7 @@ export function computePaymentChannelSummaries(
     },
   };
 
-  for (const tx of transactions || []) {
-    if (!isValidTransaction(tx)) continue;
+  for (const tx of filterValidTransactions(transactions)) {
     const txType = String(tx.type || "").toLowerCase();
     if (
       txType === "transfer" ||

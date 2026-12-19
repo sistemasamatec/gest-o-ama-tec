@@ -71,12 +71,17 @@ export const utils = {
   },
 };
 
+async function loadExcelJS() {
+  const mod: any = await import("exceljs");
+  return mod?.Workbook ? mod : (mod?.default ?? mod);
+}
+
 export async function read(
   data: string | ArrayBuffer | Uint8Array,
   options: { type?: "binary" | "array" } = {},
 ): Promise<WorkbookData> {
   void options;
-  const ExcelJS = await import("exceljs");
+  const ExcelJS = await loadExcelJS();
   const workbook = new ExcelJS.Workbook();
   let input: Uint8Array;
   if (typeof data === "string") {
@@ -101,7 +106,7 @@ export async function read(
 }
 
 export async function toXlsxBuffer(workbookData: WorkbookData): Promise<Uint8Array> {
-  const ExcelJS = await import("exceljs");
+  const ExcelJS = await loadExcelJS();
   const workbook = new ExcelJS.Workbook();
   for (const name of workbookData.SheetNames) {
     const source = workbookData.Sheets[name];

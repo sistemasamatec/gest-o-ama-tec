@@ -21,7 +21,7 @@ import {
   transactionMatchesInvoice,
   type TrialBalanceAccountRow,
 } from "./accountingFase1";
-import { isValidTransaction } from "./financialAccounts";
+import { filterValidTransactions } from "./financialAccounts";
 import { getTaxRegime, VAT_RATE_BY_REGIME } from "./taxRegime";
 
 /** O regime de IVA não determina o Imposto Industrial. Sem taxa explícita
@@ -406,7 +406,7 @@ export function buildAutomaticJournalEntries(params: {
   const validInvoices = (invoices || []).filter(
     (inv) => inv && !isFiscalCancelledOrDraft(inv.status) && !isProformaDocument(inv),
   );
-  const validTransactions = (transactions || []).filter((t) => isValidTransaction(t));
+  const validTransactions = filterValidTransactions(transactions);
 
   const entries: JournalEntry[] = [];
   let seq = 1;
@@ -760,11 +760,20 @@ export function buildUnifiedJournal(params: {
     includeAnnulled = true,
   } = params;
 
-  const merged = [
+  const allMerged = [
     ...automaticEntries,
     ...manualEntries.map((e) => ({ ...e, isAutomatic: false })),
-  ].filter((entry) => {
-    if (!includeAnnulled && entry.status === "anulado") return false;
+  ];
+  const annulledIds = new Set(
+    allMerged.filter((e) => e && e.status === "anulado" && e.id).map((e) => e.id),
+  );
+  const merged = allMerged.filter((entry) => {
+    if (!includeAnnulled) {
+      if (entry.status === "anulado") return false;
+      if (entry.sourceType === "reversal" && entry.reversalOfId && annulledIds.has(entry.reversalOfId)) {
+        return false;
+      }
+    }
     return matchesFiscalPeriod(entry.date, period);
   });
 
@@ -816,8 +825,16 @@ export function computeGeneralLedgerAccount(params: {
   let periodDebit = 0;
   let periodCredit = 0;
 
+  const annulledLedgerIds = new Set(
+    (unifiedEntries || []).filter((e) => e && e.status === "anulado" && e.id).map((e) => e.id),
+  );
   const sortedActive = (unifiedEntries || [])
-    .filter((e) => e && e.status !== "anulado")
+    .filter(
+      (e) =>
+        e &&
+        e.status !== "anulado" &&
+        !(e.sourceType === "reversal" && e.reversalOfId && annulledLedgerIds.has(e.reversalOfId)),
+    )
     .slice()
     .sort((a, b) => {
       const dc = a.date.localeCompare(b.date);
@@ -1047,16 +1064,20 @@ export function computeYearEndClosingSummary(params: {
   // Isolate strictly docs/entries within YYYY and ignore any prior year_end_closing entry for preview calculation
   const yearInvoices = (invoices || []).filter((i) => inYear(i?.date));
   const yearSupplierInvoices = (supplierInvoices || []).filter((si) => inYear(si?.issueDate));
-  const yearTransactions = (transactions || []).filter((t) => inYear(t?.date));
+  const yearTransactions = filterValidTransactions(transactions).filter((t) => inYear(t?.date));
   const yearPayrolls = (payrolls || []).filter((p) => {
     const m = p?.month || extractDateYmd(p?.createdAt).slice(0, 7);
     return Boolean(m && m.startsWith(`${year}-`));
   });
+  const annulledManualIds = new Set(
+    (journalEntries || []).filter((e) => e && e.status === "anulado" && e.id).map((e) => e.id),
+  );
   const yearManualEntries = (journalEntries || []).filter(
     (e) =>
       e &&
       e.status !== "anulado" &&
       e.sourceType !== "year_end_closing" &&
+      !(e.sourceType === "reversal" && e.reversalOfId && annulledManualIds.has(e.reversalOfId)) &&
       inYear(e.date),
   );
 

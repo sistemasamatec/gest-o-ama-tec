@@ -8,17 +8,36 @@ import { AuthProvider } from "./contexts/AuthContext";
 import { Toaster } from "sonner";
 
 if (typeof window !== "undefined" && "serviceWorker" in navigator) {
-  const updateSW = registerSW({
-    immediate: true,
-    onNeedRefresh() {
-      window.dispatchEvent(
-        new CustomEvent("amatec-pwa-update-available", { detail: { updateSW } })
-      );
-    },
-    onOfflineReady() {
-      window.dispatchEvent(new CustomEvent("amatec-pwa-offline-ready"));
-    },
-  });
+  if (import.meta.env.PROD) {
+    const updateSW = registerSW({
+      immediate: true,
+      onNeedRefresh() {
+        window.dispatchEvent(
+          new CustomEvent("amatec-pwa-update-available", { detail: { updateSW } })
+        );
+      },
+      onOfflineReady() {
+        window.dispatchEvent(new CustomEvent("amatec-pwa-offline-ready"));
+      },
+    });
+  } else {
+    navigator.serviceWorker
+      .getRegistrations()
+      .then(async (registrations) => {
+        if (registrations.length === 0) return;
+        const hadController = Boolean(navigator.serviceWorker.controller);
+        await Promise.all(registrations.map((r) => r.unregister()));
+        if ("caches" in window) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map((k) => caches.delete(k)));
+        }
+        if (hadController && !sessionStorage.getItem("amatec_dev_sw_cleared")) {
+          sessionStorage.setItem("amatec_dev_sw_cleared", "1");
+          window.location.reload();
+        }
+      })
+      .catch(() => {});
+  }
 }
 
 window.addEventListener("unhandledrejection", (event) => {

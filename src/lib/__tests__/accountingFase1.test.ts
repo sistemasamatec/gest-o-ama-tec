@@ -10,7 +10,7 @@ import {
   matchesFiscalPeriod,
 } from "../accountingFase1";
 import { generateSAFT } from "../saftExport";
-import type { CompanyInfo, Invoice, Payroll, Transaction } from "../../types";
+import type { CompanyInfo, Invoice, JournalEntry, Payroll, Transaction } from "../../types";
 
 const makeCompany = (taxRegime: CompanyInfo["taxRegime"]): CompanyInfo => ({
   name: "AmaTec",
@@ -240,6 +240,54 @@ describe("accountingFase1 — Apuramentos Fiscais & Balancete", () => {
 
     const row72 = tb.rows.find((r) => r.code === "72");
     expect(row72?.periodCredit).toBe(100000); // Não incluiu anulada nem proforma
+  });
+
+  it("anula a contrapartida (sourceType reversal) de lançamento manual anulado no Balancete", () => {
+    const company = makeCompany("exclusao");
+    const journalEntries: JournalEntry[] = [
+      {
+        id: "je_orig",
+        entryNumber: "LC-202612-0001",
+        date: "2026-12-15",
+        period: "2026-12",
+        description: "Receita manual lançada por engano",
+        documentRef: "MAN-1",
+        sourceType: "manual",
+        status: "anulado",
+        lines: [
+          { accountCode: "43", accountName: "Depósitos à Ordem", debit: 150000, credit: 0 },
+          { accountCode: "72", accountName: "Prestações de Serviços", debit: 0, credit: 150000 },
+        ],
+        totalDebit: 150000,
+        totalCredit: 150000,
+        isAutomatic: false,
+      },
+      {
+        id: "je_rev",
+        entryNumber: "LC-202612-0002",
+        date: "2026-12-16",
+        period: "2026-12",
+        description: "[ESTORNO] Receita manual lançada por engano",
+        documentRef: "EST-MAN-1",
+        sourceType: "reversal",
+        reversalOfId: "je_orig",
+        status: "posted",
+        lines: [
+          { accountCode: "72", accountName: "Prestações de Serviços", debit: 150000, credit: 0 },
+          { accountCode: "43", accountName: "Depósitos à Ordem", debit: 0, credit: 150000 },
+        ],
+        totalDebit: 150000,
+        totalCredit: 150000,
+        isAutomatic: false,
+      },
+    ];
+
+    const tb = computeTrialBalance([], [], [], company, "2026-12", [], journalEntries);
+    expect(tb.totals.periodDebit).toBe(0);
+    expect(tb.totals.periodCredit).toBe(0);
+    const row72 = tb.rows.find((r) => r.code === "72");
+    expect(row72?.periodDebit ?? 0).toBe(0);
+    expect(row72?.periodCredit ?? 0).toBe(0);
   });
 
   it("escapa caracteres XML no SAF-T AO e respeita TaxPointDate e datas do cabeçalho", () => {

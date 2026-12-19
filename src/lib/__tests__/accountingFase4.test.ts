@@ -202,6 +202,60 @@ describe("Fase 4 — Demonstração de Resultados PGC & Comparativo Homólogo", 
     expect(dr2026Exclusao.impostoIndustrial).toBe(0);
     expect(dr2026Exclusao.resultadoLiquido).toBe(380_000);
   });
+
+  it("ignora contrapartida de estorno de lançamento manual anulado na DR PGC", () => {
+    const entries: JournalEntry[] = [
+      {
+        id: "je_man_exp",
+        entryNumber: "LC-202612-0010",
+        date: "2026-12-15",
+        period: "2026-12",
+        description: "Custo manual errado",
+        documentRef: "MAN-10",
+        sourceType: "manual",
+        status: "anulado",
+        lines: [
+          { accountCode: "62", accountName: "Fornecimentos e Serviços", debit: 150_000, credit: 0 },
+          { accountCode: "43", accountName: "Depósitos à Ordem", debit: 0, credit: 150_000 },
+        ],
+        totalDebit: 150_000,
+        totalCredit: 150_000,
+        isAutomatic: false,
+      },
+      {
+        id: "je_man_exp_rev",
+        entryNumber: "LC-202612-0011",
+        date: "2026-12-16",
+        period: "2026-12",
+        description: "[ESTORNO] Custo manual errado",
+        documentRef: "EST-10",
+        sourceType: "reversal",
+        reversalOfId: "je_man_exp",
+        status: "posted",
+        lines: [
+          { accountCode: "43", accountName: "Depósitos à Ordem", debit: 150_000, credit: 0 },
+          { accountCode: "62", accountName: "Fornecimentos e Serviços", debit: 0, credit: 150_000 },
+        ],
+        totalDebit: 150_000,
+        totalCredit: 150_000,
+        isAutomatic: false,
+      },
+    ];
+
+    const dr = computeIncomeStatementPGC({
+      invoices: [],
+      supplierInvoices: [],
+      transactions: [],
+      payrolls: [],
+      journalEntries: entries,
+      companyInfo: amatecCompany,
+      period: "2026-12",
+    });
+    expect(dr.resultadoLiquido).toBe(0);
+    expect(dr.resultadoOperacional).toBe(0);
+    expect(dr.prestacoesServicos).toBe(0);
+    expect(dr.fornecimentosServicos).toBe(0);
+  });
 });
 
 describe("Fase 4 — Imobilizado & Amortizações PGC (Classe 1)", () => {

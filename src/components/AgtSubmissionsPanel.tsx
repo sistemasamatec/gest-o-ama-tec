@@ -41,8 +41,10 @@ interface Submission {
 export const AgtSubmissionsPanel: React.FC = () => {
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [loading, setLoading] = useState(true);
+  const [unavailableMsg, setUnavailableMsg] = useState<string | null>(null);
   const [actionId, setActionId] = useState<string | null>(null);
   const [selectedLogs, setSelectedLogs] = useState<string | null>(null);
+  const pollStoppedRef = React.useRef(false);
 
   const getAuthHeaders = async (): Promise<Record<string, string>> => {
     const token = auth.currentUser ? await auth.currentUser.getIdToken() : null;
@@ -55,7 +57,16 @@ export const AgtSubmissionsPanel: React.FC = () => {
       const response = await fetch("/api/agt/submissions", { headers });
       if (response.ok) {
         const data = await response.json();
-        setSubmissions(data);
+        setSubmissions(Array.isArray(data) ? data : []);
+        setUnavailableMsg(null);
+        pollStoppedRef.current = false;
+      } else if (response.status === 503 || response.status === 401 || response.status === 403) {
+        const payload = await response.json().catch(() => ({}));
+        pollStoppedRef.current = true;
+        setUnavailableMsg(
+          payload?.error ||
+            "Histórico de submissões AGT indisponível neste ambiente.",
+        );
       }
     } catch (err) {
       console.error("Erro ao carregar submissões:", err);
@@ -67,6 +78,7 @@ export const AgtSubmissionsPanel: React.FC = () => {
   useEffect(() => {
     fetchSubmissions();
     const interval = setInterval(() => {
+      if (pollStoppedRef.current) return;
       if (typeof document !== "undefined" && document.hidden) return;
       void fetchSubmissions();
     }, 15000);
@@ -201,6 +213,14 @@ export const AgtSubmissionsPanel: React.FC = () => {
         <div className="flex flex-col items-center justify-center py-10 text-slate-400">
           <RefreshCw className="w-8 h-8 animate-spin mb-3 text-indigo-500" />
           <p className="text-sm">A carregar histórico de submissões...</p>
+        </div>
+      ) : unavailableMsg && submissions.length === 0 ? (
+        <div className="flex flex-col items-center justify-center py-10 text-center border-2 border-dashed border-amber-200 dark:border-amber-900/50 rounded-lg bg-amber-50/40 dark:bg-amber-950/10 px-4">
+          <AlertTriangle className="w-9 h-9 text-amber-500 mb-2" />
+          <p className="font-medium text-amber-800 dark:text-amber-300">Serviço temporariamente indisponível</p>
+          <p className="text-xs text-amber-700/80 dark:text-amber-400/80 max-w-md mt-1">
+            {unavailableMsg}
+          </p>
         </div>
       ) : submissions.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-10 text-center border-2 border-dashed border-gray-100 dark:border-slate-800 rounded-lg">

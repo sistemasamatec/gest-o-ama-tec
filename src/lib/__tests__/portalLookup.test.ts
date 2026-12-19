@@ -253,6 +253,9 @@ describe("Server Portal Lookup (lookupPortalRecordServer & resolvePortalClientCo
 
     await expect(lookupPortalRecordServer(deniedDb, "OS-ATPS2026/0038")).rejects.toThrow(/PERMISSION_DENIED/);
     expect(isAdminPermissionError({ code: 7, message: "7 PERMISSION_DENIED" })).toBe(true);
+    expect(isAdminPermissionError({ code: 16, message: "UNAUTHENTICATED" })).toBe(true);
+    expect(isAdminPermissionError({ code: "auth/insufficient-permission", message: "Insufficient permission" })).toBe(true);
+    expect(isAdminPermissionError({ code: "app/invalid-credential", message: "Invalid credential" })).toBe(true);
     expect(isAdminPermissionError({ message: "Could not load the default credentials" })).toBe(true);
     expect(isAdminPermissionError({ message: "Not found" })).toBe(false);
   });

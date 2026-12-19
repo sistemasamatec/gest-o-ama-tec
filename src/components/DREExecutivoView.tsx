@@ -42,7 +42,7 @@ import { StatusBadge } from "../ui/StatusBadge";
 import { ChartCard } from "../ui/ChartCard";
 import * as XLSX from "../lib/xlsxCompat";
 import { safeFmt } from "../lib/utils";
-import { isValidTransaction } from "../lib/financialAccounts";
+import { isValidTransaction, getReversedOriginalTransactionIds } from "../lib/financialAccounts";
 
 const COLORS = ["#34C759", "#007AFF", "#FF9500", "#FF3B30", "#AF52DE", "#5856D6", "#30B0C7", "#FFCC00"];
 
@@ -114,6 +114,11 @@ export function DREExecutivoView({
     setSelectedCategory("all");
   };
 
+  const reversedOriginalIds = useMemo(
+    () => getReversedOriginalTransactionIds(transactions),
+    [transactions],
+  );
+
   // 2. DRE CALCULATIONS & COMPASS (Current filtered vs Previous Period)
   const dre = useMemo(() => {
     const filterFn = (val: any) => {
@@ -125,7 +130,7 @@ export function DREExecutivoView({
 
     // Filtered lists (excluding internal account transfers & test data)
     const filteredT = transactions.filter((t) => {
-      if (!isValidTransaction(t)) return false;
+      if (!isValidTransaction(t, reversedOriginalIds)) return false;
       if (t.isTestData || t.isSimulated || t.isInternalTransfer || t.type === "transfer_in" || t.type === "transfer_out") {
         return false;
       }
@@ -222,7 +227,7 @@ export function DREExecutivoView({
     const currentYear = new Date(startDate).getFullYear() || new Date().getFullYear();
     transactions
       .filter((t) => {
-        if (!t.date || !isValidTransaction(t)) return false;
+        if (!t.date || !isValidTransaction(t, reversedOriginalIds)) return false;
         const d = new Date(t.date);
         return d.getFullYear() === currentYear;
       })
@@ -269,7 +274,7 @@ export function DREExecutivoView({
       flowMap,
       filteredT,
     };
-  }, [transactions, payrolls, startDate, endDate, selectedCategory]);
+  }, [transactions, reversedOriginalIds, payrolls, startDate, endDate, selectedCategory]);
 
   // Subtask 1 Calculations
   const topExpenses = useMemo(() => {
@@ -299,7 +304,7 @@ export function DREExecutivoView({
     const prevYearEnd = `${currentEndYear - 1}-12-31`;
 
     const prevT = transactions.filter((t) => {
-      if (!isValidTransaction(t)) return false;
+      if (!isValidTransaction(t, reversedOriginalIds)) return false;
       const dateStr = safeStringDate(t.date);
       if (!dateStr) return false;
       const d = dateStr.split("T")[0];
@@ -362,7 +367,7 @@ export function DREExecutivoView({
       deltaExpenses: calcDelta(dre.totalExpenses, totalExpensesPrev),
       deltaEbitda: calcDelta(dre.ebitda, ebitdaPrev),
     };
-  }, [transactions, payrolls, startDate, endDate, dre]);
+  }, [transactions, reversedOriginalIds, payrolls, startDate, endDate, dre]);
 
   // 4. CATEGORY AVERAGE VARIANCE FOR TABLE (1.4)
   const categoryAverages = useMemo(() => {
@@ -370,7 +375,7 @@ export function DREExecutivoView({
     const countMap: Record<string, number> = {};
 
     transactions.forEach((t) => {
-      if (!isValidTransaction(t)) return;
+      if (!isValidTransaction(t, reversedOriginalIds)) return;
       const cat = t.category || "Geral";
       sumMap[cat] = (sumMap[cat] || 0) + t.amount;
       countMap[cat] = (countMap[cat] || 0) + 1;
@@ -382,7 +387,7 @@ export function DREExecutivoView({
     });
 
     return avgMap;
-  }, [transactions]);
+  }, [transactions, reversedOriginalIds]);
 
   // Last 20 Transactions with Variance Indicator
   const lastTransactions = useMemo(() => {

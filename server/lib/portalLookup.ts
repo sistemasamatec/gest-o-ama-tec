@@ -19,13 +19,23 @@ export interface PortalContactInfo {
 
 export function isAdminPermissionError(err: any): boolean {
   const code = err?.code;
+  const codeStr = typeof code === "string" ? code.toLowerCase() : "";
   const msg = String(err?.message || err || "").toUpperCase();
   return (
     code === 7 ||
+    code === 16 ||
     code === "PERMISSION_DENIED" ||
+    code === "UNAUTHENTICATED" ||
+    codeStr === "app/invalid-credential" ||
+    codeStr === "auth/insufficient-permission" ||
     msg.includes("PERMISSION_DENIED") ||
+    msg.includes("PERMISSION DENIED") ||
     msg.includes("MISSING OR INSUFFICIENT PERMISSIONS") ||
+    msg.includes("INSUFFICIENT_PERMISSION") ||
+    msg.includes("INSUFFICIENT PERMISSION") ||
     msg.includes("COULD NOT LOAD THE DEFAULT CREDENTIALS") ||
+    msg.includes("ERROR FETCHING ACCESS TOKEN") ||
+    msg.includes("FAILED TO FETCH A VALID GOOGLE OAUTH2 ACCESS TOKEN") ||
     msg.includes("UNAUTHENTICATED")
   );
 }

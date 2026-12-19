@@ -83,7 +83,7 @@ export default defineConfig(({ mode }) => {
               },
             },
             {
-              urlPattern: /\/(?:assets\/.*(?:vendor-documents|jspdf|html2pdf|html2canvas|pdfjs|pdf\.worker|xlsx|purify)|node_modules\/\.vite\/deps\/).*\.(?:js|mjs|css)(?:\?.*)?$/i,
+              urlPattern: /\/assets\/.*(?:vendor-documents|jspdf|html2pdf|html2canvas|pdfjs|pdf\.worker|exceljs|purify).*\.(?:js|mjs|css)(?:\?.*)?$/i,
               handler: 'CacheFirst',
               options: {
                 cacheName: 'third-party-docs-libs-cache',
@@ -109,13 +109,12 @@ export default defineConfig(({ mode }) => {
           ],
         },
         devOptions: {
-          enabled: true,
-          type: 'module',
-          navigateFallback: 'index.html',
+          enabled: false,
         },
       }),
     ],
     resolve: {
+      dedupe: ['react', 'react-dom'],
       alias: {
         '@': path.resolve(__dirname, '.'),
       },
@@ -154,7 +153,7 @@ export default defineConfig(({ mode }) => {
             }
             if (
               id.includes('/node_modules/jspdf') ||
-              id.includes('/node_modules/xlsx/') ||
+              id.includes('/node_modules/exceljs/') ||
               id.includes('/node_modules/html2canvas') ||
               id.includes('/node_modules/html2pdf.js') ||
               id.includes('/node_modules/canvg')

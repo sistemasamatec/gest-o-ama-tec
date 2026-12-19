@@ -7,7 +7,7 @@ import type {
   SupplierInvoice,
   Transaction,
 } from "../types";
-import { isValidTransaction } from "./financialAccounts";
+import { filterValidTransactions } from "./financialAccounts";
 import { getTaxRegime, VAT_RATE_BY_REGIME } from "./taxRegime";
 import { safeStringDate } from "./utils";
 
@@ -257,8 +257,9 @@ function computeVatForSinglePeriod(
     (inv) => inv && !isFiscalCancelledOrDraft(inv.status) && !isProformaDocument(inv),
   );
 
-  const periodIncomeTransactions = (transactions || []).filter((t) => {
-    if (!isValidTransaction(t)) return false;
+  const validPeriodTxs = filterValidTransactions(transactions);
+
+  const periodIncomeTransactions = validPeriodTxs.filter((t) => {
     const tType = String(t.type || "").toLowerCase();
     if (tType !== "income" && tType !== "receita") return false;
     return matchesFiscalPeriod(t.date, periodo);
@@ -328,8 +329,7 @@ function computeVatForSinglePeriod(
 
   // Expenses: only deduct VAT when explicitly marked isIvaDeductible === true
   // Exclude settlement transactions of SupplierInvoices to prevent double counting
-  const periodExpenses = (transactions || []).filter((t) => {
-    if (!isValidTransaction(t)) return false;
+  const periodExpenses = validPeriodTxs.filter((t) => {
     const tType = String(t.type || "").toLowerCase();
     if (tType !== "expense" && tType !== "despesa") return false;
     if (isSupplierInvoiceSettlementTx(t, supplierInvoices)) return false;
@@ -450,8 +450,7 @@ export function computeWithholdingSummary(
     }
   }
 
-  for (const t of transactions || []) {
-    if (!isValidTransaction(t)) continue;
+  for (const t of filterValidTransactions(transactions)) {
     if (!matchesFiscalPeriod(t.date, periodo)) continue;
     if (isSupplierInvoiceSettlementTx(t, supplierInvoices)) continue;
     const tType = String(t.type || "").toLowerCase();
@@ -501,8 +500,7 @@ export function computeStampDutySummary(
     documentCount += 1;
   }
 
-  for (const t of transactions || []) {
-    if (!isValidTransaction(t)) continue;
+  for (const t of filterValidTransactions(transactions)) {
     const tType = String(t.type || "").toLowerCase();
     if (tType !== "income" && tType !== "receita") continue;
     if (!matchesFiscalPeriod(t.date, periodo)) continue;
@@ -525,8 +523,7 @@ export function detectPeriodRentExpenses(
   periodo: string,
 ): number {
   let total = 0;
-  for (const t of transactions || []) {
-    if (!isValidTransaction(t)) continue;
+  for (const t of filterValidTransactions(transactions)) {
     const tType = String(t.type || "").toLowerCase();
     if (tType !== "expense" && tType !== "despesa") continue;
     if (!matchesFiscalPeriod(t.date, periodo)) continue;
@@ -647,7 +644,7 @@ export function computeTrialBalance(
     (inv) => inv && !isFiscalCancelledOrDraft(inv.status) && !isProformaDocument(inv),
   );
 
-  const validTransactions = (transactions || []).filter((t) => isValidTransaction(t));
+  const validTransactions = filterValidTransactions(transactions);
 
   // 1. Invoices: 31 / 35.3 vs 72 / 35.1 (reversing entries for NC)
   for (const inv of validInvoices) {
@@ -897,8 +894,16 @@ export function computeTrialBalance(
   }
 
   // 4a. Manual / Adjustment / Year-End Closing Journal Entries (Diário Contabilístico)
+  const annulledJournalIds = new Set(
+    (journalEntries || [])
+      .filter((je) => je && je.status === "anulado" && je.id)
+      .map((je) => je.id),
+  );
   for (const je of journalEntries || []) {
     if (!je || je.status === "anulado" || je.isAutomatic) continue;
+    if (je.sourceType === "reversal" && je.reversalOfId && annulledJournalIds.has(je.reversalOfId)) {
+      continue;
+    }
     const cat = getPeriodCategory(je.date);
     if (cat === "future") continue;
     for (const line of je.lines || []) {

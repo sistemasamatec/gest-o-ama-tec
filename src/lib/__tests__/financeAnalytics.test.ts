@@ -133,6 +133,44 @@ describe("financeAnalytics", () => {
     expect(kpis.transfersTotal).toBe(80000);
   });
 
+  it("excludes orphaned reversed originals and respects explicit lower stats.totalRevenue", () => {
+    const refDate = new Date(2026, 11, 16);
+    const txsWithOrphanReversal: Transaction[] = [
+      ...sampleTransactions,
+      {
+        id: "t_orphan_orig",
+        type: "income",
+        amount: 150000,
+        date: "2026-12-15",
+        category: "Vendas",
+        description: "Venda bomba errada",
+        accountId: "conta_empresarial",
+      },
+      {
+        id: "t_orphan_rev",
+        type: "expense",
+        amount: 150000,
+        date: "2026-12-16",
+        category: "Estorno",
+        description: "[ESTORNO] Venda bomba errada",
+        accountId: "conta_empresarial",
+        originalTransactionId: "t_orphan_orig",
+      },
+    ];
+    const kpis = computeExecutiveSummaryKPIs(txsWithOrphanReversal, sampleInvoices, undefined, refDate);
+    expect(kpis.totalIncome).toBe(500000);
+    expect(kpis.monthlyIncome).toBe(200000);
+
+    const kpisWithStats = computeExecutiveSummaryKPIs(
+      txsWithOrphanReversal,
+      sampleInvoices,
+      { totalRevenue: 0, monthlyRevenue: 0, monthlyExpenses: 50000 },
+      refDate,
+    );
+    expect(kpisWithStats.totalIncome).toBe(0);
+    expect(kpisWithStats.monthlyIncome).toBe(0);
+  });
+
   it("summarizes payment channels accurately", () => {
     const channels = computePaymentChannelSummaries(sampleTransactions);
     const express = channels.find((c) => c.id === "express");

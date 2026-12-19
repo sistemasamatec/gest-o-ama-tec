@@ -8,6 +8,7 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { Invoice } from "../types";
+import { isValidTransaction } from "./financialAccounts";
 import {
   generateInvoiceSecurityData,
   reserveNextInvoiceNumberInTransaction,
@@ -114,6 +115,7 @@ export async function convertProformaToFinalInvoice({
 
   txSnapshot.forEach((d) => {
     const data = d.data();
+    if (!isValidTransaction({ id: d.id, ...(data as any) })) return;
     paidAmount += Number(data.amount || 0);
     transactionRefs.push(data.reference || d.id.slice(-6).toUpperCase());
     transactionDocs.push({ ref: d.ref, data });

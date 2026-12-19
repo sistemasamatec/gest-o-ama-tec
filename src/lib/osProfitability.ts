@@ -11,7 +11,7 @@ import type {
   Transaction,
 } from "../types";
 import { safeStringDate } from "./utils";
-import { isValidTransaction } from "./financialAccounts";
+import { filterValidTransactions } from "./financialAccounts";
 
 export interface OSPartsCostDetail {
   partId: string;
@@ -407,10 +407,9 @@ export function calculateOSProfitability(
   invoicedTaxAmount = Math.max(0, invoicedTaxAmount);
 
   // Linked completed income transactions (exclude internal transfers & test data)
-  const linkedIncomeTx = transactions.filter((t) => {
+  const linkedIncomeTx = filterValidTransactions(transactions).filter((t) => {
     if (t.isTestData || t.isSimulated || t.isInternalTransfer) return false;
     if (t.type !== "income" && t.type !== "receita") return false;
-    if (!isValidTransaction(t)) return false;
     return (
       t.serviceOrderId === order.id ||
       t.sourceId === order.id ||

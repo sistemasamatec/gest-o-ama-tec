@@ -20,7 +20,7 @@ import {
   isProformaDocument,
   matchesFiscalPeriod,
 } from "./accountingFase1";
-import { isValidTransaction } from "./financialAccounts";
+import { filterValidTransactions } from "./financialAccounts";
 import {
   buildAutomaticJournalEntries,
   buildUnifiedJournal,
@@ -269,15 +269,15 @@ export function computeIncomeStatementPGC(params: {
   });
 
   // Excluir lançamentos de encerramento anual (e seus estornos) para manter histórico de proveitos/custos visível
-  const closingIds = new Set(
+  const excludedReversalTargetIds = new Set(
     (journalEntries || [])
-      .filter((je) => je?.sourceType === "year_end_closing")
+      .filter((je) => je && (je.sourceType === "year_end_closing" || je.status === "anulado") && je.id)
       .map((je) => je.id),
   );
   const nonClosingManual = (journalEntries || []).filter((je) => {
     if (!je || je.status === "anulado") return false;
     if (je.sourceType === "year_end_closing") return false;
-    if (je.sourceType === "reversal" && je.reversalOfId && closingIds.has(je.reversalOfId)) {
+    if (je.sourceType === "reversal" && je.reversalOfId && excludedReversalTargetIds.has(je.reversalOfId)) {
       return false;
     }
     return true;
@@ -1022,8 +1022,7 @@ export function buildFiscalMaps(params: {
     }
   }
 
-  for (const t of transactions || []) {
-    if (!isValidTransaction(t)) continue;
+  for (const t of filterValidTransactions(transactions)) {
     const tType = String(t.type || "").toLowerCase();
     if (tType !== "expense" && tType !== "despesa") continue;
     if (!matchesFiscalPeriod(t.date, period)) continue;

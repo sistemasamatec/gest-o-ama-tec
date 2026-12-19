@@ -41,7 +41,7 @@ import { cleanForFirestore } from "../../firebaseUtils";
 import {
   DEFAULT_ACCOUNTS,
   calculateAccountBalances,
-  isValidTransaction,
+  filterValidTransactions,
 } from "../../lib/financialAccounts";
 import {
   buildExpenseCategoryBreakdown,
@@ -202,8 +202,7 @@ export const FinanceExecutiveHub: React.FC<FinanceExecutiveHubProps> = ({
 
   const recentMovements = useMemo(() => {
     const q = quickQuery.trim().toLowerCase();
-    return [...(transactions || [])]
-      .filter((t) => isValidTransaction(t))
+    return filterValidTransactions(transactions || [])
       .filter((t) => {
         if (selectedAccountFilter !== "all") {
           const acc = t.accountId || "conta_gestao_operacional";

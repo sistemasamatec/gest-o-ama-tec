@@ -110,6 +110,7 @@ import {
   isValidTransaction,
   isTransactionReversal,
   isTransactionCancelledOrReversed,
+  getReversedOriginalTransactionIds,
 } from "../lib/financialAccounts";
 import { db, auth } from "../firebase";
 import { useAudit } from "../hooks/useAudit";
@@ -861,31 +862,42 @@ export function FinanceView({
     setActiveFilters(state);
   };
 
+  const reversedOriginalIds = useMemo(
+    () => getReversedOriginalTransactionIds(rawTransactions),
+    [rawTransactions],
+  );
+
   // Derive final filtered transactions list
   const transactions = useMemo(() => {
-    return rawTransactions.filter(t => {
-      if (t.isTestData === true || t.isSimulated === true) return false;
-      if (activeFilters.startDate && t.date && safeStringDate(t.date).split("T")[0] < activeFilters.startDate) return false;
-      if (activeFilters.endDate && t.date && safeStringDate(t.date).split("T")[0] > activeFilters.endDate) return false;
-      if (activeFilters.categories.length > 0 && t.category && !activeFilters.categories.includes(t.category)) return false;
-      if (activeFilters.paymentMethods.length > 0 && !activeFilters.paymentMethods.some(pm => matchesPaymentMethod(t.paymentMethod, pm))) return false;
-      if (activeFilters.statuses.length > 0) {
-        const mappedStatus =
-          isTransactionReversal(t) || isTransactionCancelledOrReversed(t)
-            ? "Cancelado"
-            : t.status === "pending"
-              ? "Pendente"
-              : "Pago";
-        if (!activeFilters.statuses.includes(mappedStatus)) return false;
-      }
-      if (activeFilters.technicians.length > 0) {
-        const techName = (t as any).technicalName || (t as any).by || "Outro";
-        if (!activeFilters.technicians.includes(techName)) return false;
-      }
-      if (activeFilters.branches.length > 0 && t.branchId && !activeFilters.branches.includes(t.branchId)) return false;
-      return true;
-    });
-  }, [rawTransactions, activeFilters]);
+    return rawTransactions
+      .filter(t => {
+        if (t.isTestData === true || t.isSimulated === true) return false;
+        if (activeFilters.startDate && t.date && safeStringDate(t.date).split("T")[0] < activeFilters.startDate) return false;
+        if (activeFilters.endDate && t.date && safeStringDate(t.date).split("T")[0] > activeFilters.endDate) return false;
+        if (activeFilters.categories.length > 0 && t.category && !activeFilters.categories.includes(t.category)) return false;
+        if (activeFilters.paymentMethods.length > 0 && !activeFilters.paymentMethods.some(pm => matchesPaymentMethod(t.paymentMethod, pm))) return false;
+        if (activeFilters.statuses.length > 0) {
+          const mappedStatus =
+            isTransactionReversal(t) || isTransactionCancelledOrReversed(t, reversedOriginalIds)
+              ? "Cancelado"
+              : t.status === "pending"
+                ? "Pendente"
+                : "Pago";
+          if (!activeFilters.statuses.includes(mappedStatus)) return false;
+        }
+        if (activeFilters.technicians.length > 0) {
+          const techName = (t as any).technicalName || (t as any).by || "Outro";
+          if (!activeFilters.technicians.includes(techName)) return false;
+        }
+        if (activeFilters.branches.length > 0 && t.branchId && !activeFilters.branches.includes(t.branchId)) return false;
+        return true;
+      })
+      .map((t) =>
+        reversedOriginalIds.has(t.id) && !t.reversed
+          ? { ...t, reversed: true }
+          : t,
+      );
+  }, [rawTransactions, activeFilters, reversedOriginalIds]);
 
   // Derive final filtered invoices list
   const invoices = useMemo(() => {
@@ -906,7 +918,7 @@ export function FinanceView({
   const findExistingDuplicates = useMemo(() => {
     // 1. Get manual income transactions (no invoiceId)
     const manualIncomeTransactions = transactions.filter(
-      (t) => isValidTransaction(t) && t.type === "income" && !t.invoiceId
+      (t) => isValidTransaction(t, reversedOriginalIds) && t.type === "income" && !t.invoiceId
     );
 
     // 2. Get all paid invoices
@@ -950,7 +962,7 @@ export function FinanceView({
     });
 
     return duplicatesList;
-  }, [transactions, invoices]);
+  }, [transactions, invoices, reversedOriginalIds]);
 
   const [selectedTxIds, setSelectedTxIds] = useState<Record<string, boolean>>({});
 
@@ -1017,7 +1029,7 @@ export function FinanceView({
     });
 
     transactions.forEach(t => {
-      if (!isValidTransaction(t)) return;
+      if (!isValidTransaction(t, reversedOriginalIds)) return;
       if (t.isInternalTransfer || t.type === "transfer_in" || t.type === "transfer_out") return;
       if (cutoffSettings?.cutOffDate && t.date < cutoffSettings.cutOffDate) return; // Respect cutoff
       const tDate = safeStringDate(t.date);
@@ -1065,7 +1077,7 @@ export function FinanceView({
     });
 
     return dailyFlows;
-  }, [transactions, payrolls, selectedFluxoPeriod, fluxoTechnicianFilter, cutoffSettings]);
+  }, [transactions, payrolls, selectedFluxoPeriod, fluxoTechnicianFilter, cutoffSettings, reversedOriginalIds]);
 
   const handleExportFluxoCSV = () => {
     // Group fluxoData by week (7-day intervals)
@@ -1519,13 +1531,14 @@ export function FinanceView({
     }
 
     transactions.forEach((t) => {
-      if (!isValidTransaction(t)) return;
+      if (!isValidTransaction(t, reversedOriginalIds)) return;
+      if (t.isInternalTransfer || t.type === "transfer_in" || t.type === "transfer_out") return;
       const date = new Date(t.date);
       const monthName = months[date.getMonth()];
       if (dataMap[monthName]) {
-        if (t.type === "income") {
+        if (t.type === "income" || t.type === "receita") {
           dataMap[monthName].income += t.amount;
-        } else {
+        } else if (t.type === "expense" || t.type === "despesa") {
           dataMap[monthName].expense += t.amount;
         }
       }
@@ -1540,7 +1553,7 @@ export function FinanceView({
     });
 
     return Object.values(dataMap);
-  }, [transactions, invoices]);
+  }, [transactions, invoices, reversedOriginalIds]);
 
   // TECHNICIAN ROUTES AND LOCATIONS (Subtask 4)
   const TECHNICIAN_LOCATIONS = useMemo(() => [
@@ -1563,9 +1576,9 @@ export function FinanceView({
   const reversedTransactionsCount = useMemo(
     () =>
       transactions.filter(
-        (t) => isTransactionReversal(t) || isTransactionCancelledOrReversed(t),
+        (t) => isTransactionReversal(t) || isTransactionCancelledOrReversed(t, reversedOriginalIds),
       ).length,
-    [transactions],
+    [transactions, reversedOriginalIds],
   );
 
   const filteredTransactions = useMemo(() => {
@@ -1576,7 +1589,7 @@ export function FinanceView({
       !activeFilters.statuses.includes("Cancelado")
     ) {
       result = result.filter(
-        (t) => !isTransactionReversal(t) && !isTransactionCancelledOrReversed(t),
+        (t) => !isTransactionReversal(t) && !isTransactionCancelledOrReversed(t, reversedOriginalIds),
       );
     }
 
@@ -1613,6 +1626,7 @@ export function FinanceView({
     paymentMethodFilter,
     showReversedTransactions,
     activeFilters.statuses,
+    reversedOriginalIds,
   ]);
 
   const filteredInvoices = useMemo(() => {
@@ -1679,7 +1693,7 @@ export function FinanceView({
   const handleExportTransactions = () => {
     const dataToExport = filteredTransactions.map((t) => {
       const isReversal = isTransactionReversal(t);
-      const isCancelledOrReversed = isTransactionCancelledOrReversed(t);
+      const isCancelledOrReversed = isTransactionCancelledOrReversed(t, reversedOriginalIds);
       const estado = isReversal
         ? "Estorno"
         : isCancelledOrReversed
@@ -2783,7 +2797,7 @@ export function FinanceView({
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 items-stretch">
             {filteredTransactions.map((t) => {
               const isReversal = isTransactionReversal(t);
-              const isCancelledOrReversed = isTransactionCancelledOrReversed(t);
+              const isCancelledOrReversed = isTransactionCancelledOrReversed(t, reversedOriginalIds);
               const isInactive = isReversal || isCancelledOrReversed;
               const isIncome = t.type === "income" || t.type === "receita";
               return (
@@ -3666,7 +3680,7 @@ export function FinanceView({
                 <button
                   onClick={() => {
                     const filtered = transactions.filter((t) => {
-                      if (!isValidTransaction(t)) return false;
+                      if (!isValidTransaction(t, reversedOriginalIds)) return false;
                       const d = new Date(t.date);
                       return (
                         t.type === "expense" &&

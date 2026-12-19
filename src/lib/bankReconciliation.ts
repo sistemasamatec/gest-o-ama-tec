@@ -1,4 +1,5 @@
 import type { FinancialAccount, Transaction } from "../types";
+import { getReversedOriginalTransactionIds, isValidTransaction } from "./financialAccounts";
 
 export interface BankStatementLineInput {
   id: number | string;
@@ -65,11 +66,9 @@ export function calculateAccountBalanceAtDate(
   let allMovementTotal = 0;
   let movementUntilEnd = 0;
   let hasInvalidMovement = false;
+  const reversedOriginalIds = getReversedOriginalTransactionIds(transactions);
   for (const transaction of transactions) {
-    const status = String(transaction.status || "").toLowerCase();
-    if (transaction.accountId !== account.id ||
-        ["pending", "rejected", "estornado", "anulado", "cancelled"].includes(status) ||
-        transaction.isReversal) continue;
+    if (transaction.accountId !== account.id || !isValidTransaction(transaction, reversedOriginalIds)) continue;
     const transactionDate = normalizeBankDate(transaction.date);
     if (!transactionDate) { hasInvalidMovement = true; continue; }
     const type = String(transaction.type || "").toLowerCase();
@@ -257,6 +256,7 @@ export function matchBankStatementLines(
   dateToleranceDays = 3,
 ): BankStatementLineResult[] {
   const usedTransactionIds = new Set<string>();
+  const reversedOriginalIdsForMatch = getReversedOriginalTransactionIds(transactions);
 
   return lines.map((line) => {
     const bankDate = normalizeBankDate(line.date);
@@ -281,8 +281,7 @@ export function matchBankStatementLines(
     const isCredit = amount > 0;
     const isEligibleByDirectionAndAmount = (transaction: Transaction) => {
       if (!transaction || !transaction.id || usedTransactionIds.has(transaction.id)) return false;
-      if (transaction.status === "pending" || transaction.status === "rejected" ||
-          transaction.status === "cancelled" || (transaction as any).isReversal === true) return false;
+      if (!isValidTransaction(transaction, reversedOriginalIdsForMatch)) return false;
       const type = String(transaction.type || "").toLowerCase();
       const transactionIsCredit = type === "income" || type === "receita" || type === "transfer_in";
       const transactionIsDebit = type === "expense" || type === "despesa" || type === "transfer_out";

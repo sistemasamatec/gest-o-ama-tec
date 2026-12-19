@@ -1,5 +1,5 @@
 import { safeOpen, calculatePayroll, formatNotificationMessage, safeStringDate, exportPayrollToExcel, sanitizePhoneForStorage } from './lib/utils';
-import { createIdempotentTransaction, getAccountIdForPaymentMethod, updateFinancialAccountBalance, DEFAULT_ACCOUNTS, calculateAccountBalances, isTransactionReversal, isTransactionCancelledOrReversed, reverseFinancialTransaction } from './lib/financialAccounts';
+import { createIdempotentTransaction, getAccountIdForPaymentMethod, updateFinancialAccountBalance, DEFAULT_ACCOUNTS, calculateAccountBalances, isTransactionReversal, isTransactionCancelledOrReversed, getReversedOriginalTransactionIds, filterValidTransactions } from './lib/financialAccounts';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -1113,10 +1113,37 @@ function App() {
 
   const { logAction } = useAudit();
 
+  const reversedOriginalTransactionIds = useMemo(
+    () => getReversedOriginalTransactionIds(transactions),
+    [transactions],
+  );
+
+  const validTransactions = useMemo(
+    () => filterValidTransactions(transactions, reversedOriginalTransactionIds),
+    [transactions, reversedOriginalTransactionIds],
+  );
+
+  const applyLocalTransactionReversal = (
+    originalId: string,
+    originalPatch: Partial<Transaction>,
+    reversalTx?: Transaction,
+  ) => {
+    const currentTxs = useAppStore.getState().transactions || [];
+    const updated = currentTxs.map((item) =>
+      item.id === originalId ? { ...item, ...originalPatch } : item,
+    );
+    if (reversalTx && !updated.some((item) => item.id === reversalTx.id)) {
+      updated.unshift(reversalTx);
+    }
+    setTransactions(
+      updated.sort((a, b) => (b.date || "").localeCompare(a.date || "")),
+    );
+  };
+
   const bankBalance = useMemo(() => {
-    const balances = calculateAccountBalances(DEFAULT_ACCOUNTS, transactions, cutoffSettings);
+    const balances = calculateAccountBalances(DEFAULT_ACCOUNTS, validTransactions, cutoffSettings);
     return DEFAULT_ACCOUNTS.reduce((sum, acc) => sum + (balances[acc.id]?.balance || 0), 0);
-  }, [transactions, cutoffSettings]);
+  }, [validTransactions, cutoffSettings]);
   const [dashboardWidgets, setDashboardWidgets] = useState<DashboardWidget[]>(
     () => {
       try {
@@ -2708,17 +2735,17 @@ function App() {
     const lastMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
     const lastMonthStr = `${lastMonthDate.getFullYear()}-${String(lastMonthDate.getMonth() + 1).padStart(2, "0")}`;
 
-    const currentMonthTxs = transactions.filter(t => t.date && typeof t.date === "string" && t.date.startsWith(monthStr));
+    const currentMonthTxs = validTransactions.filter(t => t.date && typeof t.date === "string" && t.date.startsWith(monthStr));
     const currentMonthBalances = calculateAccountBalances(DEFAULT_ACCOUNTS, currentMonthTxs, cutoffSettings);
     const monthlyRevenue = DEFAULT_ACCOUNTS.reduce((sum, acc) => sum + (currentMonthBalances[acc.id]?.totalIncome || 0), 0);
     const monthlyExpenses = DEFAULT_ACCOUNTS.reduce((sum, acc) => sum + (currentMonthBalances[acc.id]?.totalExpense || 0), 0);
 
-    const lastMonthTxs = transactions.filter(t => t.date && typeof t.date === "string" && t.date.startsWith(lastMonthStr));
+    const lastMonthTxs = validTransactions.filter(t => t.date && typeof t.date === "string" && t.date.startsWith(lastMonthStr));
     const lastMonthBalances = calculateAccountBalances(DEFAULT_ACCOUNTS, lastMonthTxs, cutoffSettings);
     const lastMonthRevenue = DEFAULT_ACCOUNTS.reduce((sum, acc) => sum + (lastMonthBalances[acc.id]?.totalIncome || 0), 0);
     const lastMonthExpenses = DEFAULT_ACCOUNTS.reduce((sum, acc) => sum + (lastMonthBalances[acc.id]?.totalExpense || 0), 0);
 
-    const fullBalances = calculateAccountBalances(DEFAULT_ACCOUNTS, transactions, cutoffSettings);
+    const fullBalances = calculateAccountBalances(DEFAULT_ACCOUNTS, validTransactions, cutoffSettings);
     const totalRevenue = DEFAULT_ACCOUNTS.reduce((sum, acc) => sum + (fullBalances[acc.id]?.totalIncome || 0), 0);
     const totalExpenses = DEFAULT_ACCOUNTS.reduce((sum, acc) => sum + (fullBalances[acc.id]?.totalExpense || 0), 0);
 
@@ -2781,7 +2808,7 @@ function App() {
       topTechnician: topTechnician ? `${topTechnician[0]} (${topTechnician[1].count})` : 'Nenhum',
       recurringClients,
     };
-  }, [needsStats, orders, transactions, stock, equipment, clients, cutoffSettings]);
+  }, [needsStats, orders, validTransactions, stock, equipment, clients, cutoffSettings]);
 
   const handleAddClick = () => {
     setViewState({ type: "add" });
@@ -5083,7 +5110,11 @@ function App() {
         if (oldInvoice && oldInvoice.status !== data.status) {
           const invoiceShortId = id.slice(-6).toUpperCase();
           const existingTransaction = transactions.find(
-            (t) => t.invoiceId === id || (t.category === "Fatura" && t.description.includes(`Fatura ${invoiceShortId}`))
+            (t) =>
+              !isTransactionReversal(t) &&
+              !isTransactionCancelledOrReversed(t, reversedOriginalTransactionIds) &&
+              (t.type === "income" || t.type === "receita") &&
+              (t.invoiceId === id || (t.category === "Fatura" && t.description.includes(`Fatura ${invoiceShortId}`)))
           );
 
           if (data.status === "pago") {
@@ -5121,23 +5152,73 @@ function App() {
               // AUD-005: Eliminação física (deleteDoc) estritamente proibida em transações financeiras.
               // Execução atómica de estorno contabilístico formal via writeBatch, com auditoria isolada e toast de erro.
               let reversalSuccessful = false;
-              const reversalAmount = Math.abs(Number(existingTransaction.amount || 0));
+              const reversalDocRef = doc(collection(db, "transactions"));
+              const originalTxDocRef = doc(db, "transactions", existingTransaction.id);
+              const reversalAmount = Number(existingTransaction.amount || 0);
+              const pm = existingTransaction.paymentMethod || "Transferência bancária";
+              const targetAccountId = existingTransaction.accountId || getAccountIdForPaymentMethod(pm);
+              const nowIso = new Date().toISOString();
               const userName = currentUserData?.name || user?.displayName || user?.email || "Sistema";
-              let reversalData: Record<string, unknown> | null = null;
+
+              const reversalData = {
+                id: reversalDocRef.id,
+                companyId: currentUserData?.companyId || existingTransaction.companyId || "amatec",
+                type: "expense",
+                amount: reversalAmount,
+                description: `[ESTORNO] Anulação da Fatura ${invoiceShortId} - ${data.clientName || oldInvoice.clientName}`,
+                date: nowIso.split("T")[0],
+                category: "Estorno",
+                paymentMethod: pm,
+                accountId: targetAccountId,
+                branchId: currentBranchId || existingTransaction.branchId || "default",
+                invoiceId: id,
+                invoiceNumber: invoiceShortId,
+                status: "completed",
+                isReversal: true,
+                isIvaDeductible: false,
+                originalTransactionId: existingTransaction.id,
+                createdBy: userName,
+                createdByUid: user?.uid || "",
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              };
 
               try {
-                const result = await reverseFinancialTransaction(db, existingTransaction.id, {
-                  reason: `Fatura ${invoiceShortId} alterada para status ${data.status}`,
-                  description: `Anulação da Fatura ${invoiceShortId} - ${data.clientName || oldInvoice.clientName}`,
-                  userName,
-                  userId: user?.uid || "",
-                  companyId: currentUserData?.companyId || existingTransaction.companyId,
-                  branchId: currentBranchId || existingTransaction.branchId,
-                  persistAccountBalance: ["admin", "gerente", "financeiro", "superadmin"].includes(String(currentUserData?.role || "").toLowerCase()) || Boolean(currentUserData?.isSuperAdmin),
-                  extraData: { invoiceId: id, invoiceNumber: invoiceShortId },
+                const batch = writeBatch(db);
+                
+                // 1. Movimento compensatório de estorno (saída)
+                batch.set(reversalDocRef, reversalData);
+
+                // 2. Transação original marcada como estornada
+                batch.update(originalTxDocRef, {
+                  status: "estornado",
+                  reversed: true,
+                  reversedAt: serverTimestamp(),
+                  reversedBy: userName,
+                  reversalTransactionId: reversalDocRef.id,
+                  reversalReason: `Fatura ${invoiceShortId} alterada para status ${data.status}`,
+                  updatedAt: serverTimestamp(),
                 });
-                reversalData = result.reversal;
+
+                await batch.commit();
                 reversalSuccessful = true;
+                applyLocalTransactionReversal(
+                  existingTransaction.id,
+                  {
+                    status: "estornado",
+                    reversed: true,
+                    reversedBy: userName,
+                    reversalTransactionId: reversalDocRef.id,
+                    reversalReason: `Fatura ${invoiceShortId} alterada para status ${data.status}`,
+                  },
+                  {
+                    ...reversalData,
+                    id: reversalDocRef.id,
+                  } as unknown as Transaction,
+                );
+                if (targetAccountId && Math.abs(reversalAmount) > 0) {
+                  await updateFinancialAccountBalance(db, targetAccountId, -Math.abs(reversalAmount));
+                }
               } catch (e) {
                 console.error("Erro crítico ao processar estorno da transação de fatura anulada:", e);
                 showToast?.("Aviso Crítico: Ocorreu uma falha ao gerar o estorno financeiro da fatura anulada. Verifique a tesouraria.", "error");
@@ -5884,17 +5965,62 @@ function App() {
           if (payroll.transactionId) {
             try {
               const tx = transactions.find(t => t.id === payroll.transactionId);
-              if (tx && !isTransactionReversal(tx) && !isTransactionCancelledOrReversed(tx)) {
+              if (tx && !isTransactionReversal(tx) && !isTransactionCancelledOrReversed(tx, reversedOriginalTransactionIds)) {
+                const batch = writeBatch(db);
+                const reversalDocRef = doc(collection(db, "transactions"));
+                const originalTxDocRef = doc(db, "transactions", tx.id);
                 const actorName = currentUserData?.name || user?.displayName || user?.email || "Sistema";
-                await reverseFinancialTransaction(db, tx.id, {
-                  reason: "Remoção do processamento de salário",
-                  description: `Pagamento Salário - ${payroll.employeeName}`,
-                  userName: actorName,
-                  userId: user?.uid || "",
-                  companyId: currentUserData?.companyId || tx.companyId,
+                const isExpenseTx = tx.type === "expense" || tx.type === "despesa";
+                const absAmount = Math.abs(Number(tx.amount) || 0);
+                const reversalDate = new Date().toISOString().split("T")[0];
+                const reversalPayload = {
+                  companyId: currentUserData?.companyId || "amatec",
+                  type: (isExpenseTx ? "income" : "expense") as Transaction["type"],
+                  amount: absAmount,
+                  description: `[ESTORNO] Pagamento Salário - ${payroll.employeeName}`,
+                  date: reversalDate,
+                  category: "Estorno",
+                  paymentMethod: tx.paymentMethod || "Transferência bancária",
+                  accountId: tx.accountId || null,
                   branchId: tx.branchId || currentBranchId,
-                  persistAccountBalance: ["admin", "gerente", "financeiro", "superadmin"].includes(String(currentUserData?.role || "").toLowerCase()) || Boolean(currentUserData?.isSuperAdmin),
+                  status: "completed" as const,
+                  isReversal: true,
+                  isIvaDeductible: false,
+                  originalTransactionId: tx.id,
+                };
+                
+                batch.set(reversalDocRef, {
+                  ...reversalPayload,
+                  createdAt: serverTimestamp(),
+                  updatedAt: serverTimestamp(),
                 });
+                
+                batch.update(originalTxDocRef, {
+                  status: "estornado",
+                  reversed: true,
+                  reversedAt: serverTimestamp(),
+                  reversedBy: actorName,
+                  reversalTransactionId: reversalDocRef.id,
+                  reversalReason: `Remoção do processamento de salário`,
+                  updatedAt: serverTimestamp(),
+                });
+                
+                await batch.commit();
+                applyLocalTransactionReversal(
+                  tx.id,
+                  {
+                    status: "estornado",
+                    reversed: true,
+                    reversedBy: actorName,
+                    reversalTransactionId: reversalDocRef.id,
+                    reversalReason: `Remoção do processamento de salário`,
+                  },
+                  { id: reversalDocRef.id, ...reversalPayload } as unknown as Transaction,
+                );
+                const targetAccountId = tx.accountId || getAccountIdForPaymentMethod(tx.paymentMethod);
+                if (targetAccountId && absAmount > 0 && tx.status !== "pending") {
+                  await updateFinancialAccountBalance(db, targetAccountId, isExpenseTx ? absAmount : -absAmount);
+                }
                 
                 await logAction(
                   "REVERSAL_TRANSACTION",
@@ -5912,17 +6038,62 @@ function App() {
           if (payroll.feeTransactionId) {
             try {
               const tx = transactions.find(t => t.id === payroll.feeTransactionId);
-              if (tx && !isTransactionReversal(tx) && !isTransactionCancelledOrReversed(tx)) {
+              if (tx && !isTransactionReversal(tx) && !isTransactionCancelledOrReversed(tx, reversedOriginalTransactionIds)) {
+                const batch = writeBatch(db);
+                const reversalDocRef = doc(collection(db, "transactions"));
+                const originalTxDocRef = doc(db, "transactions", tx.id);
                 const actorName = currentUserData?.name || user?.displayName || user?.email || "Sistema";
-                await reverseFinancialTransaction(db, tx.id, {
-                  reason: "Remoção do processamento de salário (Taxa)",
-                  description: `Taxa bancária Salário - ${payroll.employeeName}`,
-                  userName: actorName,
-                  userId: user?.uid || "",
-                  companyId: currentUserData?.companyId || tx.companyId,
+                const isExpenseTx = tx.type === "expense" || tx.type === "despesa";
+                const absAmount = Math.abs(Number(tx.amount) || 0);
+                const reversalDate = new Date().toISOString().split("T")[0];
+                const reversalPayload = {
+                  companyId: currentUserData?.companyId || "amatec",
+                  type: (isExpenseTx ? "income" : "expense") as Transaction["type"],
+                  amount: absAmount,
+                  description: `[ESTORNO] Taxa bancária Salário - ${payroll.employeeName}`,
+                  date: reversalDate,
+                  category: "Estorno",
+                  paymentMethod: tx.paymentMethod || "Transferência bancária",
+                  accountId: tx.accountId || null,
                   branchId: tx.branchId || currentBranchId,
-                  persistAccountBalance: ["admin", "gerente", "financeiro", "superadmin"].includes(String(currentUserData?.role || "").toLowerCase()) || Boolean(currentUserData?.isSuperAdmin),
+                  status: "completed" as const,
+                  isReversal: true,
+                  isIvaDeductible: false,
+                  originalTransactionId: tx.id,
+                };
+                
+                batch.set(reversalDocRef, {
+                  ...reversalPayload,
+                  createdAt: serverTimestamp(),
+                  updatedAt: serverTimestamp(),
                 });
+                
+                batch.update(originalTxDocRef, {
+                  status: "estornado",
+                  reversed: true,
+                  reversedAt: serverTimestamp(),
+                  reversedBy: actorName,
+                  reversalTransactionId: reversalDocRef.id,
+                  reversalReason: `Remoção do processamento de salário (Taxa)`,
+                  updatedAt: serverTimestamp(),
+                });
+                
+                await batch.commit();
+                applyLocalTransactionReversal(
+                  tx.id,
+                  {
+                    status: "estornado",
+                    reversed: true,
+                    reversedBy: actorName,
+                    reversalTransactionId: reversalDocRef.id,
+                    reversalReason: `Remoção do processamento de salário (Taxa)`,
+                  },
+                  { id: reversalDocRef.id, ...reversalPayload } as unknown as Transaction,
+                );
+                const targetAccountId = tx.accountId || getAccountIdForPaymentMethod(tx.paymentMethod);
+                if (targetAccountId && absAmount > 0 && tx.status !== "pending") {
+                  await updateFinancialAccountBalance(db, targetAccountId, isExpenseTx ? absAmount : -absAmount);
+                }
                 
                 await logAction(
                   "REVERSAL_TRANSACTION",
@@ -5949,30 +6120,18 @@ function App() {
           return;
         }
 
-        if (tx.isInternalTransfer || tx.type === "transfer_in" || tx.type === "transfer_out") {
-          showToast("Esta é uma transferência interna. Estorne a transferência completa pelas duas contas; não elimine apenas um dos movimentos.", "error");
-          handleBack();
-          return;
-        }
-
-        const alreadyHasReversal = transactions.some(
-          (other) =>
-            other.id !== tx.id &&
-            isTransactionReversal(other) &&
-            (other.originalTransactionId === tx.id || other.reversesTransactionId === tx.id),
-        );
-
         if (
           !isTransactionReversal(tx) &&
-          !isTransactionCancelledOrReversed(tx) &&
-          !alreadyHasReversal
+          !isTransactionCancelledOrReversed(tx, reversedOriginalTransactionIds)
         ) {
-          if (tx.status === "pending") {
+          const txStatusLower = String((tx as any).status || "").trim().toLowerCase();
+          if (txStatusLower === "pending" || txStatusLower === "pendente") {
             // Anulação lógica (transação nunca afetou o saldo agregado)
             await updateDoc(doc(db, "transactions", tx.id), {
               status: "cancelled",
               updatedAt: serverTimestamp()
             });
+            applyLocalTransactionReversal(tx.id, { status: "cancelled" });
             await logAction(
               "REVERSAL_TRANSACTION",
               "finance",
@@ -5983,19 +6142,64 @@ function App() {
             );
             showToast("Transação pendente cancelada com sucesso!");
           } else {
-            // Estorno atómico: grava o contra-movimento, bloqueia o original
-            // e corrige o saldo persistido da conta numa única transação Firestore.
+            // Estorno contabilístico
+            const batch = writeBatch(db);
+            const reversalDocRef = doc(collection(db, "transactions"));
+            const originalTxDocRef = doc(db, "transactions", tx.id);
             const actorName = currentUserData?.name || user?.displayName || user?.email || "Sistema";
-            await reverseFinancialTransaction(db, tx.id, {
-              reason: "Anulação manual da transação",
-              description: (tx.originalDescription || tx.description || "Movimento financeiro")
-                .replace(/^(\[ESTORNO\]\s*)+/gi, ""),
-              userName: actorName,
-              userId: user?.uid || "",
-              companyId: currentUserData?.companyId || tx.companyId,
+            const isExpenseTx = tx.type === "expense" || tx.type === "despesa";
+            const absAmount = Math.abs(Number(tx.amount) || 0);
+            const reversalDate = new Date().toISOString().split("T")[0];
+            const reversalPayload: Record<string, any> = {
+              companyId: currentUserData?.companyId || "amatec",
+              type: isExpenseTx ? "income" : "expense",
+              amount: absAmount,
+              description: `[ESTORNO] ${(tx.originalDescription || tx.description).replace(/^(\[ESTORNO\]\s*)+/gi, '')}`,
+              date: reversalDate,
+              category: "Estorno",
+              paymentMethod: tx.paymentMethod || "Transferência bancária",
+              accountId: tx.accountId || null,
               branchId: tx.branchId || currentBranchId,
-              persistAccountBalance: ["admin", "gerente", "financeiro", "superadmin"].includes(String(currentUserData?.role || "").toLowerCase()) || Boolean(currentUserData?.isSuperAdmin),
+              status: "completed",
+              isReversal: true,
+              isIvaDeductible: false,
+              originalTransactionId: tx.id,
+              ...(tx.clientId ? { clientId: tx.clientId } : {}),
+              ...(tx.clientName ? { clientName: tx.clientName } : {}),
+            };
+            
+            batch.set(reversalDocRef, {
+              ...reversalPayload,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
             });
+            
+            batch.update(originalTxDocRef, {
+              status: "estornado",
+              reversed: true,
+              reversedAt: serverTimestamp(),
+              reversedBy: actorName,
+              reversalTransactionId: reversalDocRef.id,
+              reversalReason: `Anulação manual da transação`,
+              updatedAt: serverTimestamp(),
+            });
+            
+            await batch.commit();
+            applyLocalTransactionReversal(
+              tx.id,
+              {
+                status: "estornado",
+                reversed: true,
+                reversedBy: actorName,
+                reversalTransactionId: reversalDocRef.id,
+                reversalReason: `Anulação manual da transação`,
+              },
+              { id: reversalDocRef.id, ...reversalPayload } as unknown as Transaction,
+            );
+            const targetAccountId = tx.accountId || getAccountIdForPaymentMethod(tx.paymentMethod);
+            if (targetAccountId && absAmount > 0 && !tx.isInternalTransfer && tx.type !== "transfer_in" && tx.type !== "transfer_out") {
+              await updateFinancialAccountBalance(db, targetAccountId, isExpenseTx ? absAmount : -absAmount);
+            }
             
             await logAction(
               "REVERSAL_TRANSACTION",
@@ -7774,9 +7978,26 @@ function App() {
               orders={orders.filter((o) => o.clientId === client.id)}
               schedules={serviceSchedules.filter((s) => s.clientId === client.id)}
               equipment={equipment.filter((e) => e.clientId === client.id)}
-              transactions={transactions.filter(
-                (t) => t.clientId === client.id,
-              )}
+              transactions={(() => {
+                const clientTxIds = new Set(
+                  transactions.filter((t) => t.clientId === client.id && t.id).map((t) => t.id),
+                );
+                return transactions
+                  .filter(
+                    (t) =>
+                      t.clientId === client.id ||
+                      (isTransactionReversal(t) &&
+                        Boolean(
+                          (t.originalTransactionId && clientTxIds.has(t.originalTransactionId)) ||
+                            (t.reversesTransactionId && clientTxIds.has(t.reversesTransactionId)),
+                        )),
+                  )
+                  .map((t) =>
+                    reversedOriginalTransactionIds.has(t.id) && !t.reversed
+                      ? { ...t, reversed: true }
+                      : t,
+                  );
+              })()}
               onBack={handleBack}
               onNavigate={navigateTo}
               onUpdate={role === "tecnico" ? undefined : (data) => handleUpdate(client.id, data)}

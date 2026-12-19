@@ -5,6 +5,8 @@ import {
   isValidTransaction,
   isTransactionReversal,
   isTransactionCancelledOrReversed,
+  getReversedOriginalTransactionIds,
+  filterValidTransactions,
 } from '../financialAccounts';
 import { FinancialAccount, Transaction } from '../../types';
 
@@ -402,6 +404,198 @@ describe('isTransactionReversal / isTransactionCancelledOrReversed / isValidTran
     expect(isValidTransaction({ ...base, reversed: true })).toBe(false);
     expect(isValidTransaction({ ...base, reversalTransactionId: 'rev_1' })).toBe(false);
     expect(isValidTransaction(null)).toBe(false);
+  });
+
+  it('neutraliza original órfã com estorno ligado por originalTransactionId sem flags no original', () => {
+    const accounts: FinancialAccount[] = [
+      {
+        id: 'conta_empresarial',
+        name: 'Conta Empresarial',
+        type: 'empresarial',
+        currency: 'AOA',
+        status: 'active',
+        openingBalance: 0,
+        currentBalance: 0,
+        isInternal: false,
+      },
+    ];
+    const txs: Transaction[] = [
+      {
+        id: 'orig_150k',
+        type: 'income',
+        amount: 150000,
+        date: '2026-12-15',
+        category: 'Vendas de Peça Ocasião',
+        description: 'Venda bomba maquina midea',
+        accountId: 'conta_empresarial',
+      },
+      {
+        id: 'rev_150k',
+        type: 'expense',
+        amount: 150000,
+        date: '2026-12-16',
+        category: 'Estorno',
+        description: '[ESTORNO] Venda bomba maquina midea',
+        accountId: 'conta_empresarial',
+        originalTransactionId: 'orig_150k',
+      },
+      {
+        id: 'ok_15k',
+        type: 'income',
+        amount: 15000,
+        date: '2026-12-15',
+        category: 'Vendas de Peça Ocasião',
+        description: 'Venda bomba de drenagem maquina midea',
+        accountId: 'conta_empresarial',
+      },
+    ];
+
+    const reversedIds = getReversedOriginalTransactionIds(txs);
+    expect(reversedIds.has('orig_150k')).toBe(true);
+    expect(isValidTransaction(txs[0], reversedIds)).toBe(false);
+    expect(isValidTransaction(txs[1], reversedIds)).toBe(false);
+    expect(isValidTransaction(txs[2], reversedIds)).toBe(true);
+
+    const balances = calculateAccountBalances(accounts, txs);
+    expect(balances['conta_empresarial'].totalIncome).toBe(15000);
+    expect(balances['conta_empresarial'].totalExpense).toBe(0);
+    expect(balances['conta_empresarial'].balance).toBe(15000);
+  });
+
+  it('emparelha estorno legado sem ID apenas 1-para-1 e preserva relançamento válido quando já existe original marcada', () => {
+    const accounts: FinancialAccount[] = [
+      {
+        id: 'conta_empresarial',
+        name: 'Conta Empresarial',
+        type: 'empresarial',
+        currency: 'AOA',
+        status: 'active',
+        openingBalance: 0,
+        currentBalance: 0,
+        isInternal: false,
+      },
+    ];
+    // Caso 1: original sem flags + estorno legado sem originalTransactionId/isReversal
+    const unlinkedTxs: Transaction[] = [
+      {
+        id: 'orig_1',
+        type: 'income',
+        amount: 150000,
+        date: '2026-12-15',
+        category: 'Vendas',
+        description: 'Venda bomba maquina midea',
+        paymentMethod: 'Transferência',
+        accountId: 'conta_empresarial',
+      },
+      {
+        id: 'rev_legacy',
+        type: 'expense',
+        amount: 150000,
+        date: '2026-12-16',
+        category: 'Estorno',
+        description: '[ESTORNO] Venda bomba maquina midea',
+        paymentMethod: 'Transferência',
+        accountId: 'conta_empresarial',
+      },
+      {
+        id: 'valid_reentry',
+        type: 'income',
+        amount: 150000,
+        date: '2026-12-17',
+        category: 'Vendas',
+        description: 'Venda bomba maquina midea',
+        paymentMethod: 'Transferência',
+        accountId: 'conta_empresarial',
+      },
+    ];
+    const ids1 = getReversedOriginalTransactionIds(unlinkedTxs);
+    expect(ids1.has('orig_1')).toBe(true);
+    expect(ids1.has('valid_reentry')).toBe(false);
+    expect(calculateAccountBalances(accounts, unlinkedTxs)['conta_empresarial'].totalIncome).toBe(150000);
+
+    // Caso 2: original já marcada como estornada + estorno legado + relançamento idêntico -> relançamento fica ativo
+    const alreadyMarkedTxs: Transaction[] = [
+      { ...unlinkedTxs[0], id: 'orig_marked', status: 'estornado' },
+      { ...unlinkedTxs[1], id: 'rev_legacy_2' },
+      { ...unlinkedTxs[2], id: 'reentry_keep', date: '2026-12-16' },
+    ];
+    const ids2 = getReversedOriginalTransactionIds(alreadyMarkedTxs);
+    expect(isTransactionCancelledOrReversed(alreadyMarkedTxs[0], ids2)).toBe(true);
+    expect(isValidTransaction(alreadyMarkedTxs[0], ids2)).toBe(false);
+    expect(ids2.has('reentry_keep')).toBe(false);
+    expect(isValidTransaction(alreadyMarkedTxs[2], ids2)).toBe(true);
+    expect(calculateAccountBalances(accounts, alreadyMarkedTxs)['conta_empresarial'].totalIncome).toBe(150000);
+  });
+
+  it('classifica estornos de despesa com prefixo [ESTORNO] noutra categoria ou sourceType reversal e ignora-os nas receitas', () => {
+    const accounts: FinancialAccount[] = [
+      {
+        id: 'conta_empresarial',
+        name: 'Conta Empresarial',
+        type: 'empresarial',
+        currency: 'AOA',
+        status: 'active',
+        openingBalance: 0,
+        currentBalance: 0,
+        isInternal: false,
+      },
+    ];
+    const expRevMaterial: Transaction = {
+      ...base,
+      id: 'rev_mat',
+      type: 'income',
+      amount: 50000,
+      category: 'Material',
+      description: '[ESTORNO] Compra cabo rede',
+      accountId: 'conta_empresarial',
+    };
+    const expRevAdjust: Transaction = {
+      ...base,
+      id: 'rev_adj',
+      type: 'income',
+      amount: 30000,
+      category: 'Ajuste / Estorno',
+      description: '[ESTORNO] Compra ferramenta',
+      accountId: 'conta_empresarial',
+    };
+    const expRevSource: Transaction = {
+      ...base,
+      id: 'rev_src',
+      type: 'income',
+      amount: 20000,
+      category: 'Outros',
+      description: 'Anulação de compra',
+      sourceType: 'reversal',
+      accountId: 'conta_empresarial',
+    } as unknown as Transaction;
+
+    expect(isTransactionReversal(expRevMaterial)).toBe(true);
+    expect(isTransactionReversal(expRevAdjust)).toBe(true);
+    expect(isTransactionReversal(expRevSource)).toBe(true);
+
+    const balances = calculateAccountBalances(accounts, [expRevMaterial, expRevAdjust, expRevSource]);
+    expect(balances['conta_empresarial'].totalIncome).toBe(0);
+    expect(balances['conta_empresarial'].balance).toBe(0);
+  });
+
+  it('exclui original de dia anterior estornada no dia seguinte quando filterValidTransactions corre antes do filtro de data', () => {
+    const allTxs: Transaction[] = [
+      { ...base, id: 'd15_orig', type: 'income', amount: 150000, date: '2026-12-15', description: 'Venda bomba' },
+      { ...base, id: 'd16_rev', type: 'expense', amount: 150000, date: '2026-12-16', category: 'Estorno', description: '[ESTORNO] Venda bomba', originalTransactionId: 'd15_orig' },
+      { ...base, id: 'd15_ok', type: 'income', amount: 15000, date: '2026-12-15', description: 'Venda válida' },
+    ];
+    const dec15Valid = filterValidTransactions(allTxs).filter((t) => t.date === '2026-12-15');
+    expect(dec15Valid.map((t) => t.id)).toEqual(['d15_ok']);
+  });
+
+  it('ignora estorno duplo [ESTORNO] [ESTORNO] sem cancelar receita ativa não relacionada', () => {
+    const txs: Transaction[] = [
+      { ...base, id: 'active_inc', type: 'income', amount: 40000, date: '2026-12-15', description: 'Serviço técnico' },
+      { ...base, id: 'double_rev', type: 'expense', amount: 40000, date: '2026-12-16', category: 'Estorno', description: '[ESTORNO] [ESTORNO] Serviço técnico' },
+    ];
+    expect(isTransactionReversal(txs[1])).toBe(true);
+    const valid = filterValidTransactions(txs);
+    expect(valid.map((t) => t.id)).toEqual(['active_inc']);
   });
 });
 

@@ -9,7 +9,7 @@ import type {
   ServiceOrder,
   Transaction,
 } from "../types";
-import { isValidTransaction } from "./financialAccounts";
+import { filterValidTransactions } from "./financialAccounts";
 import { safeStringDate } from "./utils";
 
 export type ForecastHorizonDays = 7 | 15 | 30 | 60 | 90;
@@ -133,7 +133,7 @@ export function computeConsolidatedCashflowStatement(params: {
     period = "all",
   } = params;
 
-  const validTxs = transactions.filter((t) => isRealRecord(t) && isValidTransaction(t));
+  const validTxs = filterValidTransactions(transactions).filter((t) => isRealRecord(t));
 
   // Opening balance from accounts if provided, else derive from bankBalanceFallback
   const accountsOpening = accounts.reduce((s, a) => s + (Number(a.openingBalance) || 0), 0);
@@ -281,7 +281,7 @@ export function computeTreasuryForecastHorizons(params: {
   const horizons: ForecastHorizonDays[] = [7, 15, 30, 60, 90];
 
   // Historical 90-day daily average ONLY from real valid transactions (0 if no history)
-  const validTxs = transactions.filter((t) => isRealRecord(t) && isValidTransaction(t) && !isInternalTransferTx(t));
+  const validTxs = filterValidTransactions(transactions).filter((t) => isRealRecord(t) && !isInternalTransferTx(t));
   const lookbackStart = addDaysIso(today, -90);
   let histIncome90 = 0;
   let histExpense90 = 0;
@@ -429,10 +429,8 @@ export function evaluateCostCenterBudgets(
   transactions: Transaction[],
   period: string,
 ): CostCenterBudgetStatus[] {
-  const validExpenses = transactions.filter(
-    (t) =>
+  const validExpenses = filterValidTransactions(transactions).filter((t) =>
       isRealRecord(t) &&
-      isValidTransaction(t) &&
       !isInternalTransferTx(t) &&
       (t.type === "expense" || t.type === "despesa") &&
       (!period || period === "all" || safeStringDate(t.date).startsWith(period)),
@@ -653,9 +651,10 @@ export function detectTreasurySmartAlerts(params: {
 
   // 5. Duplicate transactions
   const seenKeys = new Map<string, Transaction[]>();
-  transactions
-    .filter((t) => isRealRecord(t) && isValidTransaction(t) && !isInternalTransferTx(t))
-    .forEach((t) => {
+  const validRealTxs = filterValidTransactions(transactions).filter(
+    (t) => isRealRecord(t) && !isInternalTransferTx(t),
+  );
+  validRealTxs.forEach((t) => {
       const key = `${t.type}|${safeStringDate(t.date).slice(0, 10)}|${Math.round(Math.abs(Number(t.amount) || 0))}|${String(t.description || "").trim().toLowerCase()}`;
       const arr = seenKeys.get(key) || [];
       arr.push(t);
@@ -713,8 +712,7 @@ export function detectTreasurySmartAlerts(params: {
   const prevStart = addDaysIso(today, -60);
   let curRev = 0;
   let prevRev = 0;
-  for (const t of transactions) {
-    if (!isRealRecord(t) || !isValidTransaction(t) || isInternalTransferTx(t)) continue;
+  for (const t of validRealTxs) {
     const tType = String(t.type || "").toLowerCase();
     if (tType !== "income" && tType !== "receita") continue;
     const d = safeStringDate(t.date).slice(0, 10);

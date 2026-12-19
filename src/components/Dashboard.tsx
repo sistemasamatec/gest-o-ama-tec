@@ -7,6 +7,8 @@ import {
   isValidTransaction,
   isTransactionReversal,
   isTransactionCancelledOrReversed,
+  getReversedOriginalTransactionIds,
+  filterValidTransactions,
 } from "../lib/financialAccounts";
 import { safeFmt } from "../lib/utils";
 import { DEFAULT_WEEKLY_TARGET, getMonthlyTarget } from "../constants/targets";
@@ -329,6 +331,9 @@ export function Dashboard({
 
   // Sanitize data inputs: exclude test data / simulated data from stats and KPIs
   const realTransactions = useMemo(() => transactions.filter(t => !t.isTestData && !t.isSimulated), [transactions]);
+  const reversedOriginalIds = useMemo(() => getReversedOriginalTransactionIds(transactions), [transactions]);
+  const validTransactions = useMemo(() => filterValidTransactions(transactions, reversedOriginalIds), [transactions, reversedOriginalIds]);
+  const validRealTransactions = useMemo(() => filterValidTransactions(realTransactions, reversedOriginalIds), [realTransactions, reversedOriginalIds]);
   const realOrders = useMemo(() => orders.filter(o => !o.isTestData && !o.isSimulated), [orders]);
   const realInvoices = useMemo(() => invoices.filter(i => !i.isTestData && !i.isSimulated), [invoices]);
   const realClients = useMemo(() => clients.filter(c => !c.isTestData && !c.isSimulated), [clients]);
@@ -595,16 +600,16 @@ export function Dashboard({
     const startOfYear = new Date(today.getFullYear(), 0, 1);
     const endOfYear = new Date(today.getFullYear(), 11, 31, 23, 59, 59, 999);
 
-    const weeklyTxs = realTransactions.filter(t => new Date(t.date) >= startOfWeek && new Date(t.date) <= endOfWeek);
+    const weeklyTxs = validRealTransactions.filter(t => new Date(t.date) >= startOfWeek && new Date(t.date) <= endOfWeek);
     const weeklyBals = calculateAccountBalances(DEFAULT_ACCOUNTS, weeklyTxs, cutoffSettings);
     const weekly = DEFAULT_ACCOUNTS.reduce((sum, acc) => sum + (weeklyBals[acc.id]?.totalIncome || 0), 0);
 
-    const yearlyTxs = realTransactions.filter(t => new Date(t.date) >= startOfYear && new Date(t.date) <= endOfYear);
+    const yearlyTxs = validRealTransactions.filter(t => new Date(t.date) >= startOfYear && new Date(t.date) <= endOfYear);
     const yearlyBals = calculateAccountBalances(DEFAULT_ACCOUNTS, yearlyTxs, cutoffSettings);
     const yearly = DEFAULT_ACCOUNTS.reduce((sum, acc) => sum + (yearlyBals[acc.id]?.totalIncome || 0), 0);
       
     return { startOfWeek, endOfWeek, startOfYear, endOfYear, weeklyRevenue: weekly, yearlyRevenue: yearly };
-  }, [realTransactions, cutoffSettings]);
+  }, [validRealTransactions, cutoffSettings]);
 
   const weeklyTarget = DEFAULT_WEEKLY_TARGET;
   const monthlyTarget = getMonthlyTarget();
@@ -677,7 +682,7 @@ export function Dashboard({
     });
 
     return last7Days.map((date) => {
-      const dayTxs = transactions.filter(t => t.date === date);
+      const dayTxs = validTransactions.filter(t => t.date === date);
       const dayBals = calculateAccountBalances(DEFAULT_ACCOUNTS, dayTxs, cutoffSettings);
       const dayRevenue = DEFAULT_ACCOUNTS.reduce((sum, acc) => sum + (dayBals[acc.id]?.totalIncome || 0), 0);
 
@@ -686,7 +691,7 @@ export function Dashboard({
       prevD.setDate(prevD.getDate() - 7);
       const prevDateStr = prevD.toISOString().split("T")[0];
 
-      const prevDayTxs = transactions.filter(t => t.date === prevDateStr);
+      const prevDayTxs = validTransactions.filter(t => t.date === prevDateStr);
       const prevDayBals = calculateAccountBalances(DEFAULT_ACCOUNTS, prevDayTxs, cutoffSettings);
       const prevDayRevenue = DEFAULT_ACCOUNTS.reduce((sum, acc) => sum + (prevDayBals[acc.id]?.totalIncome || 0), 0);
 
@@ -699,7 +704,7 @@ export function Dashboard({
         prevRevenue: prevDayRevenue 
       };
     });
-  }, [transactions, cutoffSettings]);
+  }, [validTransactions, cutoffSettings]);
 
   // Annual Chart Data (Current Year vs Previous Year Income & Expenses)
   const annualChartData = useMemo(() => {
@@ -717,19 +722,20 @@ export function Dashboard({
     }));
     
     transactions.forEach(t => {
-       if (!t.date || t.isTestData || t.isSimulated || !isValidTransaction(t)) return;
+       if (!t.date || t.isTestData || t.isSimulated || !isValidTransaction(t, reversedOriginalIds)) return;
+       if (t.isInternalTransfer || t.type === "transfer_in" || t.type === "transfer_out") return;
        const date = new Date(t.date);
        const yr = date.getFullYear();
        if (yr === targetYear) {
-         if (t.type === 'income') map[date.getMonth()].receitas += (t.amount || 0);
-         if (t.type === 'expense') map[date.getMonth()].despesas += (t.amount || 0);
+         if (t.type === 'income' || t.type === 'receita') map[date.getMonth()].receitas += (t.amount || 0);
+         if (t.type === 'expense' || t.type === 'despesa') map[date.getMonth()].despesas += (t.amount || 0);
        } else if (yr === prevYear) {
-         if (t.type === 'income') map[date.getMonth()].prevReceitas += (t.amount || 0);
-         if (t.type === 'expense') map[date.getMonth()].prevDespesas += (t.amount || 0);
+         if (t.type === 'income' || t.type === 'receita') map[date.getMonth()].prevReceitas += (t.amount || 0);
+         if (t.type === 'expense' || t.type === 'despesa') map[date.getMonth()].prevDespesas += (t.amount || 0);
        }
      });
      return map;
-  }, [transactions, selectedYearTab]);
+  }, [transactions, reversedOriginalIds, selectedYearTab]);
 
   const recentTransactions = useMemo(() => {
     return transactions
@@ -738,11 +744,11 @@ export function Dashboard({
           !t.isTestData &&
           !t.isSimulated &&
           !isTransactionReversal(t) &&
-          !isTransactionCancelledOrReversed(t),
+          !isTransactionCancelledOrReversed(t, reversedOriginalIds),
       )
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
       .slice(0, 10);
-  }, [transactions]);
+  }, [transactions, reversedOriginalIds]);
 
   const transactionColumns = [
     {

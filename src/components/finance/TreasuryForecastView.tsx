@@ -43,6 +43,7 @@ import {
   DEFAULT_ACCOUNTS,
   isTransactionReversal,
   isTransactionCancelledOrReversed,
+  getReversedOriginalTransactionIds,
 } from "../../lib/financialAccounts";
 import { AMATEC_CHART_COLORS } from "../../lib/financeAnalytics";
 import {
@@ -206,19 +207,18 @@ export function TreasuryForecastView({
     ],
   );
 
-  const pendingApprovals = useMemo(
-    () =>
-      transactions.filter(
-        (t) =>
-          !t.isTestData &&
-          !t.isSimulated &&
-          !isTransactionReversal(t) &&
-          !isTransactionCancelledOrReversed(t) &&
-          (t.type === "expense" || t.type === "despesa") &&
-          (t.approvalStatus === "pending_approval" || t.status === "pending"),
-      ),
-    [transactions],
-  );
+  const pendingApprovals = useMemo(() => {
+    const reversedOriginalIds = getReversedOriginalTransactionIds(transactions);
+    return transactions.filter(
+      (t) =>
+        !t.isTestData &&
+        !t.isSimulated &&
+        !isTransactionReversal(t) &&
+        !isTransactionCancelledOrReversed(t, reversedOriginalIds) &&
+        (t.type === "expense" || t.type === "despesa") &&
+        (t.approvalStatus === "pending_approval" || t.status === "pending"),
+    );
+  }, [transactions]);
 
   const chartData = useMemo(
     () =>

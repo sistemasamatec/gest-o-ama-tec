@@ -52,7 +52,9 @@ import {
   createCashReconciliationSession,
   getAccountIdForPaymentMethod,
   reassignTransactionAccount,
-  isValidTransaction
+  isValidTransaction,
+  getReversedOriginalTransactionIds,
+  filterValidTransactions
 } from "../lib/financialAccounts";
 import {
   collection,
@@ -80,6 +82,7 @@ export const formatCurrency = (val: number | undefined | null): string => {
 
 interface OperationalAccountsViewProps {
   transactions: Transaction[];
+  financialAccounts?: FinancialAccount[];
   invoices?: Invoice[];
   clients?: Client[];
   payrolls?: any[];
@@ -305,10 +308,19 @@ export function OperationalAccountsView({
   const canCashier = canManageAll || ["caixa", "vendedor"].includes(userRole);
   const isReadOnly = !canManageAll && !canCashier;
 
+  const reversedOriginalIds = useMemo(
+    () => getReversedOriginalTransactionIds(transactions),
+    [transactions],
+  );
+  const validTransactions = useMemo(
+    () => filterValidTransactions(transactions, reversedOriginalIds),
+    [transactions, reversedOriginalIds],
+  );
+
   // Calculate live dynamic balances across all accounts
   const balances = useMemo(() => {
-    return calculateAccountBalances(DEFAULT_ACCOUNTS, transactions, cutoffSettings);
-  }, [transactions, cutoffSettings]);
+    return calculateAccountBalances(DEFAULT_ACCOUNTS, validTransactions, cutoffSettings);
+  }, [validTransactions, cutoffSettings]);
 
   const opBalance = balances["conta_gestao_operacional"]?.balance || 0;
   const busBalance = balances["conta_empresarial"]?.balance || 0;
@@ -317,17 +329,17 @@ export function OperationalAccountsView({
   // Métricas extraídas da mesma função centralizada, mas filtradas por data!
   const todayBalances = useMemo(() => {
     const todayStr = new Date().toISOString().split("T")[0];
-    const todayTxs = transactions.filter(t => t.date === todayStr);
+    const todayTxs = validTransactions.filter(t => t.date === todayStr);
     return calculateAccountBalances(DEFAULT_ACCOUNTS, todayTxs, cutoffSettings);
-  }, [transactions, cutoffSettings]);
+  }, [validTransactions, cutoffSettings]);
 
   const monthBalances = useMemo(() => {
     const now = new Date();
     const todayStr = now.toISOString().split("T")[0];
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split("T")[0];
-    const monthTxs = transactions.filter(t => t.date >= startOfMonth && t.date <= todayStr);
+    const monthTxs = validTransactions.filter(t => t.date >= startOfMonth && t.date <= todayStr);
     return calculateAccountBalances(DEFAULT_ACCOUNTS, monthTxs, cutoffSettings);
-  }, [transactions, cutoffSettings]);
+  }, [validTransactions, cutoffSettings]);
 
   // Filtered Transactions
   const filteredTransactions = useMemo(() => {
@@ -353,7 +365,7 @@ export function OperationalAccountsView({
 
     return transactions.filter((t) => {
       // Base Filters
-      if (!isValidTransaction(t)) return false;
+      if (!isValidTransaction(t, reversedOriginalIds)) return false;
 
       // Cost Center
       if (selectedCostCenterFilter !== "all" && t.costCenter !== selectedCostCenterFilter) {
@@ -403,6 +415,7 @@ export function OperationalAccountsView({
     });
   }, [
     transactions,
+    reversedOriginalIds,
     timeFilter,
     customStartDate,
     customEndDate,

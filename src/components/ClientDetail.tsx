@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import {
   ArrowLeft,
   Save,
@@ -38,6 +38,7 @@ import {
   isValidTransaction,
   isTransactionReversal,
   isTransactionCancelledOrReversed,
+  getReversedOriginalTransactionIds,
 } from "../lib/financialAccounts";
 
 interface ClientDetailProps {
@@ -71,6 +72,10 @@ export function ClientDetail({
   const [activeSubTab, setActiveSubTab] = useState<"dados" | "equipamentos" | "historico" | "financeiro">("dados");
   const [clientEquipments, setClientEquipments] = useState<Equipment[]>([]);
   const [loadingEquips, setLoadingEquips] = useState(true);
+  const reversedOriginalIds = useMemo(
+    () => getReversedOriginalTransactionIds(transactions),
+    [transactions],
+  );
 
   // Real-time Firestore query for the client's equipment
   useEffect(() => {
@@ -605,7 +610,7 @@ export function ClientDetail({
               <p className="text-brand-accent font-black text-sm">
                 Total: Kz{" "}
                 {transactions
-                  .filter((t) => isValidTransaction(t) && (t.type === "income" || t.type === "receita"))
+                  .filter((t) => isValidTransaction(t, reversedOriginalIds) && (t.type === "income" || t.type === "receita"))
                   .reduce((sum, t) => sum + (t.amount || 0), 0)
                   .toLocaleString()}
               </p>
@@ -615,7 +620,7 @@ export function ClientDetail({
               {transactions.length > 0 ? (
                 transactions.map((t) => {
                   const isReversal = isTransactionReversal(t);
-                  const isCancelledOrReversed = isTransactionCancelledOrReversed(t);
+                  const isCancelledOrReversed = isTransactionCancelledOrReversed(t, reversedOriginalIds);
                   const isInactive = isReversal || isCancelledOrReversed;
                   const isIncome = t.type === "income" || t.type === "receita";
                   return (

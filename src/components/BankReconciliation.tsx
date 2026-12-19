@@ -24,13 +24,16 @@ import {
   LayoutGrid,
   List,
 } from "lucide-react";
-import { Transaction, Invoice } from "../types";
-import { isValidTransaction } from "../lib/financialAccounts";
+import { Transaction, Invoice, FinancialAccount } from "../types";
+import { filterValidTransactions } from "../lib/financialAccounts";
 
 interface BankReconciliationProps {
   transactions: Transaction[];
   invoices: Invoice[];
   bankBalance: number;
+  accounts?: FinancialAccount[];
+  companyId?: string;
+  branchId?: string;
 }
 
 export function BankReconciliation({
@@ -174,10 +177,11 @@ export function BankReconciliation({
 
           // Conciliação IA
           let balanceDiff = 0;
+          const validTransactions = filterValidTransactions(transactions);
           const processedLines = extractedLines.map(line => {
              const absAmount = Math.abs(line.amount);
              // Tentar encontrar transações c/ msm valor no sistema ERP
-             const match = transactions.find(t => isValidTransaction(t) && Math.abs(t.amount - absAmount) < 2);
+             const match = validTransactions.find(t => Math.abs(t.amount - absAmount) < 2);
              
              if (match) {
                  return {
@@ -220,18 +224,24 @@ export function BankReconciliation({
        reader.readAsText(file, "UTF-8");
     } else if (file.name.endsWith('.xlsx') || file.name.endsWith('.xls')) {
        try {
-         const XLSX = await import('xlsx');
+         const XLSX = await import('../lib/xlsxCompat');
          const reader = new FileReader();
-         reader.onload = (event) => {
+         reader.onload = async (event) => {
            try {
              const data = new Uint8Array(event.target?.result as ArrayBuffer);
-             const workbook = XLSX.read(data, { type: 'array' });
+             const workbook = await XLSX.read(data, { type: 'array' });
              const firstSheetName = workbook.SheetNames[0];
-             const worksheet = workbook.Sheets[firstSheetName];
+             const worksheet = firstSheetName ? workbook.Sheets[firstSheetName] : undefined;
+             if (!worksheet) {
+               toast.warning("O ficheiro Excel está vazio ou sem folhas válidas.");
+               setReconciliationStatus("pending");
+               return;
+             }
              const csv = XLSX.utils.sheet_to_csv(worksheet);
              processContent(csv);
            } catch (error) {
              console.error("Error reading Excel", error);
+             toast.error("Não foi possível ler o ficheiro Excel.");
              setReconciliationStatus("pending");
            }
          };

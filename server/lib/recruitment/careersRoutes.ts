@@ -4,6 +4,7 @@ import crypto from "crypto";
 import { Resend } from "resend";
 import { uploadPrivateServerFile } from "../files/fileRoutes.ts";
 import { getNotificationChannelStatus } from "../scheduling/schedulingHandlers.ts";
+import { isAdminPermissionError } from "../portalLookup.ts";
 import {
   generateJobSlug,
   generateSequentialCode,
@@ -11,6 +12,35 @@ import {
   normalizeEmail,
   normalizePhoneAO,
 } from "../../../src/lib/recruitmentUtils.ts";
+
+function respondRecruitmentError(res: Response, err: any, fallbackMessage: string) {
+  if (isAdminPermissionError(err)) {
+    return res.status(503).json({
+      error: "Serviço de recrutamento temporariamente indisponível neste ambiente.",
+      code: "ADMIN_PERMISSION_DENIED",
+    });
+  }
+  const msg = String(err?.message || "");
+  if (msg === "STORAGE_NOT_CONFIGURED") {
+    return res.status(503).json({
+      error: "Armazenamento de ficheiros não configurado para receber o currículo.",
+      code: "storage_not_configured",
+    });
+  }
+  if (msg === "INVALID_FILE_PATH") {
+    return res.status(400).json({ error: "Nome de ficheiro do currículo inválido." });
+  }
+  if (msg === "UNSUPPORTED_FILE_TYPE") {
+    return res.status(415).json({ error: "Tipo de ficheiro do currículo não suportado." });
+  }
+  if (msg === "INVALID_FILE_SIZE") {
+    return res.status(413).json({ error: "Currículo vazio ou acima do limite permitido (3 MB)." });
+  }
+  if (msg.startsWith("SUPABASE_")) {
+    return res.status(502).json({ error: "Falha ao guardar o currículo no serviço de armazenamento." });
+  }
+  return res.status(500).json({ error: fallbackMessage });
+}
 
 export interface RecruitmentRoutesDeps {
   adminDb: any;
@@ -267,7 +297,7 @@ export function registerRecruitmentRoutes(app: Express, deps: RecruitmentRoutesD
       });
     } catch (err: any) {
       console.error("[careers/jobs] erro:", err?.message || err);
-      return res.status(500).json({ error: "Erro ao consultar vagas publicadas." });
+      return respondRecruitmentError(res, err, "Erro ao consultar vagas publicadas.");
     }
   });
 
@@ -277,8 +307,11 @@ export function registerRecruitmentRoutes(app: Express, deps: RecruitmentRoutesD
       const target = String(req.params.slugOrId || "").trim();
       if (!target) return res.status(400).json({ error: "Identificador de vaga em falta." });
 
-      const directSnap = await adminDb.collection("job_postings").doc(target).get();
-      let jobData: any = directSnap.exists ? { id: directSnap.id, ...(directSnap.data() || {}) } : null;
+      let jobData: any = null;
+      if (!target.includes("/")) {
+        const directSnap = await adminDb.collection("job_postings").doc(target).get();
+        jobData = directSnap.exists ? { id: directSnap.id, ...(directSnap.data() || {}) } : null;
+      }
 
       if (!jobData) {
         const bySlug = await adminDb
@@ -299,7 +332,7 @@ export function registerRecruitmentRoutes(app: Express, deps: RecruitmentRoutesD
       return res.json({ job: sanitizePublicJobPosting(jobData.id, jobData) });
     } catch (err: any) {
       console.error("[careers/jobs/:id] erro:", err?.message || err);
-      return res.status(500).json({ error: "Erro ao carregar detalhe da vaga." });
+      return respondRecruitmentError(res, err, "Erro ao carregar detalhe da vaga.");
     }
   });
 
@@ -395,10 +428,13 @@ export function registerRecruitmentRoutes(app: Express, deps: RecruitmentRoutesD
       let resolvedJob: any = null;
       const requestedJobId = String(body.jobPostingId || body.jobSlug || "").trim();
       if (requestedJobId) {
-        const directJob = await adminDb.collection("job_postings").doc(requestedJobId).get();
-        if (directJob.exists) {
-          resolvedJob = { id: directJob.id, ...(directJob.data() || {}) };
-        } else {
+        if (!requestedJobId.includes("/")) {
+          const directJob = await adminDb.collection("job_postings").doc(requestedJobId).get();
+          if (directJob.exists) {
+            resolvedJob = { id: directJob.id, ...(directJob.data() || {}) };
+          }
+        }
+        if (!resolvedJob) {
           const slugSnap = await adminDb
             .collection("job_postings")
             .where("slug", "==", requestedJobId)
@@ -710,7 +746,7 @@ export function registerRecruitmentRoutes(app: Express, deps: RecruitmentRoutesD
       });
     } catch (err: any) {
       console.error("[careers/apply] erro:", err?.message || err);
-      return res.status(500).json({ error: err?.message || "Erro ao processar candidatura." });
+      return respondRecruitmentError(res, err, "Erro ao processar candidatura.");
     }
   });
 
@@ -784,7 +820,7 @@ export function registerRecruitmentRoutes(app: Express, deps: RecruitmentRoutesD
         return res.json({ success: true, careersSiteSync: syncObj });
       } catch (err: any) {
         console.error("[publish-careers] erro:", err?.message || err);
-        return res.status(500).json({ error: err?.message || "Erro ao publicar vaga no Ama Tec Carreiras." });
+        return respondRecruitmentError(res, err, "Erro ao publicar vaga no Ama Tec Carreiras.");
       }
     },
   );
@@ -846,7 +882,7 @@ export function registerRecruitmentRoutes(app: Express, deps: RecruitmentRoutesD
         });
       } catch (err: any) {
         console.error("[recruitment/notifications/send] erro:", err?.message || err);
-        return res.status(500).json({ error: err?.message || "Erro ao enviar notificação." });
+        return respondRecruitmentError(res, err, "Erro ao enviar notificação.");
       }
     },
   );
@@ -966,7 +1002,7 @@ export function registerRecruitmentRoutes(app: Express, deps: RecruitmentRoutesD
         });
       } catch (err: any) {
         console.error("[recruitment/social/publish] erro:", err?.message || err);
-        return res.status(500).json({ error: err?.message || "Erro ao publicar vaga na rede social." });
+        return respondRecruitmentError(res, err, "Erro ao publicar vaga na rede social.");
       }
     },
   );

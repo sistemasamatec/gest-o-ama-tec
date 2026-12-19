@@ -487,6 +487,45 @@ export async function createCashReconciliationSession(
   };
 }
 
+const normalizeReversalDateYmd = (raw: unknown): string => {
+  if (!raw) return "";
+  if (raw instanceof Date) {
+    return isNaN(raw.getTime()) ? "" : raw.toISOString().slice(0, 10);
+  }
+  if (typeof raw === "object" && "toDate" in raw && typeof (raw as any).toDate === "function") {
+    const d = (raw as any).toDate();
+    return d instanceof Date && !isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : "";
+  }
+  const s = String(raw).trim();
+  const match = s.match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : "";
+};
+
+const getTransactionDirection = (
+  t: Partial<Transaction> | null | undefined,
+): "income" | "expense" | null => {
+  if (!t) return null;
+  const type = String((t as any).type || "").trim().toLowerCase();
+  if ((t as any).isInternalTransfer || type === "transfer" || type === "transfer_in" || type === "transfer_out") {
+    return null;
+  }
+  if (type === "income" || type === "receita") return "income";
+  if (type === "expense" || type === "despesa") return "expense";
+  return null;
+};
+
+const stripReversalDescription = (rawDesc: unknown): string =>
+  String(rawDesc || "")
+    .trim()
+    .replace(/^(?:\[estorno\]\s*)+/i, "")
+    .replace(/^estorno\s*[:\-–—]\s*/i, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+
+const stripReversalReasonSuffix = (desc: string): string =>
+  desc.replace(/\s*[—–-]\s*motivo\s*:.*$/i, "").trim();
+
 /**
  * Returns true if the transaction is an automatic/accounting reversal counter-entry.
  */
@@ -497,41 +536,206 @@ export const isTransactionReversal = (
   const raw = t as any;
   if (raw.isReversal === true) return true;
   if (raw.originalTransactionId || raw.reversesTransactionId) return true;
+  const sourceType = String(raw.sourceType || "").trim().toLowerCase();
+  if (sourceType === "reversal" || sourceType === "estorno") return true;
   const cat = String(raw.category || "").trim().toLowerCase();
   const desc = String(raw.description || "").trim();
-  if (cat === "estorno" && /^\[estorno\]/i.test(desc)) return true;
+  if (/^\[estorno\]/i.test(desc)) return true;
+  if (cat === "estorno" && /^estorno(?:\b|[\s:\-–—])/i.test(desc)) return true;
   return false;
 };
 
 /**
  * Returns true if the transaction was cancelled, annulled, rejected, or reversed.
+ * Accepts an optional set of original transaction IDs inferred from reversal counter-entries
+ * (covering legacy/orphaned reversals and transactions outside paginated snapshots).
  */
 export const isTransactionCancelledOrReversed = (
   t: Partial<Transaction> | null | undefined,
+  reversedOriginalIds?: ReadonlySet<string>,
 ): boolean => {
   if (!t) return false;
   const raw = t as any;
   if (raw.reversed === true || Boolean(raw.reversalTransactionId)) return true;
+  if (raw.id && reversedOriginalIds?.has(String(raw.id))) return true;
   const st = String(raw.status || "").trim().toLowerCase();
   return (
     st === "estornado" ||
+    st === "estornada" ||
+    st === "reversed" ||
     st === "anulado" ||
+    st === "anulada" ||
     st === "cancelled" ||
     st === "cancelado" ||
+    st === "cancelada" ||
     st === "rejected"
   );
 };
 
-export const isValidTransaction = (t: Transaction | null | undefined): boolean => {
+/**
+ * Collects the IDs of original transactions that have been reversed by a counter-entry
+ * in the provided list — both via explicit ID links (`originalTransactionId`,
+ * `reversesTransactionId`, `reversalTransactionId`) and via safe 1-to-1 matching for
+ * legacy unlinked `[ESTORNO]` entries whose original document was never stamped as reversed.
+ */
+export function getReversedOriginalTransactionIds(
+  transactionsList: ReadonlyArray<Partial<Transaction> | null | undefined> | null | undefined,
+): Set<string> {
+  const reversedIds = new Set<string>();
+  if (!transactionsList || transactionsList.length === 0) return reversedIds;
+
+  const items = transactionsList.filter((t): t is Partial<Transaction> => Boolean(t));
+  const pairedReversalKeys = new Set<string>();
+  const pairedOriginalIds = new Set<string>();
+  const reversals: Array<{ tx: Partial<Transaction>; key: string; idx: number }> = [];
+
+  items.forEach((tx, idx) => {
+    const raw = tx as any;
+    const txId = raw.id ? String(raw.id) : "";
+    const key = txId || `__idx_${idx}`;
+
+    if (raw.reversalTransactionId) {
+      if (txId) {
+        reversedIds.add(txId);
+        pairedOriginalIds.add(txId);
+      }
+      pairedReversalKeys.add(String(raw.reversalTransactionId));
+    }
+
+    if (isTransactionReversal(tx)) {
+      reversals.push({ tx, key, idx });
+      const linkedTarget = raw.originalTransactionId || raw.reversesTransactionId;
+      if (linkedTarget) {
+        const targetId = String(linkedTarget);
+        reversedIds.add(targetId);
+        pairedOriginalIds.add(targetId);
+        pairedReversalKeys.add(key);
+      }
+    }
+  });
+
+  // Pass 2: 1-to-1 fallback for legacy unlinked reversals (no originalTransactionId/reversesTransactionId).
+  // Process oldest first; prioritize already-marked originals so a new valid re-entry is never cancelled.
+  const unlinkedReversals = reversals
+    .filter(({ tx, key }) => {
+      if (pairedReversalKeys.has(key)) return false;
+      const rawDesc = String((tx as any).description || "").trim();
+      // Double-tagged [ESTORNO] [ESTORNO] targets a reversal, not an active operational transaction.
+      if (/^\[estorno\]\s*\[estorno\]/i.test(rawDesc)) return false;
+      return true;
+    })
+    .sort((a, b) => {
+      const da = normalizeReversalDateYmd(a.tx.date);
+      const db = normalizeReversalDateYmd(b.tx.date);
+      if (da !== db) return da.localeCompare(db);
+      return a.idx - b.idx;
+    });
+
+  if (unlinkedReversals.length === 0) return reversedIds;
+
+  const nonReversalCandidates = items.filter((tx) => {
+    if (!tx.id || isTransactionReversal(tx)) return false;
+    const st = String((tx as any).status || "").trim().toLowerCase();
+    return st !== "pending" && st !== "pendente";
+  });
+
+  for (const { tx: rev, key: revKey } of unlinkedReversals) {
+    const revDir = getTransactionDirection(rev);
+    const revAmt = Math.abs(Number(rev.amount) || 0);
+    const revDesc = stripReversalDescription(rev.description);
+    const revDescNoReason = stripReversalReasonSuffix(revDesc);
+    if (!revDir || revAmt <= 0 || revDescNoReason.length < 2) continue;
+
+    const expectedOrigDir = revDir === "income" ? "expense" : "income";
+    const revDate = normalizeReversalDateYmd(rev.date);
+    const revAccount = rev.accountId || getAccountIdForPaymentMethod(rev.paymentMethod);
+    const revPm = String(rev.paymentMethod || "").trim().toLowerCase();
+
+    const matches = nonReversalCandidates
+      .map((orig) => {
+        const origId = String(orig.id);
+        if (pairedOriginalIds.has(origId)) return null;
+        if (getTransactionDirection(orig) !== expectedOrigDir) return null;
+        const origAmt = Math.abs(Number(orig.amount) || 0);
+        if (Math.abs(origAmt - revAmt) > 0.01) return null;
+
+        const origDesc = stripReversalDescription((orig as any).originalDescription || orig.description);
+        if (!origDesc) return null;
+        const exactMatch = origDesc === revDesc;
+        const reasonTrimMatch = !exactMatch && origDesc === revDescNoReason;
+        if (!exactMatch && !reasonTrimMatch) return null;
+
+        const origDate = normalizeReversalDateYmd(orig.date);
+        const isOnOrBefore = !revDate || !origDate || origDate <= revDate;
+        const origAccount = orig.accountId || getAccountIdForPaymentMethod(orig.paymentMethod);
+        const origPm = String(orig.paymentMethod || "").trim().toLowerCase();
+        const alreadyMarked = isTransactionCancelledOrReversed(orig);
+        const dayDiff =
+          revDate && origDate
+            ? Math.abs(new Date(revDate).getTime() - new Date(origDate).getTime())
+            : Number.MAX_SAFE_INTEGER;
+
+        return {
+          origId,
+          alreadyMarked,
+          exactMatch,
+          isOnOrBefore,
+          sameAccount: origAccount === revAccount,
+          samePm: Boolean(revPm && origPm && revPm === origPm),
+          dayDiff,
+        };
+      })
+      .filter((m): m is NonNullable<typeof m> => m !== null);
+
+    if (matches.length === 0) continue;
+
+    matches.sort((a, b) => {
+      if (a.alreadyMarked !== b.alreadyMarked) return a.alreadyMarked ? -1 : 1;
+      if (a.isOnOrBefore !== b.isOnOrBefore) return a.isOnOrBefore ? -1 : 1;
+      if (a.exactMatch !== b.exactMatch) return a.exactMatch ? -1 : 1;
+      if (a.sameAccount !== b.sameAccount) return a.sameAccount ? -1 : 1;
+      if (a.samePm !== b.samePm) return a.samePm ? -1 : 1;
+      if (a.dayDiff !== b.dayDiff) return a.dayDiff - b.dayDiff;
+      return a.origId.localeCompare(b.origId);
+    });
+
+    const best = matches[0];
+    pairedOriginalIds.add(best.origId);
+    pairedReversalKeys.add(revKey);
+    if (!best.alreadyMarked) {
+      reversedIds.add(best.origId);
+    }
+  }
+
+  return reversedIds;
+}
+
+export const isValidTransaction = (
+  t: Transaction | null | undefined,
+  reversedOriginalIds?: ReadonlySet<string>,
+): boolean => {
   if (!t) return false;
   // Must check reversal/cancelled flags BEFORE checking missing status:
   // reversal entries created without a status field must never be counted as active expenses/incomes.
   if (isTransactionReversal(t)) return false;
-  if (isTransactionCancelledOrReversed(t)) return false;
+  if (isTransactionCancelledOrReversed(t, reversedOriginalIds)) return false;
   const st = String((t as any).status || "").trim().toLowerCase();
   if (st === "pending" || st === "pendente") return false;
   return true; // Includes valid legacy transactions with undefined status
 };
+
+/**
+ * Filters a list of transactions to only active, non-pending, non-reversed movements,
+ * automatically excluding both reversal counter-entries and their original transactions.
+ */
+export function filterValidTransactions<T extends Transaction>(
+  transactionsList: ReadonlyArray<T | null | undefined> | null | undefined,
+  reversedOriginalIds?: ReadonlySet<string>,
+): T[] {
+  if (!transactionsList || transactionsList.length === 0) return [];
+  const ids = reversedOriginalIds ?? getReversedOriginalTransactionIds(transactionsList);
+  return transactionsList.filter((t): t is T => Boolean(t && isValidTransaction(t, ids)));
+}
 
 /**
  * Calculates current account balances dynamically from transactions and default accounts
@@ -568,7 +772,7 @@ export function calculateAccountBalances(
     }
   });
 
-  transactionsList.filter(isValidTransaction).forEach((t) => {
+  filterValidTransactions(transactionsList).forEach((t) => {
     // Ponto de Corte: Se a transação for anterior à data de corte, é ignorada matematicamente
     if (cutoff && t.date < cutoff.cutOffDate) return;
 

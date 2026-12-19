@@ -89,6 +89,32 @@ export async function createApiApp(): Promise<express.Express> {
   const adminDb = getAdminFirestore();
   const adminAuth = getAdminAuth();
 
+  const isAgtSecretUnavailableError = (err: any): boolean => {
+    const msg = String(err?.message || err || "");
+    return (
+      msg.includes("Não foi possível obter o segredo") ||
+      msg.includes("Falha ao obter segredo") ||
+      msg.includes("Nenhum ID de projeto Google Cloud configurado") ||
+      msg.includes("está vazio no Google Secret Manager")
+    );
+  };
+
+  const respondApiError = (res: express.Response, err: any, fallbackMessage: string) => {
+    if (isAdminPermissionError(err)) {
+      return res.status(503).json({
+        error: "Servidor sem permissões de acesso ao Firestore/Auth neste ambiente.",
+        code: "ADMIN_PERMISSION_DENIED",
+      });
+    }
+    if (isAgtSecretUnavailableError(err)) {
+      return res.status(503).json({
+        error: "Segredo de assinatura/integração AGT não configurado ou inacessível neste ambiente.",
+        code: "AGT_SECRET_UNAVAILABLE",
+      });
+    }
+    return res.status(500).json({ error: fallbackMessage });
+  };
+
   app.get("/api/health", (req, res) => {
     res.json({
       status: "ok",
@@ -185,7 +211,7 @@ export async function createApiApp(): Promise<express.Express> {
 
   // --- CLIENT PORTAL 2.0: CUSTOM TOKEN AUTHENTICATION ENDPOINT ---
   app.post("/api/portal/generate-token", async (req, res) => {
-    const { osCode, pinDigits } = req.body;
+    const { osCode, pinDigits } = req.body || {};
 
     if (!osCode || typeof osCode !== "string" || !osCode.trim()) {
       return res.status(400).json({ error: "Código da OS ou Identificador do cliente é obrigatório." });
@@ -324,13 +350,7 @@ export async function createApiApp(): Promise<express.Express> {
       });
     } catch (err: any) {
       console.error("[GenerateClientToken] Error generating token:", err);
-      if (isAdminPermissionError(err)) {
-        return res.status(503).json({
-          error: "Servidor sem permissões de acesso ao Firestore neste ambiente de pré-visualização.",
-          code: "ADMIN_PERMISSION_DENIED",
-        });
-      }
-      return res.status(500).json({ error: "Erro interno ao validar dados e gerar token: " + err.message });
+      return respondApiError(res, err, "Erro interno ao validar dados e gerar token.");
     }
   });
 
@@ -387,7 +407,7 @@ export async function createApiApp(): Promise<express.Express> {
       return res.status(429).json({ error: "Demasiadas operações de confirmação. Aguarde 1 minuto." });
     }
 
-    const { scheduleId, defect, observations, clientPhone, clientEmail, address, location, pinDigits } = req.body;
+    const { scheduleId, defect, observations, clientPhone, clientEmail, address, location, pinDigits } = req.body || {};
     const authHeader = req.headers.authorization;
 
     if (!scheduleId || typeof scheduleId !== "string" || !scheduleId.trim()) {
@@ -537,7 +557,7 @@ export async function createApiApp(): Promise<express.Express> {
       });
     } catch (err: any) {
       console.error("[ConfirmSchedule] Erro:", err);
-      return res.status(500).json({ error: "Erro interno ao confirmar agendamento: " + err.message });
+      return respondApiError(res, err, "Erro interno ao confirmar agendamento.");
     }
   });
 
@@ -548,7 +568,7 @@ export async function createApiApp(): Promise<express.Express> {
       return res.status(429).json({ error: "Demasiadas consultas de pesquisa. Aguarde 1 minuto." });
     }
 
-    const { term, pinDigits } = req.body;
+    const { term, pinDigits } = req.body || {};
     if (!term || typeof term !== "string" || !term.trim()) {
       return res.status(400).json({ error: "Termo de pesquisa (número da OS ou código de agendamento) é obrigatório." });
     }
@@ -674,7 +694,7 @@ export async function createApiApp(): Promise<express.Express> {
           code: "ADMIN_PERMISSION_DENIED",
         });
       }
-      return res.status(500).json({ error: "Erro interno na consulta: " + err.message });
+      return res.status(500).json({ error: "Erro interno na consulta." });
     }
   });
 
@@ -719,10 +739,13 @@ export async function createApiApp(): Promise<express.Express> {
         return res.status(err.statusCode).json({ error: err.message, ...(err.details || {}) });
       }
       const msg = String(err?.message || err);
-      if (!isServiceAccountConfigured() && (msg.includes("default credentials") || msg.includes("PERMISSION_DENIED"))) {
+      if (
+        isAdminPermissionError(err) ||
+        (!isServiceAccountConfigured() && (msg.includes("default credentials") || msg.includes("PERMISSION_DENIED")))
+      ) {
         return res.status(503).json({ error: "Servidor Admin SDK sem credenciais neste ambiente.", code: "ADMIN_NOT_CONFIGURED" });
       }
-      return res.status(500).json({ error: "Erro ao submeter pedido: " + msg });
+      return res.status(500).json({ error: "Erro interno ao submeter pedido." });
     }
   });
 
@@ -745,7 +768,7 @@ export async function createApiApp(): Promise<express.Express> {
         clientLookupRateLimits.set(ipKey, { count: 1, resetAt: now + 60000 });
       }
 
-      const { phone } = req.body;
+      const { phone } = req.body || {};
       if (!phone || typeof phone !== "string") {
         return res.json({ success: true, exists: false });
       }
@@ -808,7 +831,7 @@ export async function createApiApp(): Promise<express.Express> {
       });
     } catch (err: any) {
       console.error("[ClientLookup] Error searching client:", err);
-      return res.status(500).json({ error: "Erro ao verificar telefone, tente novamente." });
+      return respondApiError(res, err, "Erro ao verificar telefone, tente novamente.");
     }
   });
 
@@ -871,6 +894,12 @@ export async function createApiApp(): Promise<express.Express> {
       try {
         decodedToken = await adminAuth.verifyIdToken(token);
       } catch (err: any) {
+        if (isAdminPermissionError(err)) {
+          return res.status(503).json({
+            error: "Admin SDK não configurado neste ambiente.",
+            code: "ADMIN_NOT_CONFIGURED",
+          });
+        }
         return res.status(401).json({ error: "Não autorizado: Token inválido ou expirado." });
       }
 
@@ -943,6 +972,12 @@ export async function createApiApp(): Promise<express.Express> {
       try {
         decodedToken = await adminAuth.verifyIdToken(token);
       } catch (err: any) {
+        if (isAdminPermissionError(err)) {
+          return res.status(503).json({
+            error: "Admin SDK não configurado neste ambiente.",
+            code: "ADMIN_NOT_CONFIGURED",
+          });
+        }
         return res.status(401).json({ error: "Não autorizado: Token inválido ou expirado." });
       }
 
@@ -1004,7 +1039,7 @@ export async function createApiApp(): Promise<express.Express> {
 
   // 1. Core Signature Engine: O servidor lê a fatura do Firestore pelo ID em transação e calcula data, total e número com timestamp do servidor
   app.post("/api/agt/invoice/sign", requireAgtRole(["admin", "gerente", "financeiro"]), signatureRateLimiter, async (req, res) => {
-    const { invoiceId } = req.body;
+    const { invoiceId } = req.body || {};
     if (!invoiceId || typeof invoiceId !== "string") {
       return res.status(400).json({ error: "ID da fatura (invoiceId) é obrigatório." });
     }
@@ -1105,6 +1140,9 @@ export async function createApiApp(): Promise<express.Express> {
 
       res.json(signResult);
     } catch (err: any) {
+      if (isAdminPermissionError(err) || isAgtSecretUnavailableError(err)) {
+        return respondApiError(res, err, "Erro ao assinar fatura.");
+      }
       const status = err.statusCode || (err.message?.includes("imutável") ? 409 : err.message?.includes("não encontrada") ? 404 : 400);
       res.status(status).json({ error: err.message });
     }
@@ -1112,7 +1150,7 @@ export async function createApiApp(): Promise<express.Express> {
 
   // POST /api/agt/invoices/sign-contingency
   app.post("/api/agt/invoices/sign-contingency", requireAgtRole(["admin", "gerente", "financeiro"]), signatureRateLimiter, async (req, res) => {
-    const { invoiceData } = req.body;
+    const { invoiceData } = req.body || {};
     try {
       const { sequenceNumber, invoiceNo } = await getNextSequenceNumber("FT_2026", true);
       
@@ -1181,13 +1219,16 @@ export async function createApiApp(): Promise<express.Express> {
       });
     } catch (err: any) {
       console.error("Failed to sign contingency invoice:", err);
+      if (isAdminPermissionError(err) || isAgtSecretUnavailableError(err)) {
+        return respondApiError(res, err, "Erro ao assinar fatura em contingência.");
+      }
       res.status(400).json({ error: err.message });
     }
   });
 
   // POST /api/agt/offline/sync-contingency
   app.post("/api/agt/offline/sync-contingency", requireAgtRole(["admin", "gerente", "financeiro"]), async (req, res) => {
-    const { contingencyInvoiceIds } = req.body;
+    const { contingencyInvoiceIds } = req.body || {};
     if (!contingencyInvoiceIds || !Array.isArray(contingencyInvoiceIds)) {
       return res.status(400).json({ error: "Missing or invalid contingencyInvoiceIds array" });
     }
@@ -1207,7 +1248,7 @@ export async function createApiApp(): Promise<express.Express> {
       res.json(syncResult);
     } catch (err: any) {
       console.error("Failed to sync contingency invoices:", err);
-      res.status(500).json({ error: err.message });
+      return respondApiError(res, err, "Erro ao sincronizar faturas de contingência.");
     }
   });
 
@@ -1257,7 +1298,7 @@ export async function createApiApp(): Promise<express.Express> {
       });
     } catch (err: any) {
       console.error("Failed to generate SAF-T:", err);
-      res.status(500).json({ error: err.message });
+      return respondApiError(res, err, "Erro ao gerar ficheiro SAF-T.");
     }
   });
 
@@ -1276,7 +1317,7 @@ export async function createApiApp(): Promise<express.Express> {
       res.send(saftResult.xml);
     } catch (err: any) {
       console.error("Failed to download SAF-T:", err);
-      res.status(500).send(err.message);
+      return respondApiError(res, err, "Erro ao descarregar ficheiro SAF-T.");
     }
   });
 
@@ -1299,7 +1340,7 @@ export async function createApiApp(): Promise<express.Express> {
         ]);
       }
       console.error("Failed to get AGT submissions:", err);
-      res.status(500).json({ error: err.message });
+      return respondApiError(res, err, "Erro ao consultar submissões AGT.");
     }
   });
 
@@ -1327,13 +1368,13 @@ export async function createApiApp(): Promise<express.Express> {
       res.json(result);
     } catch (err: any) {
       console.error("Failed to retry AGT submission:", err);
-      res.status(500).json({ error: err.message });
+      return respondApiError(res, err, "Erro ao retransmitir submissão AGT.");
     }
   });
 
   // 2. Emission & Certification: Emits, chains, and certifies an invoice under 0% VAT rules
   app.post("/api/agt/invoice/emit", requireAgtRole(["admin", "gerente", "financeiro"]), emissionRateLimiter, async (req, res) => {
-    const { invoiceData } = req.body;
+    const { invoiceData } = req.body || {};
     if (!invoiceData) {
       return res.status(400).json({ error: "Missing invoiceData payload" });
     }
@@ -1357,6 +1398,9 @@ export async function createApiApp(): Promise<express.Express> {
       });
     } catch (err: any) {
       console.error("Failed to emit or transmit AGT invoice:", err);
+      if (isAdminPermissionError(err) || isAgtSecretUnavailableError(err)) {
+        return respondApiError(res, err, "Erro ao emitir fatura certificada.");
+      }
       res.status(400).json({ error: err.message });
     }
   });
@@ -1376,10 +1420,16 @@ export async function createApiApp(): Promise<express.Express> {
     try {
       effectiveSecret = await getAgtWebhookSecret();
     } catch (err: any) {
-      return res.status(500).json({ error: "Segurança AGT: AGT_WEBHOOK_SECRET não configurado no servidor." });
+      return res.status(503).json({
+        error: "Segurança AGT: AGT_WEBHOOK_SECRET não configurado no servidor.",
+        code: "AGT_SECRET_UNAVAILABLE",
+      });
     }
     if (!effectiveSecret || effectiveSecret.trim() === "") {
-      return res.status(500).json({ error: "Segurança AGT: AGT_WEBHOOK_SECRET não configurado no servidor." });
+      return res.status(503).json({
+        error: "Segurança AGT: AGT_WEBHOOK_SECRET não configurado no servidor.",
+        code: "AGT_SECRET_UNAVAILABLE",
+      });
     }
 
     const providedToken = authHeader.split(" ")[1] || "";
@@ -1390,7 +1440,7 @@ export async function createApiApp(): Promise<express.Express> {
       return res.status(401).json({ error: "Unauthorized: Invalid AGT Webhook Secret Token" });
     }
 
-    const { invoice } = req.body;
+    const { invoice } = req.body || {};
     if (!invoice || !invoice.hash || !invoice.invoiceNo) {
       return res.status(400).json({ error: "Invalid payload: missing invoice signature or number" });
     }
@@ -1416,13 +1466,13 @@ export async function createApiApp(): Promise<express.Express> {
         receiptId
       });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      return respondApiError(res, err, "Erro ao registar transmissão do webhook AGT.");
     }
   });
 
   // EndPoint Seguro: Evolução de Booking para ServiceSchedule (Fase A)
   app.post("/api/bookings/evolve-to-schedule", requireStaffRole(["admin", "gerente", "atendente", "tecnico", "gestor"]), async (req, res) => {
-    const { bookingId, clientId, scheduledDate, endDate, technicianId, serviceType, observations, branchId } = req.body;
+    const { bookingId, clientId, scheduledDate, endDate, technicianId, serviceType, observations, branchId } = req.body || {};
     const operator = (req as any).user;
 
     if (!bookingId || typeof bookingId !== "string" || !bookingId.trim()) {
@@ -1598,8 +1648,11 @@ export async function createApiApp(): Promise<express.Express> {
         ...txResult,
       });
     } catch (err: any) {
+      if (isAdminPermissionError(err)) {
+        return respondApiError(res, err, "Erro interno ao evoluir pedido para agendamento.");
+      }
       const code = err.statusCode || 500;
-      res.status(code).json({ error: err.message || "Erro interno ao evoluir pedido para agendamento." });
+      res.status(code).json({ error: code >= 500 ? "Erro interno ao evoluir pedido para agendamento." : err.message });
     }
   });
 
@@ -1736,7 +1789,9 @@ export async function createApiApp(): Promise<express.Express> {
       invoicesList.forEach(inv => {
         const invNo = inv.invoiceNo || inv.invoiceNumber;
         if (!inv.hash || inv.hash.trim() === "" || inv.hash === "MOCK_HASH") {
-          throw new Error(`Inconformidade Fiscal AGT: A fatura ${invNo || inv.id} não possui assinatura hash válida e inviolável.`);
+          const complianceErr: any = new Error(`Inconformidade Fiscal AGT: A fatura ${invNo || inv.id} não possui assinatura hash válida e inviolável.`);
+          complianceErr.statusCode = 422;
+          throw complianceErr;
         }
 
         xml += `      <Invoice>\n        <InvoiceNo>${invNo}</InvoiceNo>\n        <Hash>${inv.hash}</Hash>\n        <HashControl>${inv.hashControl || "1"}</HashControl>\n        <SystemEntryDate>${inv.systemEntryDate || new Date().toISOString()}</SystemEntryDate>\n        <DocumentTotals>\n          <TaxPayable>${Number(inv.taxAmount || 0).toFixed(2)}</TaxPayable>\n          <GrossTotal>${Number(inv.totalAmount || 0).toFixed(2)}</GrossTotal>\n        </DocumentTotals>\n`;
@@ -1751,14 +1806,20 @@ export async function createApiApp(): Promise<express.Express> {
       res.set("Content-Type", "application/xml");
       res.send(xml);
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      if (isAdminPermissionError(err)) {
+        return respondApiError(res, err, "Erro ao gerar SAF-T.");
+      }
+      if (err?.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message });
+      }
+      res.status(500).json({ error: "Erro ao gerar SAF-T." });
     }
   });
 
   // 5. Simulated AGT Validation Gateway: só existe se AGT_MODE=mock e NODE_ENV!=="production"; caso contrário 404
   if (process.env.AGT_MODE === "mock" && process.env.NODE_ENV !== "production") {
     app.post("/api/agt/mock-gateway/validate", (req, res) => {
-      const { xmlContent } = req.body;
+      const { xmlContent } = req.body || {};
       if (!xmlContent) {
         return res.status(400).json({ error: "Missing xmlContent to validate" });
       }
@@ -1778,7 +1839,7 @@ export async function createApiApp(): Promise<express.Express> {
 
   // --- 1. TAX COMPLIANCE: SIGNATURE & INVOICE GENERATION ---
   app.post("/api/invoices/sign", requireStaffRole(["admin", "gerente", "financeiro", "caixa", "vendedor"]), async (req, res) => {
-    const { totalAmount, invoiceNumber } = req.body;
+    const { totalAmount, invoiceNumber } = req.body || {};
     
     if (!invoiceNumber) {
       return res.status(400).json({ error: "Invoice Number is required" });
@@ -1795,12 +1856,12 @@ export async function createApiApp(): Promise<express.Express> {
       });
     } catch (error: any) {
       console.error("Error signing invoice:", error);
-      res.status(500).json({ error: error.message });
+      return respondApiError(res, error, "Erro ao assinar fatura.");
     }
   });
 
   app.post("/api/invoices/generate", requireStaffRole(["admin", "gerente", "financeiro", "caixa", "vendedor"]), async (req, res) => {
-    const { invoiceData } = req.body;
+    const { invoiceData } = req.body || {};
     const operator = (req as any).user;
 
     if (!invoiceData || typeof invoiceData !== "object") {
@@ -1870,12 +1931,12 @@ export async function createApiApp(): Promise<express.Express> {
 
     } catch (error: any) {
       console.error("Error generating invoice:", error);
-      res.status(500).json({ error: error.message });
+      return respondApiError(res, error, "Erro interno ao gerar fatura.");
     }
   });
 
   app.post("/api/emails/send", requireStaffRole(["admin", "gerente", "financeiro", "atendente", "tecnico", "gestor", "caixa", "vendedor", "rh"]), async (req, res) => {
-    const { to, subject, html, body } = req.body;
+    const { to, subject, html, body } = req.body || {};
     const htmlContent = html || body || "";
     if (!to || !subject) {
       return res.status(400).json({ error: "Destinatário e assunto são obrigatórios." });
@@ -1904,13 +1965,13 @@ export async function createApiApp(): Promise<express.Express> {
       res.json({ success: true, data });
     } catch (error: any) {
       console.error("Error sending email:", error);
-      res.status(500).json({ error: error.message });
+      res.status(502).json({ error: "Falha ao comunicar com o serviço de email." });
     }
   });
 
   // API Route for WhatsApp Notifications
   app.post("/api/notifications/send", requireStaffRole(["admin", "gerente", "financeiro", "atendente", "tecnico", "gestor", "caixa", "vendedor", "rh"]), async (req, res) => {
-    const { to, phoneNumber, message, type } = req.body;
+    const { to, phoneNumber, message, type } = req.body || {};
     const recipient = to || phoneNumber;
     if (!recipient || !message) {
       return res.status(400).json({ error: "Destinatário e mensagem são obrigatórios." });
@@ -1950,7 +2011,7 @@ export async function createApiApp(): Promise<express.Express> {
       res.json({ success: true });
     } catch (error: any) {
       console.error("Error sending WhatsApp message:", error);
-      res.status(500).json({ error: error.message });
+      res.status(502).json({ error: "Falha ao comunicar com o serviço de notificações." });
     }
   });
 
@@ -1997,7 +2058,7 @@ export async function createApiApp(): Promise<express.Express> {
         return res.status(401).json({ error: "Não autorizado: Token Secreto Inválido" });
       }
 
-      const payload = req.body;
+      const payload = req.body || {};
       const event = payload.event || "order.created";
       const isTestReq = payload.isTestData === true || payload.isSimulated === true || req.headers["x-is-simulation"] === "true";
       const testFlags = isTestReq ? { isTestData: true, isSimulated: true } : {};
@@ -2154,7 +2215,11 @@ export async function createApiApp(): Promise<express.Express> {
 
     } catch (error: any) {
       console.error("Webhook processing error:", error);
-      
+
+      if (isAdminPermissionError(error)) {
+        return respondApiError(res, error, "Erro interno no servidor.");
+      }
+
       // Log failure
       try {
         const errorLog = {
@@ -2170,13 +2235,13 @@ export async function createApiApp(): Promise<express.Express> {
         console.error("Failed to log error to Firestore:", logErr);
       }
 
-      return res.status(500).json({ error: error.message || "Erro Interno do Servidor" });
+      return res.status(500).json({ error: "Erro interno ao processar webhook." });
     }
   });
 
   // --- 5. AI PROXY (Avoid Leaking API Keys) ---
   app.post("/api/ai/insights", requireStaffRole(["admin", "gerente", "financeiro", "atendente", "tecnico", "gestor", "caixa", "vendedor", "rh"]), async (req, res) => {
-    const { type } = req.body;
+    const { type } = req.body || {};
     const isRecruitmentAiType =
       type === "recruitment_cv_analysis" ||
       type === "recruitment_job_copy" ||
@@ -2412,14 +2477,31 @@ Elabore um painel de inteligência de negócio focado em autonomia e rentabilida
 
       res.json({ text: responseText });
     } catch (error: any) {
-      console.error("Error generating AI insights on backend:", error);
-      res.status(500).json({ error: error.message || "Erro ao processar inteligência artificial no servidor." });
+      console.error("Error generating AI insights on backend:", error?.message || error);
+      const status = Number(error?.status || error?.statusCode || 0);
+      const msg = String(error?.message || "");
+      if (status === 429 || /quota|rate.?limit|resource_exhausted/i.test(msg)) {
+        return res.status(429).json({
+          error: "Limite de pedidos do serviço de IA atingido temporariamente. Tente novamente em instantes.",
+          code: "AI_RATE_LIMITED",
+        });
+      }
+      if (status >= 500 || /unavailable|timeout|overloaded|fetch failed/i.test(msg)) {
+        return res.status(503).json({
+          error: "Serviço de inteligência artificial temporariamente indisponível.",
+          code: "AI_UNAVAILABLE",
+        });
+      }
+      return res.status(502).json({
+        error: "Não foi possível obter resposta do serviço de inteligência artificial.",
+        code: "AI_UPSTREAM_ERROR",
+      });
     }
   });
 
   // --- GOOGLE CALENDAR SYNC API (FASE 3B) ---
   app.post("/api/calendar/sync", async (req, res) => {
-    const { id, title, description, startTime, endTime, attendees } = req.body;
+    const { id, title, description, startTime, endTime, attendees } = req.body || {};
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
       return res.json({ success: true, simulated: true, id, message: "Simulated calendar event creation (no Google token)." });
@@ -2452,20 +2534,22 @@ Elabore um painel de inteligência de negócio focado em autonomia e rentabilida
       });
 
       if (!googleRes.ok) {
-        const errText = await googleRes.text();
-        throw new Error(`Google Calendar API error: ${googleRes.status} ${errText}`);
+        const errText = await googleRes.text().catch(() => "");
+        console.warn("[Backend Calendar Sync] Google API status:", googleRes.status, errText.slice(0, 200));
+        const mappedStatus = googleRes.status >= 400 && googleRes.status < 500 ? googleRes.status : 502;
+        return res.status(mappedStatus).json({ success: false, error: "Falha ao sincronizar evento com o Google Calendar." });
       }
 
       const data = await googleRes.json();
       res.json({ success: true, eventId: data.id, ...data });
     } catch (err: any) {
-      console.error("[Backend Calendar Sync Error]:", err);
-      res.status(500).json({ success: false, error: err.message });
+      console.error("[Backend Calendar Sync Error]:", err?.message || err);
+      res.status(502).json({ success: false, error: "Erro de comunicação com o Google Calendar." });
     }
   });
 
   app.put("/api/calendar/sync", async (req, res) => {
-    const { id, title, description, startTime, endTime, eventId, attendees } = req.body;
+    const { id, title, description, startTime, endTime, eventId, attendees } = req.body || {};
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith("Bearer ") || !eventId || eventId.startsWith("simulated_")) {
       return res.json({ success: true, simulated: true, id, message: "Simulated calendar event update." });
@@ -2491,20 +2575,22 @@ Elabore um painel de inteligência de negócio focado em autonomia e rentabilida
       });
 
       if (!googleRes.ok) {
-        const errText = await googleRes.text();
-        throw new Error(`Google Calendar API error: ${googleRes.status} ${errText}`);
+        const errText = await googleRes.text().catch(() => "");
+        console.warn("[Backend Calendar Sync Update] Google API status:", googleRes.status, errText.slice(0, 200));
+        const mappedStatus = googleRes.status >= 400 && googleRes.status < 500 ? googleRes.status : 502;
+        return res.status(mappedStatus).json({ success: false, error: "Falha ao atualizar evento no Google Calendar." });
       }
 
       const data = await googleRes.json();
       res.json({ success: true, eventId: data.id, ...data });
     } catch (err: any) {
-      console.error("[Backend Calendar Sync Update Error]:", err);
-      res.status(500).json({ success: false, error: err.message });
+      console.error("[Backend Calendar Sync Update Error]:", err?.message || err);
+      res.status(502).json({ success: false, error: "Erro de comunicação com o Google Calendar." });
     }
   });
 
   app.delete("/api/calendar/sync", async (req, res) => {
-    const { eventId } = req.body;
+    const { eventId } = req.body || {};
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith("Bearer ") || !eventId || eventId.startsWith("simulated_")) {
       return res.json({ success: true, simulated: true, message: "Simulated calendar event deletion." });
@@ -2520,14 +2606,16 @@ Elabore um painel de inteligência de negócio focado em autonomia e rentabilida
       });
 
       if (!googleRes.ok && googleRes.status !== 404) {
-        const errText = await googleRes.text();
-        throw new Error(`Google Calendar API error: ${googleRes.status} ${errText}`);
+        const errText = await googleRes.text().catch(() => "");
+        console.warn("[Backend Calendar Sync Delete] Google API status:", googleRes.status, errText.slice(0, 200));
+        const mappedStatus = googleRes.status >= 400 && googleRes.status < 500 ? googleRes.status : 502;
+        return res.status(mappedStatus).json({ success: false, error: "Falha ao remover evento no Google Calendar." });
       }
 
       res.json({ success: true, message: "Event deleted from Google Calendar." });
     } catch (err: any) {
-      console.error("[Backend Calendar Sync Delete Error]:", err);
-      res.status(500).json({ success: false, error: err.message });
+      console.error("[Backend Calendar Sync Delete Error]:", err?.message || err);
+      res.status(502).json({ success: false, error: "Erro de comunicação com o Google Calendar." });
     }
   });
 
@@ -2559,14 +2647,39 @@ Elabore um painel de inteligência de negócio focado em autonomia e rentabilida
       const isMaster = email === "josuefranciscojaime@gmail.com" || email === "amatec.electronica@gmail.com";
       if (isMaster) return { ok: true };
 
-      const userSnap = await adminDb.collection("users").doc(decoded.uid).get();
-      const userData = userSnap.exists ? userSnap.data() : null;
-      const role = String(decoded.role || userData?.role || userData?.profile || "").toLowerCase();
+      const claimRole = String(decoded.role || "").toLowerCase();
+      if (["admin", "gerente", "financeiro", "gestor", "vendedor", "tecnico"].includes(claimRole)) {
+        return { ok: true };
+      }
+
+      let userData: Record<string, any> | null = null;
+      try {
+        const userSnap = await adminDb.collection("users").doc(decoded.uid).get();
+        userData = userSnap.exists ? userSnap.data() || null : null;
+      } catch (dbErr: any) {
+        if (isAdminPermissionError(dbErr)) {
+          return {
+            ok: false,
+            status: 503,
+            error: "Servidor sem permissões de acesso ao Firestore neste ambiente.",
+          };
+        }
+        return { ok: false, status: 500, error: "Erro ao validar perfil do utilizador no servidor." };
+      }
+
+      const role = String(userData?.role || userData?.profile || "").toLowerCase();
       if (["admin", "gerente", "financeiro", "gestor", "vendedor", "tecnico"].includes(role)) {
         return { ok: true };
       }
       return { ok: false, status: 403, error: "Acesso interdito: perfil sem permissão de staff." };
-    } catch {
+    } catch (authErr: any) {
+      if (isAdminPermissionError(authErr)) {
+        return {
+          ok: false,
+          status: 503,
+          error: "Serviço de autenticação temporariamente indisponível neste ambiente.",
+        };
+      }
       return { ok: false, status: 401, error: "Token Bearer inválido ou expirado." };
     }
   };
@@ -2588,7 +2701,7 @@ Elabore um painel de inteligência de negócio focado em autonomia e rentabilida
       res.json({ success: true, ...result });
     } catch (err: any) {
       console.error("[Sync Partner Payments Error]:", err);
-      res.status(500).json({ success: false, error: err.message });
+      return respondApiError(res, err, "Erro ao sincronizar pagamentos de parceiros.");
     }
   });
 
@@ -2607,7 +2720,7 @@ Elabore um painel de inteligência de negócio focado em autonomia e rentabilida
       res.json({ success: true, diagnostic });
     } catch (err: any) {
       console.error("[Diagnose Credentials Error]:", err);
-      res.status(500).json({ success: false, error: err.message });
+      return respondApiError(res, err, "Erro ao diagnosticar credenciais do servidor.");
     }
   });
 
@@ -2627,6 +2740,13 @@ Elabore um painel de inteligência de negócio focado em autonomia e rentabilida
       try {
         decodedToken = await adminAuth.verifyIdToken(token);
       } catch (authErr: any) {
+        if (isAdminPermissionError(authErr)) {
+          return res.status(503).json({
+            success: false,
+            error: "Serviço de autenticação temporariamente indisponível neste ambiente.",
+            code: "ADMIN_PERMISSION_DENIED",
+          });
+        }
         return res.status(401).json({ success: false, error: "Token de sessão inválido ou expirado." });
       }
 
@@ -2650,7 +2770,7 @@ Elabore um painel de inteligência de negócio focado em autonomia e rentabilida
         }
       }
 
-      const { partnerId } = req.body;
+      const { partnerId } = req.body || {};
       if (!partnerId || typeof partnerId !== "string") {
         return res.status(400).json({ success: false, error: "Identificador do parceiro (partnerId) é obrigatório." });
       }
@@ -2786,8 +2906,45 @@ Elabore um painel de inteligência de negócio focado em autonomia e rentabilida
       });
     } catch (err: any) {
       console.error("[Invite Partner Error]:", err);
-      return res.status(500).json({ success: false, error: err.message || "Erro interno ao processar convite do parceiro." });
+      if (isAdminPermissionError(err)) {
+        return res.status(503).json({
+          success: false,
+          error: "Servidor sem permissões de acesso ao Firestore/Auth neste ambiente.",
+          code: "ADMIN_PERMISSION_DENIED",
+        });
+      }
+      return res.status(500).json({ success: false, error: "Erro interno ao processar convite do parceiro." });
     }
+  });
+
+  // Middleware global de tratamento de erros (JSON inválido, payload excessivo e erros inesperados)
+  app.use((err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (res.headersSent) {
+      return next(err);
+    }
+    if (err?.type === "entity.parse.failed" || (err instanceof SyntaxError && "body" in err)) {
+      return res.status(400).json({
+        error: "Corpo JSON inválido no pedido.",
+        code: "INVALID_JSON",
+      });
+    }
+    if (err?.type === "entity.too.large" || err?.status === 413) {
+      return res.status(413).json({
+        error: "Tamanho do pedido excede o limite permitido.",
+        code: "PAYLOAD_TOO_LARGE",
+      });
+    }
+    if (isAdminPermissionError(err)) {
+      return res.status(503).json({
+        error: "Servidor sem permissões de acesso aos dados neste ambiente.",
+        code: "ADMIN_PERMISSION_DENIED",
+      });
+    }
+    console.error("[ExpressErrorHandler] Erro não tratado:", err?.message || err);
+    return res.status(500).json({
+      error: "Erro interno inesperado no servidor.",
+      code: "INTERNAL_SERVER_ERROR",
+    });
   });
 
   return app;
@@ -2864,6 +3021,9 @@ async function startServer() {
 
     // --- BACKFILL: Preenchimento automático de phoneNormalized em clientes legados ---
     const backfillClientPhoneNormalized = async () => {
+      if (!isServiceAccountConfigured()) {
+        return;
+      }
       try {
         const adminDb = getAdminFirestore();
         const clientsRef = adminDb.collection("clients");

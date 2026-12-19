@@ -7,6 +7,7 @@
  */
 import type { Express, Request, Response, NextFunction } from "express";
 import rateLimit from "express-rate-limit";
+import { isAdminPermissionError } from "../portalLookup.ts";
 
 export const MAX_FILE_BYTES = 3 * 1024 * 1024; // limite prático por pedido no Vercel (~4,5 MB com base64)
 export const SIGNED_URL_SECONDS = 60 * 60 * 24 * 365; // links de leitura válidos 1 ano
@@ -314,6 +315,12 @@ export function registerFileRoutes(app: Express, deps: FileRouteDeps) {
       try {
         await fn(req, res);
       } catch (e: any) {
+        if (isAdminPermissionError(e)) {
+          return res.status(503).json({
+            error: "Serviço de ficheiros temporariamente indisponível neste ambiente.",
+            code: "ADMIN_PERMISSION_DENIED",
+          });
+        }
         if (e && (e.code?.startsWith?.("auth/") || /token|expired|decode/i.test(String(e.message)))) {
           return res.status(401).json({ error: "Sessão inválida ou expirada.", code: "auth_invalid" });
         }

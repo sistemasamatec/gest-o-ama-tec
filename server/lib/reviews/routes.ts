@@ -19,6 +19,7 @@
  */
 import type express from "express";
 import rateLimit from "express-rate-limit";
+import { isAdminPermissionError } from "../portalLookup.ts";
 import {
   ReviewError,
   getEligibility,
@@ -49,6 +50,12 @@ export interface ReviewRouteDeps {
 
 function sendError(res: express.Response, err: unknown) {
   if (err instanceof ReviewError) return res.status(err.status).json({ error: err.message, code: err.code });
+  if (isAdminPermissionError(err)) {
+    return res.status(503).json({
+      error: "Serviço de avaliações temporariamente indisponível neste ambiente.",
+      code: "ADMIN_PERMISSION_DENIED",
+    });
+  }
   console.error("[TechnicianReviews] Erro interno:", err);
   return res.status(500).json({ error: "Erro interno ao processar a avaliação." });
 }
@@ -77,7 +84,13 @@ export function registerTechnicianReviewRoutes(app: express.Express, deps: Revie
       }
       (req as any).portalClientId = clientId;
       return next();
-    } catch {
+    } catch (err) {
+      if (isAdminPermissionError(err)) {
+        return res.status(503).json({
+          error: "Serviço de autenticação temporariamente indisponível neste ambiente.",
+          code: "ADMIN_PERMISSION_DENIED",
+        });
+      }
       return res.status(401).json({ error: "Sessão inválida ou expirada." });
     }
   };
@@ -91,7 +104,13 @@ export function registerTechnicianReviewRoutes(app: express.Express, deps: Revie
       (req as any).authUid = decoded.uid;
       (req as any).authRole = decoded.isClientPortal === true ? "client" : String(decoded.role || "user");
       return next();
-    } catch {
+    } catch (err) {
+      if (isAdminPermissionError(err)) {
+        return res.status(503).json({
+          error: "Serviço de autenticação temporariamente indisponível neste ambiente.",
+          code: "ADMIN_PERMISSION_DENIED",
+        });
+      }
       return res.status(401).json({ error: "Sessão inválida ou expirada." });
     }
   };
