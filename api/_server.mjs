@@ -13,16 +13,7 @@ var __export = (target, all) => {
     __defProp(target, name, { get: all[name], enumerable: true });
 };
 
-// src/lib/connectPartnerPayments.ts
-import {
-  collection,
-  query,
-  where,
-  getDocs,
-  writeBatch,
-  doc,
-  Timestamp
-} from "firebase/firestore";
+// src/lib/connectPartnerPaymentsCore.ts
 function parseDate(dateVal) {
   if (!dateVal) return null;
   if (dateVal instanceof Date) return dateVal;
@@ -63,8 +54,8 @@ function getPartnerPaymentStatus(partner, payments = [], toleranceDays = DEFAULT
   return "em_dia";
 }
 var DEFAULT_PAYMENT_TOLERANCE_DAYS;
-var init_connectPartnerPayments = __esm({
-  "src/lib/connectPartnerPayments.ts"() {
+var init_connectPartnerPaymentsCore = __esm({
+  "src/lib/connectPartnerPaymentsCore.ts"() {
     DEFAULT_PAYMENT_TOLERANCE_DAYS = 5;
   }
 });
@@ -75,10 +66,10 @@ __export(connectPartnerPaymentsAdmin_exports, {
   checkAndSyncAllPartnersPaymentsAdmin: () => checkAndSyncAllPartnersPaymentsAdmin,
   syncPartnerPaymentStatusAdmin: () => syncPartnerPaymentStatusAdmin
 });
-import { Timestamp as Timestamp2 } from "firebase-admin/firestore";
+import { Timestamp } from "firebase-admin/firestore";
 async function syncPartnerPaymentStatusAdmin(adminDb, partnerId, newPaymentStatus, extraPartnerFields) {
   const batch = adminDb.batch();
-  const now2 = Timestamp2.now();
+  const now2 = Timestamp.now();
   const partnerRef = adminDb.collection("connect_partners").doc(partnerId);
   batch.update(partnerRef, {
     currentPaymentStatus: newPaymentStatus,
@@ -138,7 +129,7 @@ async function checkAndSyncAllPartnersPaymentsAdmin(adminDb, toleranceDays = DEF
 }
 var init_connectPartnerPaymentsAdmin = __esm({
   "src/lib/connectPartnerPaymentsAdmin.ts"() {
-    init_connectPartnerPayments();
+    init_connectPartnerPaymentsCore();
   }
 });
 
@@ -577,8 +568,8 @@ async function queryCollectionByVariants(adminDb, collectionName, fields, varian
       try {
         const snap = await adminDb.collection(collectionName).where(field, "in", batch).limit(1).get();
         if (snap && !snap.empty) {
-          const doc2 = snap.docs[0];
-          return { id: doc2.id, data: doc2.data() || {}, ref: doc2.ref };
+          const doc = snap.docs[0];
+          return { id: doc.id, data: doc.data() || {}, ref: doc.ref };
         }
       } catch (err) {
         if (isAdminPermissionError(err)) {
@@ -588,8 +579,8 @@ async function queryCollectionByVariants(adminDb, collectionName, fields, varian
           try {
             const singleSnap = await adminDb.collection(collectionName).where(field, "==", v).limit(1).get();
             if (singleSnap && !singleSnap.empty) {
-              const doc2 = singleSnap.docs[0];
-              return { id: doc2.id, data: doc2.data() || {}, ref: doc2.ref };
+              const doc = singleSnap.docs[0];
+              return { id: doc.id, data: doc.data() || {}, ref: doc.ref };
             }
           } catch (innerErr) {
             if (isAdminPermissionError(innerErr)) {
@@ -4470,17 +4461,17 @@ async function generateSaft(input) {
   } else {
     const adminDb = getAdminFirestore();
     const invoicesSnapshot = await adminDb.collection("invoices").get();
-    const allInvoices = invoicesSnapshot.docs.map((doc2) => ({ id: doc2.id, ...doc2.data() }));
+    const allInvoices = invoicesSnapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
     invoices = allInvoices.filter((inv) => {
       const invDate = inv.date || inv.invoiceDate || inv.createdAt;
       if (!invDate) return false;
       return invDate.startsWith(input.period);
     });
     const clientsSnapshot = await adminDb.collection("clients").get();
-    clients = clientsSnapshot.docs.map((doc2) => ({ id: doc2.id, ...doc2.data() }));
+    clients = clientsSnapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
     try {
       const productsSnapshot = await adminDb.collection("products").get();
-      products = productsSnapshot.docs.map((doc2) => ({ id: doc2.id, ...doc2.data() }));
+      products = productsSnapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
     } catch (err) {
       console.warn("No products collection found, using default list:", err);
     }
@@ -5541,15 +5532,24 @@ function createFirestoreReviewStore(db) {
 
 // server.ts
 dotenv.config();
+var vercelRuntimeConfigIssue = null;
 if (process.env.NODE_ENV === "production" && process.env.AGT_MODE === "mock") {
-  console.error("ERRO CR\xCDTICO DE SEGURAN\xC7A: Configura\xE7\xE3o inv\xE1lida. AGT_MODE=mock n\xE3o \xE9 permitido em ambiente de produ\xE7\xE3o (NODE_ENV=production). O processo foi terminado.");
-  process.exit(1);
+  console.error("ERRO CR\xCDTICO DE SEGURAN\xC7A: Configura\xE7\xE3o inv\xE1lida. AGT_MODE=mock n\xE3o \xE9 permitido em ambiente de produ\xE7\xE3o (NODE_ENV=production).");
+  if (process.env.VERCEL) {
+    vercelRuntimeConfigIssue = "AGT_MODE_MOCK_IN_PRODUCTION";
+  } else {
+    process.exit(1);
+  }
 }
 var isAiStudioSandbox = Boolean(process.env.K_SERVICE && (process.env.K_SERVICE.startsWith("ais-dev-") || process.env.K_SERVICE.startsWith("ais-pre-")));
 var isPublishedService = Boolean(process.env.VERCEL || process.env.K_SERVICE && !isAiStudioSandbox);
-if (process.env.NODE_ENV !== "production" && isPublishedService) {
-  console.error("ERRO CR\xCDTICO DE SEGURAN\xC7A: Ambiente publicado detetado (K_SERVICE/VERCEL) mas NODE_ENV n\xE3o \xE9 'production'. O processo foi terminado para prevenir execu\xE7\xE3o vulner\xE1vel.");
-  process.exit(1);
+if (!vercelRuntimeConfigIssue && process.env.NODE_ENV !== "production" && isPublishedService) {
+  console.error("ERRO CR\xCDTICO DE SEGURAN\xC7A: Ambiente publicado detetado (K_SERVICE/VERCEL) mas NODE_ENV n\xE3o \xE9 'production'.");
+  if (process.env.VERCEL) {
+    vercelRuntimeConfigIssue = "NODE_ENV_NOT_PRODUCTION";
+  } else {
+    process.exit(1);
+  }
 }
 var getResendClient = () => {
   const apiKey = process.env.RESEND_API_KEY;
@@ -5589,13 +5589,24 @@ async function createApiApp() {
     return res.status(500).json({ error: fallbackMessage });
   };
   app.get("/api/health", (req, res) => {
-    res.json({
-      status: "ok",
+    const nodeMajor = Number(String(process.versions?.node || "0").split(".")[0]) || 0;
+    res.status(vercelRuntimeConfigIssue ? 503 : 200).json({
+      status: vercelRuntimeConfigIssue ? "misconfigured" : "ok",
       timestamp: (/* @__PURE__ */ new Date()).toISOString(),
       adminConfigured: isServiceAccountConfigured(),
-      environment: process.env.VERCEL ? "vercel" : process.env.NODE_ENV || "development"
+      environment: process.env.VERCEL ? "vercel" : process.env.NODE_ENV || "development",
+      nodeMajor,
+      ...vercelRuntimeConfigIssue ? { configIssue: vercelRuntimeConfigIssue } : {}
     });
   });
+  if (vercelRuntimeConfigIssue) {
+    app.use("/api", (_req, res) => {
+      return res.status(503).json({
+        error: vercelRuntimeConfigIssue === "AGT_MODE_MOCK_IN_PRODUCTION" ? "Configura\xE7\xE3o inv\xE1lida em produ\xE7\xE3o: remova AGT_MODE=mock das vari\xE1veis de ambiente do Vercel." : "Configura\xE7\xE3o inv\xE1lida em produ\xE7\xE3o: defina NODE_ENV=production nas vari\xE1veis de ambiente do Vercel.",
+        code: vercelRuntimeConfigIssue
+      });
+    });
+  }
   registerFileRoutes(app, {
     verifyIdToken: (token) => adminAuth.verifyIdToken(token),
     getUserProfile: async (uid, idToken) => {
@@ -6153,29 +6164,29 @@ async function createApiApp() {
       let matchedClient = null;
       const normalizedSnap = await clientsRef.where("phoneNormalized", "==", cleanDigits).limit(1).get();
       if (!normalizedSnap.empty) {
-        const doc2 = normalizedSnap.docs[0];
-        matchedClient = { id: doc2.id, name: doc2.data().name || doc2.data().clientName || "Cliente" };
+        const doc = normalizedSnap.docs[0];
+        matchedClient = { id: doc.id, name: doc.data().name || doc.data().clientName || "Cliente" };
       } else {
         if (cleanDigits.startsWith("244") && cleanDigits.length === 12) {
           const localDigits = cleanDigits.slice(3);
           const localSnap = await clientsRef.where("phoneNormalized", "==", localDigits).limit(1).get();
           if (!localSnap.empty) {
-            const doc2 = localSnap.docs[0];
-            matchedClient = { id: doc2.id, name: doc2.data().name || doc2.data().clientName || "Cliente" };
+            const doc = localSnap.docs[0];
+            matchedClient = { id: doc.id, name: doc.data().name || doc.data().clientName || "Cliente" };
           }
         } else if (cleanDigits.length === 9) {
           const intlDigits = `244${cleanDigits}`;
           const intlSnap = await clientsRef.where("phoneNormalized", "==", intlDigits).limit(1).get();
           if (!intlSnap.empty) {
-            const doc2 = intlSnap.docs[0];
-            matchedClient = { id: doc2.id, name: doc2.data().name || doc2.data().clientName || "Cliente" };
+            const doc = intlSnap.docs[0];
+            matchedClient = { id: doc.id, name: doc.data().name || doc.data().clientName || "Cliente" };
           }
         }
         if (!matchedClient) {
           const directSnap = await clientsRef.where("phone", "==", phone.trim()).limit(1).get();
           if (!directSnap.empty) {
-            const doc2 = directSnap.docs[0];
-            matchedClient = { id: doc2.id, name: doc2.data().name || doc2.data().clientName || "Cliente" };
+            const doc = directSnap.docs[0];
+            matchedClient = { id: doc.id, name: doc.data().name || doc.data().clientName || "Cliente" };
           }
         }
       }
@@ -6587,7 +6598,7 @@ async function createApiApp() {
   app.get("/api/agt/submissions", requireAgtRole(["admin", "gerente", "financeiro"]), async (req, res) => {
     try {
       const snapshot = await adminDb.collection("agtSubmissions").orderBy("createdAt", "desc").get();
-      const list = snapshot.docs.map((doc2) => ({ id: doc2.id, ...doc2.data() }));
+      const list = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
       res.json(list);
     } catch (err) {
       if (process.env.AGT_MODE === "mock") {
@@ -6979,8 +6990,8 @@ async function createApiApp() {
       };
       const invoicesSnap = await adminDb.collection("invoices").get();
       const invoicesList = [];
-      invoicesSnap.forEach((doc2) => {
-        invoicesList.push({ id: doc2.id, ...doc2.data() });
+      invoicesSnap.forEach((doc) => {
+        invoicesList.push({ id: doc.id, ...doc.data() });
       });
       let xml = `<?xml version="1.0" encoding="UTF-8"?>
 <AuditFile xmlns="urn:OECD:StandardAuditFile-Tax:AO_1.01_01">
@@ -8033,7 +8044,7 @@ Elabore um painel de intelig\xEAncia de neg\xF3cio focado em autonomia e rentabi
 async function startServer() {
   const app = await getApiApp();
   const PORT = Number(process.env.PORT) || 3e3;
-  if (process.env.NODE_ENV !== "production") {
+  if (!process.env.VERCEL && process.env.NODE_ENV !== "production") {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false, ws: false },
@@ -8096,13 +8107,13 @@ async function startServer() {
         let updatedCount = 0;
         let batch = adminDb.batch();
         let operationCount = 0;
-        for (const doc2 of snapshot.docs) {
-          const data = doc2.data();
+        for (const doc of snapshot.docs) {
+          const data = doc.data();
           if (!data.phoneNormalized) {
             const rawPhone = data.phone || data.whatsapp || data.telefone || "";
             const clean = String(rawPhone).replace(/\D/g, "");
             if (clean) {
-              batch.update(doc2.ref, { phoneNormalized: clean });
+              batch.update(doc.ref, { phoneNormalized: clean });
               updatedCount++;
               operationCount++;
               if (operationCount >= 400) {
