@@ -412,6 +412,393 @@ function getAdminAuth() {
 
 // server/lib/files/fileRoutes.ts
 import rateLimit from "express-rate-limit";
+
+// src/lib/portalUtils.ts
+function generatePortalSearchVariants(term) {
+  const raw = (term || "").trim();
+  if (!raw) return [];
+  const stripped = raw.replace(/^(?:#|N[º°]\.?)\s*/i, "").trim() || raw;
+  const variants = /* @__PURE__ */ new Set();
+  variants.add(raw);
+  variants.add(stripped);
+  variants.add(raw.toUpperCase());
+  variants.add(stripped.toUpperCase());
+  variants.add(raw.toLowerCase());
+  variants.add(stripped.toLowerCase());
+  const cleanNoSlash = stripped.replace(/\//g, "-");
+  const cleanSlash = stripped.replace(/-/g, "/");
+  const cleanNoSpace = stripped.replace(/\s+/g, "");
+  const cleanAlphanumeric = stripped.replace(/[^a-zA-Z0-9]/g, "");
+  variants.add(cleanNoSlash);
+  variants.add(cleanSlash);
+  variants.add(cleanNoSpace);
+  variants.add(cleanAlphanumeric);
+  variants.add(cleanNoSlash.toUpperCase());
+  variants.add(cleanSlash.toUpperCase());
+  variants.add(cleanNoSpace.toUpperCase());
+  variants.add(cleanAlphanumeric.toUpperCase());
+  const numMatch = stripped.match(/(\d+)$/);
+  if (numMatch) {
+    const rawNum = parseInt(numMatch[1], 10);
+    if (!isNaN(rawNum)) {
+      const padded4 = rawNum.toString().padStart(4, "0");
+      const padded5 = rawNum.toString().padStart(5, "0");
+      const unpadded = rawNum.toString();
+      const yearMatch = stripped.match(/(20\d\d)/);
+      const currentYear = yearMatch ? yearMatch[1] : (/* @__PURE__ */ new Date()).getFullYear().toString();
+      const prefixes = ["", "ATPS", "ATPS-", "ATPS/", "ATPS "];
+      for (const p of prefixes) {
+        variants.add(`OS-${p}${currentYear}/${padded4}`);
+        variants.add(`OS-${p}${currentYear}/${unpadded}`);
+        variants.add(`OS-${p}${currentYear}-${padded4}`);
+        variants.add(`OS-${p}${currentYear}-${unpadded}`);
+        variants.add(`OS-${p}/${currentYear}/${padded4}`);
+        variants.add(`OS-${p}/${currentYear}/${unpadded}`);
+        variants.add(`OS-${p}-${currentYear}-${padded4}`);
+        variants.add(`OS-${p}-${currentYear}-${unpadded}`);
+        variants.add(`${p}${currentYear}/${padded4}`);
+        variants.add(`${p}${currentYear}/${unpadded}`);
+        variants.add(`${p}${currentYear}-${padded4}`);
+        variants.add(`${p}${currentYear}-${unpadded}`);
+      }
+      for (const extraPrefix of ["AT", "AT-", "AMAT", "AMA", "ATPC"]) {
+        variants.add(`OS-${extraPrefix}${currentYear}/${padded4}`);
+        variants.add(`OS-${extraPrefix}${currentYear}-${padded4}`);
+        variants.add(`${extraPrefix}${currentYear}/${padded4}`);
+        variants.add(`${extraPrefix}-${currentYear}/${padded4}`);
+      }
+      variants.add(`OS-${currentYear}/${padded4}`);
+      variants.add(`OS-${currentYear}/${unpadded}`);
+      variants.add(`OS-${currentYear}-${padded4}`);
+      variants.add(`OS-${currentYear}-${unpadded}`);
+      variants.add(`OS-ATPS${currentYear}/${padded4}`);
+      variants.add(`OS-ATPS${currentYear}/${unpadded}`);
+      variants.add(`OS-ATPS-${currentYear}/${padded4}`);
+      variants.add(`OS-ATPS-${currentYear}/${unpadded}`);
+      variants.add(`OS-ATPS-${currentYear}-${padded4}`);
+      variants.add(`OS-ATPS-${currentYear}-${unpadded}`);
+      variants.add(`OS-ATPS/${currentYear}/${padded4}`);
+      variants.add(`OS-ATPS/${currentYear}/${unpadded}`);
+      variants.add(`ATPS-${currentYear}/${padded4}`);
+      variants.add(`ATPS-${currentYear}/${unpadded}`);
+      variants.add(`ATPS/${currentYear}/${padded4}`);
+      variants.add(`ATPS/${currentYear}/${unpadded}`);
+      variants.add(`AG-${currentYear}/${padded4}`);
+      variants.add(`AG-${currentYear}/${unpadded}`);
+      variants.add(`AG-${currentYear}-${padded4}`);
+      variants.add(`AG-${padded4}`);
+      variants.add(`${currentYear}/${padded4}`);
+      variants.add(`${currentYear}/${unpadded}`);
+      variants.add(`${currentYear}-${padded4}`);
+      variants.add(`${currentYear}-${unpadded}`);
+      variants.add(padded4);
+      variants.add(padded5);
+      variants.add(unpadded);
+    }
+  }
+  return Array.from(variants).filter(Boolean);
+}
+function normalizePortalCode(value) {
+  return String(value || "").trim().replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+}
+function matchesPortalRecord(record, queryTerm, precomputedVariants) {
+  if (!record || !queryTerm || !queryTerm.trim()) return false;
+  const variants = precomputedVariants || generatePortalSearchVariants(queryTerm);
+  const variantSet = new Set(variants.map((v) => v.trim().toUpperCase()));
+  const rawUpper = queryTerm.trim().toUpperCase();
+  const rawNormalized = normalizePortalCode(rawUpper);
+  const isPureNumericQuery = /^\d+$/.test(queryTerm.trim());
+  const structuredNormalizedSet = /* @__PURE__ */ new Set();
+  if (rawNormalized) structuredNormalizedSet.add(rawNormalized);
+  for (const v of variants) {
+    const norm = normalizePortalCode(v);
+    if (!norm) continue;
+    if (!isPureNumericQuery && /^\d{1,6}$/.test(norm)) {
+      continue;
+    }
+    structuredNormalizedSet.add(norm);
+  }
+  const candidateFields = [
+    record.osNumber,
+    record.scheduleNumber,
+    record.serviceOrderNumber,
+    record.bookingNumber,
+    record.accessCode,
+    record.secureToken,
+    record.id
+  ];
+  for (const field of candidateFields) {
+    if (typeof field !== "string" && typeof field !== "number") continue;
+    const rawCandidate = String(field).trim();
+    if (!rawCandidate) continue;
+    const upperCandidate = rawCandidate.toUpperCase();
+    if (variantSet.has(upperCandidate)) return true;
+    const normCandidate = normalizePortalCode(rawCandidate);
+    if (normCandidate && structuredNormalizedSet.has(normCandidate)) return true;
+  }
+  return false;
+}
+
+// server/lib/portalLookup.ts
+function isAdminPermissionError(err) {
+  const code = err?.code;
+  const codeStr = typeof code === "string" ? code.toLowerCase() : "";
+  const msg = String(err?.message || err || "").toUpperCase();
+  return code === 7 || code === 16 || code === "PERMISSION_DENIED" || code === "UNAUTHENTICATED" || codeStr === "app/invalid-credential" || codeStr === "auth/insufficient-permission" || msg.includes("PERMISSION_DENIED") || msg.includes("PERMISSION DENIED") || msg.includes("MISSING OR INSUFFICIENT PERMISSIONS") || msg.includes("INSUFFICIENT_PERMISSION") || msg.includes("INSUFFICIENT PERMISSION") || msg.includes("COULD NOT LOAD THE DEFAULT CREDENTIALS") || msg.includes("ERROR FETCHING ACCESS TOKEN") || msg.includes("FAILED TO FETCH A VALID GOOGLE OAUTH2 ACCESS TOKEN") || msg.includes("UNAUTHENTICATED");
+}
+function chunkArray(items, size) {
+  const out = [];
+  for (let i = 0; i < items.length; i += size) {
+    out.push(items.slice(i, i + size));
+  }
+  return out;
+}
+function normalizeBookingRecord(id, bData) {
+  return {
+    ...bData,
+    id,
+    osNumber: bData.osNumber || bData.bookingNumber || `BK-${id.substring(0, 6).toUpperCase()}`,
+    clientId: bData.clientId || "",
+    clientName: bData.clientName || bData.name || "Cliente",
+    clientPhone: bData.clientPhone || bData.phone || bData.whatsapp || "",
+    device: bData.device || bData.equipment || bData.serviceType || "Equipamento",
+    defect: bData.defect || bData.description || bData.notes || "Agendamento Online",
+    observations: bData.observations || "",
+    scheduledDate: bData.scheduledDate || bData.date || (/* @__PURE__ */ new Date()).toISOString(),
+    status: bData.status || "pending",
+    accessCode: bData.accessCode || ""
+  };
+}
+async function queryCollectionByVariants(adminDb, collectionName, fields, variants) {
+  const uniqueVariants = Array.from(new Set(variants.map((v) => v.trim()).filter(Boolean)));
+  const batches = chunkArray(uniqueVariants, 30);
+  for (const field of fields) {
+    for (const batch of batches) {
+      try {
+        const snap = await adminDb.collection(collectionName).where(field, "in", batch).limit(1).get();
+        if (snap && !snap.empty) {
+          const doc2 = snap.docs[0];
+          return { id: doc2.id, data: doc2.data() || {}, ref: doc2.ref };
+        }
+      } catch (err) {
+        if (isAdminPermissionError(err)) {
+          throw err;
+        }
+        for (const v of batch) {
+          try {
+            const singleSnap = await adminDb.collection(collectionName).where(field, "==", v).limit(1).get();
+            if (singleSnap && !singleSnap.empty) {
+              const doc2 = singleSnap.docs[0];
+              return { id: doc2.id, data: doc2.data() || {}, ref: doc2.ref };
+            }
+          } catch (innerErr) {
+            if (isAdminPermissionError(innerErr)) {
+              throw innerErr;
+            }
+          }
+        }
+      }
+    }
+  }
+  const docIdCandidates = uniqueVariants.filter((v) => !v.includes("/")).slice(0, 6);
+  for (const candidateId of docIdCandidates) {
+    try {
+      const directDoc = await adminDb.collection(collectionName).doc(candidateId).get();
+      if (directDoc && directDoc.exists) {
+        return { id: directDoc.id, data: directDoc.data() || {}, ref: directDoc.ref };
+      }
+    } catch (err) {
+      if (isAdminPermissionError(err)) {
+        throw err;
+      }
+    }
+  }
+  return null;
+}
+async function scanCollectionWithNormalization(adminDb, collectionName, rawTerm, variants, limitCount) {
+  let orderedSnap = null;
+  let ranUnorderedFallback = false;
+  try {
+    orderedSnap = await adminDb.collection(collectionName).orderBy("createdAt", "desc").limit(limitCount).get();
+  } catch (err) {
+    if (isAdminPermissionError(err)) {
+      throw err;
+    }
+    try {
+      orderedSnap = await adminDb.collection(collectionName).limit(limitCount).get();
+      ranUnorderedFallback = true;
+    } catch (fallbackErr) {
+      if (isAdminPermissionError(fallbackErr)) {
+        throw fallbackErr;
+      }
+      return null;
+    }
+  }
+  if (orderedSnap && !orderedSnap.empty) {
+    for (const d of orderedSnap.docs) {
+      const data = d.data() || {};
+      if (matchesPortalRecord({ id: d.id, ...data }, rawTerm, variants)) {
+        return { id: d.id, data, ref: d.ref };
+      }
+    }
+  }
+  if (!ranUnorderedFallback) {
+    try {
+      const unorderedSnap = await adminDb.collection(collectionName).limit(limitCount).get();
+      if (unorderedSnap && !unorderedSnap.empty) {
+        for (const d of unorderedSnap.docs) {
+          const data = d.data() || {};
+          if (matchesPortalRecord({ id: d.id, ...data }, rawTerm, variants)) {
+            return { id: d.id, data, ref: d.ref };
+          }
+        }
+      }
+    } catch (fallbackErr) {
+      if (isAdminPermissionError(fallbackErr)) {
+        throw fallbackErr;
+      }
+    }
+  }
+  return null;
+}
+async function resolveLinkedOrderIfConverted(adminDb, sched) {
+  const linkedOrderId = typeof sched.data?.serviceOrderId === "string" ? sched.data.serviceOrderId.trim() : "";
+  if (linkedOrderId && !linkedOrderId.includes("/")) {
+    try {
+      const linkedSnap = await adminDb.collection("serviceOrders").doc(linkedOrderId).get();
+      if (linkedSnap && linkedSnap.exists) {
+        return {
+          foundDoc: { id: linkedSnap.id, ...linkedSnap.data() || {} },
+          docRef: linkedSnap.ref,
+          docType: "order",
+          collectionName: "serviceOrders"
+        };
+      }
+    } catch (err) {
+      if (isAdminPermissionError(err)) {
+        throw err;
+      }
+    }
+  }
+  return {
+    foundDoc: { id: sched.id, ...sched.data },
+    docRef: sched.ref,
+    docType: "schedule",
+    collectionName: "serviceSchedules"
+  };
+}
+async function lookupPortalRecordServer(adminDb, rawTerm) {
+  const cleanTerm = String(rawTerm || "").trim();
+  if (!cleanTerm) return null;
+  const variants = generatePortalSearchVariants(cleanTerm);
+  const osMatch = await queryCollectionByVariants(
+    adminDb,
+    "serviceOrders",
+    ["osNumber", "scheduleNumber", "serviceOrderNumber", "accessCode", "secureToken"],
+    variants
+  );
+  if (osMatch) {
+    return {
+      foundDoc: { id: osMatch.id, ...osMatch.data },
+      docRef: osMatch.ref,
+      docType: "order",
+      collectionName: "serviceOrders"
+    };
+  }
+  const schedMatch = await queryCollectionByVariants(
+    adminDb,
+    "serviceSchedules",
+    ["scheduleNumber", "osNumber", "serviceOrderNumber", "accessCode", "secureToken"],
+    variants
+  );
+  if (schedMatch) {
+    return await resolveLinkedOrderIfConverted(adminDb, schedMatch);
+  }
+  const bookingMatch = await queryCollectionByVariants(
+    adminDb,
+    "bookings",
+    ["bookingNumber", "osNumber", "accessCode"],
+    variants
+  );
+  if (bookingMatch) {
+    return {
+      foundDoc: normalizeBookingRecord(bookingMatch.id, bookingMatch.data),
+      docRef: bookingMatch.ref,
+      docType: "schedule",
+      collectionName: "bookings"
+    };
+  }
+  const scanOs = await scanCollectionWithNormalization(
+    adminDb,
+    "serviceOrders",
+    cleanTerm,
+    variants,
+    250
+  );
+  if (scanOs) {
+    return {
+      foundDoc: { id: scanOs.id, ...scanOs.data },
+      docRef: scanOs.ref,
+      docType: "order",
+      collectionName: "serviceOrders"
+    };
+  }
+  const scanSched = await scanCollectionWithNormalization(
+    adminDb,
+    "serviceSchedules",
+    cleanTerm,
+    variants,
+    150
+  );
+  if (scanSched) {
+    return await resolveLinkedOrderIfConverted(adminDb, scanSched);
+  }
+  const scanBook = await scanCollectionWithNormalization(
+    adminDb,
+    "bookings",
+    cleanTerm,
+    variants,
+    150
+  );
+  if (scanBook) {
+    return {
+      foundDoc: normalizeBookingRecord(scanBook.id, scanBook.data),
+      docRef: scanBook.ref,
+      docType: "schedule",
+      collectionName: "bookings"
+    };
+  }
+  return null;
+}
+async function resolvePortalClientContact(adminDb, foundDoc) {
+  let clientId = foundDoc?.clientId || null;
+  let clientPhone = foundDoc?.clientPhone || foundDoc?.phone || foundDoc?.contactPhone || foundDoc?.telefone || "";
+  let clientWhatsapp = foundDoc?.clientWhatsapp || foundDoc?.whatsapp || "";
+  let clientName = foundDoc?.clientName || foundDoc?.name || "";
+  let clientAccessPin = foundDoc?.accessPin || "";
+  if (clientId) {
+    try {
+      const clientSnap = await adminDb.collection("clients").doc(clientId).get();
+      if (clientSnap && clientSnap.exists) {
+        const cData = clientSnap.data() || {};
+        clientPhone = cData.phone || clientPhone;
+        clientWhatsapp = cData.whatsapp || clientWhatsapp;
+        clientName = cData.name || clientName;
+        clientAccessPin = cData.accessPin || clientAccessPin;
+      }
+    } catch (_) {
+    }
+  }
+  return {
+    clientId,
+    clientPhone,
+    clientWhatsapp,
+    clientName,
+    clientAccessPin
+  };
+}
+
+// server/lib/files/fileRoutes.ts
 var MAX_FILE_BYTES = 3 * 1024 * 1024;
 var SIGNED_URL_SECONDS = 60 * 60 * 24 * 365;
 var SHORT_SIGNED_URL_SECONDS = 60 * 60;
@@ -636,6 +1023,12 @@ function registerFileRoutes(app, deps) {
     try {
       await fn(req, res);
     } catch (e) {
+      if (isAdminPermissionError(e)) {
+        return res.status(503).json({
+          error: "Servi\xE7o de ficheiros temporariamente indispon\xEDvel neste ambiente.",
+          code: "ADMIN_PERMISSION_DENIED"
+        });
+      }
       if (e && (e.code?.startsWith?.("auth/") || /token|expired|decode/i.test(String(e.message)))) {
         return res.status(401).json({ error: "Sess\xE3o inv\xE1lida ou expirada.", code: "auth_invalid" });
       }
@@ -2855,6 +3248,34 @@ function generateSequentialCode(prefix, existingCodes, year = (/* @__PURE__ */ n
 }
 
 // server/lib/recruitment/careersRoutes.ts
+function respondRecruitmentError(res, err, fallbackMessage) {
+  if (isAdminPermissionError(err)) {
+    return res.status(503).json({
+      error: "Servi\xE7o de recrutamento temporariamente indispon\xEDvel neste ambiente.",
+      code: "ADMIN_PERMISSION_DENIED"
+    });
+  }
+  const msg = String(err?.message || "");
+  if (msg === "STORAGE_NOT_CONFIGURED") {
+    return res.status(503).json({
+      error: "Armazenamento de ficheiros n\xE3o configurado para receber o curr\xEDculo.",
+      code: "storage_not_configured"
+    });
+  }
+  if (msg === "INVALID_FILE_PATH") {
+    return res.status(400).json({ error: "Nome de ficheiro do curr\xEDculo inv\xE1lido." });
+  }
+  if (msg === "UNSUPPORTED_FILE_TYPE") {
+    return res.status(415).json({ error: "Tipo de ficheiro do curr\xEDculo n\xE3o suportado." });
+  }
+  if (msg === "INVALID_FILE_SIZE") {
+    return res.status(413).json({ error: "Curr\xEDculo vazio ou acima do limite permitido (3 MB)." });
+  }
+  if (msg.startsWith("SUPABASE_")) {
+    return res.status(502).json({ error: "Falha ao guardar o curr\xEDculo no servi\xE7o de armazenamento." });
+  }
+  return res.status(500).json({ error: fallbackMessage });
+}
 function normalizePhoneDigits2(phone) {
   return String(phone || "").replace(/\D/g, "");
 }
@@ -3069,15 +3490,18 @@ function registerRecruitmentRoutes(app, deps) {
       });
     } catch (err) {
       console.error("[careers/jobs] erro:", err?.message || err);
-      return res.status(500).json({ error: "Erro ao consultar vagas publicadas." });
+      return respondRecruitmentError(res, err, "Erro ao consultar vagas publicadas.");
     }
   });
   app.get("/api/careers/jobs/:slugOrId", publicCareersLimiter, async (req, res) => {
     try {
       const target = String(req.params.slugOrId || "").trim();
       if (!target) return res.status(400).json({ error: "Identificador de vaga em falta." });
-      const directSnap = await adminDb.collection("job_postings").doc(target).get();
-      let jobData = directSnap.exists ? { id: directSnap.id, ...directSnap.data() || {} } : null;
+      let jobData = null;
+      if (!target.includes("/")) {
+        const directSnap = await adminDb.collection("job_postings").doc(target).get();
+        jobData = directSnap.exists ? { id: directSnap.id, ...directSnap.data() || {} } : null;
+      }
       if (!jobData) {
         const bySlug = await adminDb.collection("job_postings").where("slug", "==", target).limit(1).get();
         if (!bySlug.empty) {
@@ -3091,7 +3515,7 @@ function registerRecruitmentRoutes(app, deps) {
       return res.json({ job: sanitizePublicJobPosting(jobData.id, jobData) });
     } catch (err) {
       console.error("[careers/jobs/:id] erro:", err?.message || err);
-      return res.status(500).json({ error: "Erro ao carregar detalhe da vaga." });
+      return respondRecruitmentError(res, err, "Erro ao carregar detalhe da vaga.");
     }
   });
   app.post("/api/careers/campaigns/track", publicCareersLimiter, async (req, res) => {
@@ -3163,10 +3587,13 @@ function registerRecruitmentRoutes(app, deps) {
       let resolvedJob = null;
       const requestedJobId = String(body.jobPostingId || body.jobSlug || "").trim();
       if (requestedJobId) {
-        const directJob = await adminDb.collection("job_postings").doc(requestedJobId).get();
-        if (directJob.exists) {
-          resolvedJob = { id: directJob.id, ...directJob.data() || {} };
-        } else {
+        if (!requestedJobId.includes("/")) {
+          const directJob = await adminDb.collection("job_postings").doc(requestedJobId).get();
+          if (directJob.exists) {
+            resolvedJob = { id: directJob.id, ...directJob.data() || {} };
+          }
+        }
+        if (!resolvedJob) {
           const slugSnap = await adminDb.collection("job_postings").where("slug", "==", requestedJobId).limit(1).get();
           if (!slugSnap.empty) {
             resolvedJob = { id: slugSnap.docs[0].id, ...slugSnap.docs[0].data() || {} };
@@ -3428,7 +3855,7 @@ function registerRecruitmentRoutes(app, deps) {
       });
     } catch (err) {
       console.error("[careers/apply] erro:", err?.message || err);
-      return res.status(500).json({ error: err?.message || "Erro ao processar candidatura." });
+      return respondRecruitmentError(res, err, "Erro ao processar candidatura.");
     }
   });
   app.get(
@@ -3488,7 +3915,7 @@ function registerRecruitmentRoutes(app, deps) {
         return res.json({ success: true, careersSiteSync: syncObj });
       } catch (err) {
         console.error("[publish-careers] erro:", err?.message || err);
-        return res.status(500).json({ error: err?.message || "Erro ao publicar vaga no Ama Tec Carreiras." });
+        return respondRecruitmentError(res, err, "Erro ao publicar vaga no Ama Tec Carreiras.");
       }
     }
   );
@@ -3544,7 +3971,7 @@ function registerRecruitmentRoutes(app, deps) {
         });
       } catch (err) {
         console.error("[recruitment/notifications/send] erro:", err?.message || err);
-        return res.status(500).json({ error: err?.message || "Erro ao enviar notifica\xE7\xE3o." });
+        return respondRecruitmentError(res, err, "Erro ao enviar notifica\xE7\xE3o.");
       }
     }
   );
@@ -3655,7 +4082,7 @@ function registerRecruitmentRoutes(app, deps) {
         });
       } catch (err) {
         console.error("[recruitment/social/publish] erro:", err?.message || err);
-        return res.status(500).json({ error: err?.message || "Erro ao publicar vaga na rede social." });
+        return respondRecruitmentError(res, err, "Erro ao publicar vaga na rede social.");
       }
     }
   );
@@ -4860,6 +5287,12 @@ function toAdminReview(r) {
 // server/lib/reviews/routes.ts
 function sendError(res, err) {
   if (err instanceof ReviewError) return res.status(err.status).json({ error: err.message, code: err.code });
+  if (isAdminPermissionError(err)) {
+    return res.status(503).json({
+      error: "Servi\xE7o de avalia\xE7\xF5es temporariamente indispon\xEDvel neste ambiente.",
+      code: "ADMIN_PERMISSION_DENIED"
+    });
+  }
   console.error("[TechnicianReviews] Erro interno:", err);
   return res.status(500).json({ error: "Erro interno ao processar a avalia\xE7\xE3o." });
 }
@@ -4883,7 +5316,13 @@ function registerTechnicianReviewRoutes(app, deps) {
       }
       req.portalClientId = clientId;
       return next();
-    } catch {
+    } catch (err) {
+      if (isAdminPermissionError(err)) {
+        return res.status(503).json({
+          error: "Servi\xE7o de autentica\xE7\xE3o temporariamente indispon\xEDvel neste ambiente.",
+          code: "ADMIN_PERMISSION_DENIED"
+        });
+      }
       return res.status(401).json({ error: "Sess\xE3o inv\xE1lida ou expirada." });
     }
   };
@@ -4895,7 +5334,13 @@ function registerTechnicianReviewRoutes(app, deps) {
       req.authUid = decoded.uid;
       req.authRole = decoded.isClientPortal === true ? "client" : String(decoded.role || "user");
       return next();
-    } catch {
+    } catch (err) {
+      if (isAdminPermissionError(err)) {
+        return res.status(503).json({
+          error: "Servi\xE7o de autentica\xE7\xE3o temporariamente indispon\xEDvel neste ambiente.",
+          code: "ADMIN_PERMISSION_DENIED"
+        });
+      }
       return res.status(401).json({ error: "Sess\xE3o inv\xE1lida ou expirada." });
     }
   };
@@ -5094,390 +5539,6 @@ function createFirestoreReviewStore(db) {
   };
 }
 
-// src/lib/portalUtils.ts
-function generatePortalSearchVariants(term) {
-  const raw = (term || "").trim();
-  if (!raw) return [];
-  const stripped = raw.replace(/^(?:#|N[º°]\.?)\s*/i, "").trim() || raw;
-  const variants = /* @__PURE__ */ new Set();
-  variants.add(raw);
-  variants.add(stripped);
-  variants.add(raw.toUpperCase());
-  variants.add(stripped.toUpperCase());
-  variants.add(raw.toLowerCase());
-  variants.add(stripped.toLowerCase());
-  const cleanNoSlash = stripped.replace(/\//g, "-");
-  const cleanSlash = stripped.replace(/-/g, "/");
-  const cleanNoSpace = stripped.replace(/\s+/g, "");
-  const cleanAlphanumeric = stripped.replace(/[^a-zA-Z0-9]/g, "");
-  variants.add(cleanNoSlash);
-  variants.add(cleanSlash);
-  variants.add(cleanNoSpace);
-  variants.add(cleanAlphanumeric);
-  variants.add(cleanNoSlash.toUpperCase());
-  variants.add(cleanSlash.toUpperCase());
-  variants.add(cleanNoSpace.toUpperCase());
-  variants.add(cleanAlphanumeric.toUpperCase());
-  const numMatch = stripped.match(/(\d+)$/);
-  if (numMatch) {
-    const rawNum = parseInt(numMatch[1], 10);
-    if (!isNaN(rawNum)) {
-      const padded4 = rawNum.toString().padStart(4, "0");
-      const padded5 = rawNum.toString().padStart(5, "0");
-      const unpadded = rawNum.toString();
-      const yearMatch = stripped.match(/(20\d\d)/);
-      const currentYear = yearMatch ? yearMatch[1] : (/* @__PURE__ */ new Date()).getFullYear().toString();
-      const prefixes = ["", "ATPS", "ATPS-", "ATPS/", "ATPS "];
-      for (const p of prefixes) {
-        variants.add(`OS-${p}${currentYear}/${padded4}`);
-        variants.add(`OS-${p}${currentYear}/${unpadded}`);
-        variants.add(`OS-${p}${currentYear}-${padded4}`);
-        variants.add(`OS-${p}${currentYear}-${unpadded}`);
-        variants.add(`OS-${p}/${currentYear}/${padded4}`);
-        variants.add(`OS-${p}/${currentYear}/${unpadded}`);
-        variants.add(`OS-${p}-${currentYear}-${padded4}`);
-        variants.add(`OS-${p}-${currentYear}-${unpadded}`);
-        variants.add(`${p}${currentYear}/${padded4}`);
-        variants.add(`${p}${currentYear}/${unpadded}`);
-        variants.add(`${p}${currentYear}-${padded4}`);
-        variants.add(`${p}${currentYear}-${unpadded}`);
-      }
-      for (const extraPrefix of ["AT", "AT-", "AMAT", "AMA", "ATPC"]) {
-        variants.add(`OS-${extraPrefix}${currentYear}/${padded4}`);
-        variants.add(`OS-${extraPrefix}${currentYear}-${padded4}`);
-        variants.add(`${extraPrefix}${currentYear}/${padded4}`);
-        variants.add(`${extraPrefix}-${currentYear}/${padded4}`);
-      }
-      variants.add(`OS-${currentYear}/${padded4}`);
-      variants.add(`OS-${currentYear}/${unpadded}`);
-      variants.add(`OS-${currentYear}-${padded4}`);
-      variants.add(`OS-${currentYear}-${unpadded}`);
-      variants.add(`OS-ATPS${currentYear}/${padded4}`);
-      variants.add(`OS-ATPS${currentYear}/${unpadded}`);
-      variants.add(`OS-ATPS-${currentYear}/${padded4}`);
-      variants.add(`OS-ATPS-${currentYear}/${unpadded}`);
-      variants.add(`OS-ATPS-${currentYear}-${padded4}`);
-      variants.add(`OS-ATPS-${currentYear}-${unpadded}`);
-      variants.add(`OS-ATPS/${currentYear}/${padded4}`);
-      variants.add(`OS-ATPS/${currentYear}/${unpadded}`);
-      variants.add(`ATPS-${currentYear}/${padded4}`);
-      variants.add(`ATPS-${currentYear}/${unpadded}`);
-      variants.add(`ATPS/${currentYear}/${padded4}`);
-      variants.add(`ATPS/${currentYear}/${unpadded}`);
-      variants.add(`AG-${currentYear}/${padded4}`);
-      variants.add(`AG-${currentYear}/${unpadded}`);
-      variants.add(`AG-${currentYear}-${padded4}`);
-      variants.add(`AG-${padded4}`);
-      variants.add(`${currentYear}/${padded4}`);
-      variants.add(`${currentYear}/${unpadded}`);
-      variants.add(`${currentYear}-${padded4}`);
-      variants.add(`${currentYear}-${unpadded}`);
-      variants.add(padded4);
-      variants.add(padded5);
-      variants.add(unpadded);
-    }
-  }
-  return Array.from(variants).filter(Boolean);
-}
-function normalizePortalCode(value) {
-  return String(value || "").trim().replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
-}
-function matchesPortalRecord(record, queryTerm, precomputedVariants) {
-  if (!record || !queryTerm || !queryTerm.trim()) return false;
-  const variants = precomputedVariants || generatePortalSearchVariants(queryTerm);
-  const variantSet = new Set(variants.map((v) => v.trim().toUpperCase()));
-  const rawUpper = queryTerm.trim().toUpperCase();
-  const rawNormalized = normalizePortalCode(rawUpper);
-  const isPureNumericQuery = /^\d+$/.test(queryTerm.trim());
-  const structuredNormalizedSet = /* @__PURE__ */ new Set();
-  if (rawNormalized) structuredNormalizedSet.add(rawNormalized);
-  for (const v of variants) {
-    const norm = normalizePortalCode(v);
-    if (!norm) continue;
-    if (!isPureNumericQuery && /^\d{1,6}$/.test(norm)) {
-      continue;
-    }
-    structuredNormalizedSet.add(norm);
-  }
-  const candidateFields = [
-    record.osNumber,
-    record.scheduleNumber,
-    record.serviceOrderNumber,
-    record.bookingNumber,
-    record.accessCode,
-    record.secureToken,
-    record.id
-  ];
-  for (const field of candidateFields) {
-    if (typeof field !== "string" && typeof field !== "number") continue;
-    const rawCandidate = String(field).trim();
-    if (!rawCandidate) continue;
-    const upperCandidate = rawCandidate.toUpperCase();
-    if (variantSet.has(upperCandidate)) return true;
-    const normCandidate = normalizePortalCode(rawCandidate);
-    if (normCandidate && structuredNormalizedSet.has(normCandidate)) return true;
-  }
-  return false;
-}
-
-// server/lib/portalLookup.ts
-function isAdminPermissionError(err) {
-  const code = err?.code;
-  const msg = String(err?.message || err || "").toUpperCase();
-  return code === 7 || code === "PERMISSION_DENIED" || msg.includes("PERMISSION_DENIED") || msg.includes("MISSING OR INSUFFICIENT PERMISSIONS") || msg.includes("COULD NOT LOAD THE DEFAULT CREDENTIALS") || msg.includes("UNAUTHENTICATED");
-}
-function chunkArray(items, size) {
-  const out = [];
-  for (let i = 0; i < items.length; i += size) {
-    out.push(items.slice(i, i + size));
-  }
-  return out;
-}
-function normalizeBookingRecord(id, bData) {
-  return {
-    ...bData,
-    id,
-    osNumber: bData.osNumber || bData.bookingNumber || `BK-${id.substring(0, 6).toUpperCase()}`,
-    clientId: bData.clientId || "",
-    clientName: bData.clientName || bData.name || "Cliente",
-    clientPhone: bData.clientPhone || bData.phone || bData.whatsapp || "",
-    device: bData.device || bData.equipment || bData.serviceType || "Equipamento",
-    defect: bData.defect || bData.description || bData.notes || "Agendamento Online",
-    observations: bData.observations || "",
-    scheduledDate: bData.scheduledDate || bData.date || (/* @__PURE__ */ new Date()).toISOString(),
-    status: bData.status || "pending",
-    accessCode: bData.accessCode || ""
-  };
-}
-async function queryCollectionByVariants(adminDb, collectionName, fields, variants) {
-  const uniqueVariants = Array.from(new Set(variants.map((v) => v.trim()).filter(Boolean)));
-  const batches = chunkArray(uniqueVariants, 30);
-  for (const field of fields) {
-    for (const batch of batches) {
-      try {
-        const snap = await adminDb.collection(collectionName).where(field, "in", batch).limit(1).get();
-        if (snap && !snap.empty) {
-          const doc2 = snap.docs[0];
-          return { id: doc2.id, data: doc2.data() || {}, ref: doc2.ref };
-        }
-      } catch (err) {
-        if (isAdminPermissionError(err)) {
-          throw err;
-        }
-        for (const v of batch) {
-          try {
-            const singleSnap = await adminDb.collection(collectionName).where(field, "==", v).limit(1).get();
-            if (singleSnap && !singleSnap.empty) {
-              const doc2 = singleSnap.docs[0];
-              return { id: doc2.id, data: doc2.data() || {}, ref: doc2.ref };
-            }
-          } catch (innerErr) {
-            if (isAdminPermissionError(innerErr)) {
-              throw innerErr;
-            }
-          }
-        }
-      }
-    }
-  }
-  const docIdCandidates = uniqueVariants.filter((v) => !v.includes("/")).slice(0, 6);
-  for (const candidateId of docIdCandidates) {
-    try {
-      const directDoc = await adminDb.collection(collectionName).doc(candidateId).get();
-      if (directDoc && directDoc.exists) {
-        return { id: directDoc.id, data: directDoc.data() || {}, ref: directDoc.ref };
-      }
-    } catch (err) {
-      if (isAdminPermissionError(err)) {
-        throw err;
-      }
-    }
-  }
-  return null;
-}
-async function scanCollectionWithNormalization(adminDb, collectionName, rawTerm, variants, limitCount) {
-  let orderedSnap = null;
-  let ranUnorderedFallback = false;
-  try {
-    orderedSnap = await adminDb.collection(collectionName).orderBy("createdAt", "desc").limit(limitCount).get();
-  } catch (err) {
-    if (isAdminPermissionError(err)) {
-      throw err;
-    }
-    try {
-      orderedSnap = await adminDb.collection(collectionName).limit(limitCount).get();
-      ranUnorderedFallback = true;
-    } catch (fallbackErr) {
-      if (isAdminPermissionError(fallbackErr)) {
-        throw fallbackErr;
-      }
-      return null;
-    }
-  }
-  if (orderedSnap && !orderedSnap.empty) {
-    for (const d of orderedSnap.docs) {
-      const data = d.data() || {};
-      if (matchesPortalRecord({ id: d.id, ...data }, rawTerm, variants)) {
-        return { id: d.id, data, ref: d.ref };
-      }
-    }
-  }
-  if (!ranUnorderedFallback) {
-    try {
-      const unorderedSnap = await adminDb.collection(collectionName).limit(limitCount).get();
-      if (unorderedSnap && !unorderedSnap.empty) {
-        for (const d of unorderedSnap.docs) {
-          const data = d.data() || {};
-          if (matchesPortalRecord({ id: d.id, ...data }, rawTerm, variants)) {
-            return { id: d.id, data, ref: d.ref };
-          }
-        }
-      }
-    } catch (fallbackErr) {
-      if (isAdminPermissionError(fallbackErr)) {
-        throw fallbackErr;
-      }
-    }
-  }
-  return null;
-}
-async function resolveLinkedOrderIfConverted(adminDb, sched) {
-  const linkedOrderId = typeof sched.data?.serviceOrderId === "string" ? sched.data.serviceOrderId.trim() : "";
-  if (linkedOrderId && !linkedOrderId.includes("/")) {
-    try {
-      const linkedSnap = await adminDb.collection("serviceOrders").doc(linkedOrderId).get();
-      if (linkedSnap && linkedSnap.exists) {
-        return {
-          foundDoc: { id: linkedSnap.id, ...linkedSnap.data() || {} },
-          docRef: linkedSnap.ref,
-          docType: "order",
-          collectionName: "serviceOrders"
-        };
-      }
-    } catch (err) {
-      if (isAdminPermissionError(err)) {
-        throw err;
-      }
-    }
-  }
-  return {
-    foundDoc: { id: sched.id, ...sched.data },
-    docRef: sched.ref,
-    docType: "schedule",
-    collectionName: "serviceSchedules"
-  };
-}
-async function lookupPortalRecordServer(adminDb, rawTerm) {
-  const cleanTerm = String(rawTerm || "").trim();
-  if (!cleanTerm) return null;
-  const variants = generatePortalSearchVariants(cleanTerm);
-  const osMatch = await queryCollectionByVariants(
-    adminDb,
-    "serviceOrders",
-    ["osNumber", "scheduleNumber", "serviceOrderNumber", "accessCode", "secureToken"],
-    variants
-  );
-  if (osMatch) {
-    return {
-      foundDoc: { id: osMatch.id, ...osMatch.data },
-      docRef: osMatch.ref,
-      docType: "order",
-      collectionName: "serviceOrders"
-    };
-  }
-  const schedMatch = await queryCollectionByVariants(
-    adminDb,
-    "serviceSchedules",
-    ["scheduleNumber", "osNumber", "serviceOrderNumber", "accessCode", "secureToken"],
-    variants
-  );
-  if (schedMatch) {
-    return await resolveLinkedOrderIfConverted(adminDb, schedMatch);
-  }
-  const bookingMatch = await queryCollectionByVariants(
-    adminDb,
-    "bookings",
-    ["bookingNumber", "osNumber", "accessCode"],
-    variants
-  );
-  if (bookingMatch) {
-    return {
-      foundDoc: normalizeBookingRecord(bookingMatch.id, bookingMatch.data),
-      docRef: bookingMatch.ref,
-      docType: "schedule",
-      collectionName: "bookings"
-    };
-  }
-  const scanOs = await scanCollectionWithNormalization(
-    adminDb,
-    "serviceOrders",
-    cleanTerm,
-    variants,
-    250
-  );
-  if (scanOs) {
-    return {
-      foundDoc: { id: scanOs.id, ...scanOs.data },
-      docRef: scanOs.ref,
-      docType: "order",
-      collectionName: "serviceOrders"
-    };
-  }
-  const scanSched = await scanCollectionWithNormalization(
-    adminDb,
-    "serviceSchedules",
-    cleanTerm,
-    variants,
-    150
-  );
-  if (scanSched) {
-    return await resolveLinkedOrderIfConverted(adminDb, scanSched);
-  }
-  const scanBook = await scanCollectionWithNormalization(
-    adminDb,
-    "bookings",
-    cleanTerm,
-    variants,
-    150
-  );
-  if (scanBook) {
-    return {
-      foundDoc: normalizeBookingRecord(scanBook.id, scanBook.data),
-      docRef: scanBook.ref,
-      docType: "schedule",
-      collectionName: "bookings"
-    };
-  }
-  return null;
-}
-async function resolvePortalClientContact(adminDb, foundDoc) {
-  let clientId = foundDoc?.clientId || null;
-  let clientPhone = foundDoc?.clientPhone || foundDoc?.phone || foundDoc?.contactPhone || foundDoc?.telefone || "";
-  let clientWhatsapp = foundDoc?.clientWhatsapp || foundDoc?.whatsapp || "";
-  let clientName = foundDoc?.clientName || foundDoc?.name || "";
-  let clientAccessPin = foundDoc?.accessPin || "";
-  if (clientId) {
-    try {
-      const clientSnap = await adminDb.collection("clients").doc(clientId).get();
-      if (clientSnap && clientSnap.exists) {
-        const cData = clientSnap.data() || {};
-        clientPhone = cData.phone || clientPhone;
-        clientWhatsapp = cData.whatsapp || clientWhatsapp;
-        clientName = cData.name || clientName;
-        clientAccessPin = cData.accessPin || clientAccessPin;
-      }
-    } catch (_) {
-    }
-  }
-  return {
-    clientId,
-    clientPhone,
-    clientWhatsapp,
-    clientName,
-    clientAccessPin
-  };
-}
-
 // server.ts
 dotenv.config();
 if (process.env.NODE_ENV === "production" && process.env.AGT_MODE === "mock") {
@@ -5508,6 +5569,25 @@ async function createApiApp() {
   app.use(express.urlencoded({ extended: true, limit: "50mb" }));
   const adminDb = getAdminFirestore();
   const adminAuth = getAdminAuth();
+  const isAgtSecretUnavailableError = (err) => {
+    const msg = String(err?.message || err || "");
+    return msg.includes("N\xE3o foi poss\xEDvel obter o segredo") || msg.includes("Falha ao obter segredo") || msg.includes("Nenhum ID de projeto Google Cloud configurado") || msg.includes("est\xE1 vazio no Google Secret Manager");
+  };
+  const respondApiError = (res, err, fallbackMessage) => {
+    if (isAdminPermissionError(err)) {
+      return res.status(503).json({
+        error: "Servidor sem permiss\xF5es de acesso ao Firestore/Auth neste ambiente.",
+        code: "ADMIN_PERMISSION_DENIED"
+      });
+    }
+    if (isAgtSecretUnavailableError(err)) {
+      return res.status(503).json({
+        error: "Segredo de assinatura/integra\xE7\xE3o AGT n\xE3o configurado ou inacess\xEDvel neste ambiente.",
+        code: "AGT_SECRET_UNAVAILABLE"
+      });
+    }
+    return res.status(500).json({ error: fallbackMessage });
+  };
   app.get("/api/health", (req, res) => {
     res.json({
       status: "ok",
@@ -5592,7 +5672,7 @@ async function createApiApp() {
     managerEmails: ["amatec.electronica@gmail.com"]
   });
   app.post("/api/portal/generate-token", async (req, res) => {
-    const { osCode, pinDigits } = req.body;
+    const { osCode, pinDigits } = req.body || {};
     if (!osCode || typeof osCode !== "string" || !osCode.trim()) {
       return res.status(400).json({ error: "C\xF3digo da OS ou Identificador do cliente \xE9 obrigat\xF3rio." });
     }
@@ -5710,13 +5790,7 @@ async function createApiApp() {
       });
     } catch (err) {
       console.error("[GenerateClientToken] Error generating token:", err);
-      if (isAdminPermissionError(err)) {
-        return res.status(503).json({
-          error: "Servidor sem permiss\xF5es de acesso ao Firestore neste ambiente de pr\xE9-visualiza\xE7\xE3o.",
-          code: "ADMIN_PERMISSION_DENIED"
-        });
-      }
-      return res.status(500).json({ error: "Erro interno ao validar dados e gerar token: " + err.message });
+      return respondApiError(res, err, "Erro interno ao validar dados e gerar token.");
     }
   });
   const portalLookupRateLimits = /* @__PURE__ */ new Map();
@@ -5764,7 +5838,7 @@ async function createApiApp() {
     if (!checkPortalRateLimit(clientIp)) {
       return res.status(429).json({ error: "Demasiadas opera\xE7\xF5es de confirma\xE7\xE3o. Aguarde 1 minuto." });
     }
-    const { scheduleId, defect, observations, clientPhone, clientEmail, address, location, pinDigits } = req.body;
+    const { scheduleId, defect, observations, clientPhone, clientEmail, address, location, pinDigits } = req.body || {};
     const authHeader = req.headers.authorization;
     if (!scheduleId || typeof scheduleId !== "string" || !scheduleId.trim()) {
       return res.status(400).json({ error: "Identificador do agendamento (scheduleId) \xE9 obrigat\xF3rio." });
@@ -5890,7 +5964,7 @@ async function createApiApp() {
       });
     } catch (err) {
       console.error("[ConfirmSchedule] Erro:", err);
-      return res.status(500).json({ error: "Erro interno ao confirmar agendamento: " + err.message });
+      return respondApiError(res, err, "Erro interno ao confirmar agendamento.");
     }
   });
   app.post("/api/portal/lookup-schedule", async (req, res) => {
@@ -5898,7 +5972,7 @@ async function createApiApp() {
     if (!checkPortalRateLimit(clientIp)) {
       return res.status(429).json({ error: "Demasiadas consultas de pesquisa. Aguarde 1 minuto." });
     }
-    const { term, pinDigits } = req.body;
+    const { term, pinDigits } = req.body || {};
     if (!term || typeof term !== "string" || !term.trim()) {
       return res.status(400).json({ error: "Termo de pesquisa (n\xFAmero da OS ou c\xF3digo de agendamento) \xE9 obrigat\xF3rio." });
     }
@@ -6005,7 +6079,7 @@ async function createApiApp() {
           code: "ADMIN_PERMISSION_DENIED"
         });
       }
-      return res.status(500).json({ error: "Erro interno na consulta: " + err.message });
+      return res.status(500).json({ error: "Erro interno na consulta." });
     }
   });
   app.post("/api/portal/schedule-request", async (req, res) => {
@@ -6045,10 +6119,10 @@ async function createApiApp() {
         return res.status(err.statusCode).json({ error: err.message, ...err.details || {} });
       }
       const msg = String(err?.message || err);
-      if (!isServiceAccountConfigured() && (msg.includes("default credentials") || msg.includes("PERMISSION_DENIED"))) {
+      if (isAdminPermissionError(err) || !isServiceAccountConfigured() && (msg.includes("default credentials") || msg.includes("PERMISSION_DENIED"))) {
         return res.status(503).json({ error: "Servidor Admin SDK sem credenciais neste ambiente.", code: "ADMIN_NOT_CONFIGURED" });
       }
-      return res.status(500).json({ error: "Erro ao submeter pedido: " + msg });
+      return res.status(500).json({ error: "Erro interno ao submeter pedido." });
     }
   });
   const clientLookupRateLimits = /* @__PURE__ */ new Map();
@@ -6066,7 +6140,7 @@ async function createApiApp() {
       } else {
         clientLookupRateLimits.set(ipKey, { count: 1, resetAt: now2 + 6e4 });
       }
-      const { phone } = req.body;
+      const { phone } = req.body || {};
       if (!phone || typeof phone !== "string") {
         return res.json({ success: true, exists: false });
       }
@@ -6119,7 +6193,7 @@ async function createApiApp() {
       });
     } catch (err) {
       console.error("[ClientLookup] Error searching client:", err);
-      return res.status(500).json({ error: "Erro ao verificar telefone, tente novamente." });
+      return respondApiError(res, err, "Erro ao verificar telefone, tente novamente.");
     }
   });
   const signatureRateLimiter = rateLimit4({
@@ -6174,6 +6248,12 @@ async function createApiApp() {
       try {
         decodedToken = await adminAuth.verifyIdToken(token);
       } catch (err) {
+        if (isAdminPermissionError(err)) {
+          return res.status(503).json({
+            error: "Admin SDK n\xE3o configurado neste ambiente.",
+            code: "ADMIN_NOT_CONFIGURED"
+          });
+        }
         return res.status(401).json({ error: "N\xE3o autorizado: Token inv\xE1lido ou expirado." });
       }
       const masterAdminEmails = (process.env.AGT_MASTER_ADMIN_EMAILS || "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
@@ -6229,6 +6309,12 @@ async function createApiApp() {
       try {
         decodedToken = await adminAuth.verifyIdToken(token);
       } catch (err) {
+        if (isAdminPermissionError(err)) {
+          return res.status(503).json({
+            error: "Admin SDK n\xE3o configurado neste ambiente.",
+            code: "ADMIN_NOT_CONFIGURED"
+          });
+        }
         return res.status(401).json({ error: "N\xE3o autorizado: Token inv\xE1lido ou expirado." });
       }
       const userEmail = (decodedToken.email || "").toLowerCase();
@@ -6270,7 +6356,7 @@ async function createApiApp() {
     requireStaffRole
   });
   app.post("/api/agt/invoice/sign", requireAgtRole(["admin", "gerente", "financeiro"]), signatureRateLimiter, async (req, res) => {
-    const { invoiceId } = req.body;
+    const { invoiceId } = req.body || {};
     if (!invoiceId || typeof invoiceId !== "string") {
       return res.status(400).json({ error: "ID da fatura (invoiceId) \xE9 obrigat\xF3rio." });
     }
@@ -6347,12 +6433,15 @@ async function createApiApp() {
       });
       res.json(signResult);
     } catch (err) {
+      if (isAdminPermissionError(err) || isAgtSecretUnavailableError(err)) {
+        return respondApiError(res, err, "Erro ao assinar fatura.");
+      }
       const status = err.statusCode || (err.message?.includes("imut\xE1vel") ? 409 : err.message?.includes("n\xE3o encontrada") ? 404 : 400);
       res.status(status).json({ error: err.message });
     }
   });
   app.post("/api/agt/invoices/sign-contingency", requireAgtRole(["admin", "gerente", "financeiro"]), signatureRateLimiter, async (req, res) => {
-    const { invoiceData } = req.body;
+    const { invoiceData } = req.body || {};
     try {
       const { sequenceNumber, invoiceNo } = await getNextSequenceNumber("FT_2026", true);
       let prevHash = "";
@@ -6408,11 +6497,14 @@ async function createApiApp() {
       });
     } catch (err) {
       console.error("Failed to sign contingency invoice:", err);
+      if (isAdminPermissionError(err) || isAgtSecretUnavailableError(err)) {
+        return respondApiError(res, err, "Erro ao assinar fatura em conting\xEAncia.");
+      }
       res.status(400).json({ error: err.message });
     }
   });
   app.post("/api/agt/offline/sync-contingency", requireAgtRole(["admin", "gerente", "financeiro"]), async (req, res) => {
-    const { contingencyInvoiceIds } = req.body;
+    const { contingencyInvoiceIds } = req.body || {};
     if (!contingencyInvoiceIds || !Array.isArray(contingencyInvoiceIds)) {
       return res.status(400).json({ error: "Missing or invalid contingencyInvoiceIds array" });
     }
@@ -6430,7 +6522,7 @@ async function createApiApp() {
       res.json(syncResult);
     } catch (err) {
       console.error("Failed to sync contingency invoices:", err);
-      res.status(500).json({ error: err.message });
+      return respondApiError(res, err, "Erro ao sincronizar faturas de conting\xEAncia.");
     }
   });
   app.get("/api/agt/saft/:period", requireAgtRole(["admin", "gerente", "financeiro"]), submissionRateLimiter, async (req, res) => {
@@ -6473,7 +6565,7 @@ async function createApiApp() {
       });
     } catch (err) {
       console.error("Failed to generate SAF-T:", err);
-      res.status(500).json({ error: err.message });
+      return respondApiError(res, err, "Erro ao gerar ficheiro SAF-T.");
     }
   });
   app.get("/api/agt/saft/:period/download", requireAgtRole(["admin", "gerente", "financeiro"]), async (req, res) => {
@@ -6489,7 +6581,7 @@ async function createApiApp() {
       res.send(saftResult.xml);
     } catch (err) {
       console.error("Failed to download SAF-T:", err);
-      res.status(500).send(err.message);
+      return respondApiError(res, err, "Erro ao descarregar ficheiro SAF-T.");
     }
   });
   app.get("/api/agt/submissions", requireAgtRole(["admin", "gerente", "financeiro"]), async (req, res) => {
@@ -6510,7 +6602,7 @@ async function createApiApp() {
         ]);
       }
       console.error("Failed to get AGT submissions:", err);
-      res.status(500).json({ error: err.message });
+      return respondApiError(res, err, "Erro ao consultar submiss\xF5es AGT.");
     }
   });
   app.post("/api/agt/submissions/:id/retry", requireAgtRole(["admin", "gerente", "financeiro"]), submissionRateLimiter, async (req, res) => {
@@ -6534,11 +6626,11 @@ async function createApiApp() {
       res.json(result);
     } catch (err) {
       console.error("Failed to retry AGT submission:", err);
-      res.status(500).json({ error: err.message });
+      return respondApiError(res, err, "Erro ao retransmitir submiss\xE3o AGT.");
     }
   });
   app.post("/api/agt/invoice/emit", requireAgtRole(["admin", "gerente", "financeiro"]), emissionRateLimiter, async (req, res) => {
-    const { invoiceData } = req.body;
+    const { invoiceData } = req.body || {};
     if (!invoiceData) {
       return res.status(400).json({ error: "Missing invoiceData payload" });
     }
@@ -6560,6 +6652,9 @@ async function createApiApp() {
       });
     } catch (err) {
       console.error("Failed to emit or transmit AGT invoice:", err);
+      if (isAdminPermissionError(err) || isAgtSecretUnavailableError(err)) {
+        return respondApiError(res, err, "Erro ao emitir fatura certificada.");
+      }
       res.status(400).json({ error: err.message });
     }
   });
@@ -6575,10 +6670,16 @@ async function createApiApp() {
     try {
       effectiveSecret = await getAgtWebhookSecret();
     } catch (err) {
-      return res.status(500).json({ error: "Seguran\xE7a AGT: AGT_WEBHOOK_SECRET n\xE3o configurado no servidor." });
+      return res.status(503).json({
+        error: "Seguran\xE7a AGT: AGT_WEBHOOK_SECRET n\xE3o configurado no servidor.",
+        code: "AGT_SECRET_UNAVAILABLE"
+      });
     }
     if (!effectiveSecret || effectiveSecret.trim() === "") {
-      return res.status(500).json({ error: "Seguran\xE7a AGT: AGT_WEBHOOK_SECRET n\xE3o configurado no servidor." });
+      return res.status(503).json({
+        error: "Seguran\xE7a AGT: AGT_WEBHOOK_SECRET n\xE3o configurado no servidor.",
+        code: "AGT_SECRET_UNAVAILABLE"
+      });
     }
     const providedToken = authHeader.split(" ")[1] || "";
     const expectedBuffer = Buffer.from(effectiveSecret);
@@ -6586,7 +6687,7 @@ async function createApiApp() {
     if (expectedBuffer.length !== providedBuffer.length || !crypto4.timingSafeEqual(expectedBuffer, providedBuffer)) {
       return res.status(401).json({ error: "Unauthorized: Invalid AGT Webhook Secret Token" });
     }
-    const { invoice } = req.body;
+    const { invoice } = req.body || {};
     if (!invoice || !invoice.hash || !invoice.invoiceNo) {
       return res.status(400).json({ error: "Invalid payload: missing invoice signature or number" });
     }
@@ -6608,11 +6709,11 @@ async function createApiApp() {
         receiptId
       });
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      return respondApiError(res, err, "Erro ao registar transmiss\xE3o do webhook AGT.");
     }
   });
   app.post("/api/bookings/evolve-to-schedule", requireStaffRole(["admin", "gerente", "atendente", "tecnico", "gestor"]), async (req, res) => {
-    const { bookingId, clientId, scheduledDate, endDate, technicianId, serviceType, observations, branchId } = req.body;
+    const { bookingId, clientId, scheduledDate, endDate, technicianId, serviceType, observations, branchId } = req.body || {};
     const operator = req.user;
     if (!bookingId || typeof bookingId !== "string" || !bookingId.trim()) {
       return res.status(400).json({ error: "Campo 'bookingId' \xE9 obrigat\xF3rio." });
@@ -6762,8 +6863,11 @@ async function createApiApp() {
         ...txResult
       });
     } catch (err) {
+      if (isAdminPermissionError(err)) {
+        return respondApiError(res, err, "Erro interno ao evoluir pedido para agendamento.");
+      }
       const code = err.statusCode || 500;
-      res.status(code).json({ error: err.message || "Erro interno ao evoluir pedido para agendamento." });
+      res.status(code).json({ error: code >= 500 ? "Erro interno ao evoluir pedido para agendamento." : err.message });
     }
   });
   const handleSchedulingError = (res, err, fallbackMessage) => {
@@ -6906,7 +7010,9 @@ async function createApiApp() {
       invoicesList.forEach((inv) => {
         const invNo = inv.invoiceNo || inv.invoiceNumber;
         if (!inv.hash || inv.hash.trim() === "" || inv.hash === "MOCK_HASH") {
-          throw new Error(`Inconformidade Fiscal AGT: A fatura ${invNo || inv.id} n\xE3o possui assinatura hash v\xE1lida e inviol\xE1vel.`);
+          const complianceErr = new Error(`Inconformidade Fiscal AGT: A fatura ${invNo || inv.id} n\xE3o possui assinatura hash v\xE1lida e inviol\xE1vel.`);
+          complianceErr.statusCode = 422;
+          throw complianceErr;
         }
         xml += `      <Invoice>
         <InvoiceNo>${invNo}</InvoiceNo>
@@ -6932,12 +7038,18 @@ async function createApiApp() {
       res.set("Content-Type", "application/xml");
       res.send(xml);
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      if (isAdminPermissionError(err)) {
+        return respondApiError(res, err, "Erro ao gerar SAF-T.");
+      }
+      if (err?.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message });
+      }
+      res.status(500).json({ error: "Erro ao gerar SAF-T." });
     }
   });
   if (process.env.AGT_MODE === "mock" && process.env.NODE_ENV !== "production") {
     app.post("/api/agt/mock-gateway/validate", (req, res) => {
-      const { xmlContent } = req.body;
+      const { xmlContent } = req.body || {};
       if (!xmlContent) {
         return res.status(400).json({ error: "Missing xmlContent to validate" });
       }
@@ -6955,7 +7067,7 @@ async function createApiApp() {
     });
   }
   app.post("/api/invoices/sign", requireStaffRole(["admin", "gerente", "financeiro", "caixa", "vendedor"]), async (req, res) => {
-    const { totalAmount, invoiceNumber } = req.body;
+    const { totalAmount, invoiceNumber } = req.body || {};
     if (!invoiceNumber) {
       return res.status(400).json({ error: "Invoice Number is required" });
     }
@@ -6969,11 +7081,11 @@ async function createApiApp() {
       });
     } catch (error) {
       console.error("Error signing invoice:", error);
-      res.status(500).json({ error: error.message });
+      return respondApiError(res, error, "Erro ao assinar fatura.");
     }
   });
   app.post("/api/invoices/generate", requireStaffRole(["admin", "gerente", "financeiro", "caixa", "vendedor"]), async (req, res) => {
-    const { invoiceData } = req.body;
+    const { invoiceData } = req.body || {};
     const operator = req.user;
     if (!invoiceData || typeof invoiceData !== "object") {
       return res.status(400).json({ error: "invoiceData \xE9 obrigat\xF3rio." });
@@ -7034,11 +7146,11 @@ async function createApiApp() {
       });
     } catch (error) {
       console.error("Error generating invoice:", error);
-      res.status(500).json({ error: error.message });
+      return respondApiError(res, error, "Erro interno ao gerar fatura.");
     }
   });
   app.post("/api/emails/send", requireStaffRole(["admin", "gerente", "financeiro", "atendente", "tecnico", "gestor", "caixa", "vendedor", "rh"]), async (req, res) => {
-    const { to, subject, html, body } = req.body;
+    const { to, subject, html, body } = req.body || {};
     const htmlContent = html || body || "";
     if (!to || !subject) {
       return res.status(400).json({ error: "Destinat\xE1rio e assunto s\xE3o obrigat\xF3rios." });
@@ -7063,11 +7175,11 @@ async function createApiApp() {
       res.json({ success: true, data });
     } catch (error) {
       console.error("Error sending email:", error);
-      res.status(500).json({ error: error.message });
+      res.status(502).json({ error: "Falha ao comunicar com o servi\xE7o de email." });
     }
   });
   app.post("/api/notifications/send", requireStaffRole(["admin", "gerente", "financeiro", "atendente", "tecnico", "gestor", "caixa", "vendedor", "rh"]), async (req, res) => {
-    const { to, phoneNumber, message, type } = req.body;
+    const { to, phoneNumber, message, type } = req.body || {};
     const recipient = to || phoneNumber;
     if (!recipient || !message) {
       return res.status(400).json({ error: "Destinat\xE1rio e mensagem s\xE3o obrigat\xF3rios." });
@@ -7083,7 +7195,7 @@ async function createApiApp() {
       res.json({ success: true });
     } catch (error) {
       console.error("Error sending WhatsApp message:", error);
-      res.status(500).json({ error: error.message });
+      res.status(502).json({ error: "Falha ao comunicar com o servi\xE7o de notifica\xE7\xF5es." });
     }
   });
   app.post("/api/webhooks/orders", async (req, res) => {
@@ -7120,7 +7232,7 @@ async function createApiApp() {
       if (incomingToken !== secretToken) {
         return res.status(401).json({ error: "N\xE3o autorizado: Token Secreto Inv\xE1lido" });
       }
-      const payload = req.body;
+      const payload = req.body || {};
       const event = payload.event || "order.created";
       const isTestReq = payload.isTestData === true || payload.isSimulated === true || req.headers["x-is-simulation"] === "true";
       const testFlags = isTestReq ? { isTestData: true, isSimulated: true } : {};
@@ -7267,6 +7379,9 @@ async function createApiApp() {
       });
     } catch (error) {
       console.error("Webhook processing error:", error);
+      if (isAdminPermissionError(error)) {
+        return respondApiError(res, error, "Erro interno no servidor.");
+      }
       try {
         const errorLog = {
           event: req.body?.event || "unknown",
@@ -7280,11 +7395,11 @@ async function createApiApp() {
       } catch (logErr) {
         console.error("Failed to log error to Firestore:", logErr);
       }
-      return res.status(500).json({ error: error.message || "Erro Interno do Servidor" });
+      return res.status(500).json({ error: "Erro interno ao processar webhook." });
     }
   });
   app.post("/api/ai/insights", requireStaffRole(["admin", "gerente", "financeiro", "atendente", "tecnico", "gestor", "caixa", "vendedor", "rh"]), async (req, res) => {
-    const { type } = req.body;
+    const { type } = req.body || {};
     const isRecruitmentAiType = type === "recruitment_cv_analysis" || type === "recruitment_job_copy" || type === "recruitment_interview_questions";
     if (!process.env.GEMINI_API_KEY) {
       if (isRecruitmentAiType) {
@@ -7505,12 +7620,29 @@ Elabore um painel de intelig\xEAncia de neg\xF3cio focado em autonomia e rentabi
       }
       res.json({ text: responseText });
     } catch (error) {
-      console.error("Error generating AI insights on backend:", error);
-      res.status(500).json({ error: error.message || "Erro ao processar intelig\xEAncia artificial no servidor." });
+      console.error("Error generating AI insights on backend:", error?.message || error);
+      const status = Number(error?.status || error?.statusCode || 0);
+      const msg = String(error?.message || "");
+      if (status === 429 || /quota|rate.?limit|resource_exhausted/i.test(msg)) {
+        return res.status(429).json({
+          error: "Limite de pedidos do servi\xE7o de IA atingido temporariamente. Tente novamente em instantes.",
+          code: "AI_RATE_LIMITED"
+        });
+      }
+      if (status >= 500 || /unavailable|timeout|overloaded|fetch failed/i.test(msg)) {
+        return res.status(503).json({
+          error: "Servi\xE7o de intelig\xEAncia artificial temporariamente indispon\xEDvel.",
+          code: "AI_UNAVAILABLE"
+        });
+      }
+      return res.status(502).json({
+        error: "N\xE3o foi poss\xEDvel obter resposta do servi\xE7o de intelig\xEAncia artificial.",
+        code: "AI_UPSTREAM_ERROR"
+      });
     }
   });
   app.post("/api/calendar/sync", async (req, res) => {
-    const { id, title, description, startTime, endTime, attendees } = req.body;
+    const { id, title, description, startTime, endTime, attendees } = req.body || {};
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
       return res.json({ success: true, simulated: true, id, message: "Simulated calendar event creation (no Google token)." });
@@ -7540,18 +7672,20 @@ Elabore um painel de intelig\xEAncia de neg\xF3cio focado em autonomia e rentabi
         body: JSON.stringify(event)
       });
       if (!googleRes.ok) {
-        const errText = await googleRes.text();
-        throw new Error(`Google Calendar API error: ${googleRes.status} ${errText}`);
+        const errText = await googleRes.text().catch(() => "");
+        console.warn("[Backend Calendar Sync] Google API status:", googleRes.status, errText.slice(0, 200));
+        const mappedStatus = googleRes.status >= 400 && googleRes.status < 500 ? googleRes.status : 502;
+        return res.status(mappedStatus).json({ success: false, error: "Falha ao sincronizar evento com o Google Calendar." });
       }
       const data = await googleRes.json();
       res.json({ success: true, eventId: data.id, ...data });
     } catch (err) {
-      console.error("[Backend Calendar Sync Error]:", err);
-      res.status(500).json({ success: false, error: err.message });
+      console.error("[Backend Calendar Sync Error]:", err?.message || err);
+      res.status(502).json({ success: false, error: "Erro de comunica\xE7\xE3o com o Google Calendar." });
     }
   });
   app.put("/api/calendar/sync", async (req, res) => {
-    const { id, title, description, startTime, endTime, eventId, attendees } = req.body;
+    const { id, title, description, startTime, endTime, eventId, attendees } = req.body || {};
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith("Bearer ") || !eventId || eventId.startsWith("simulated_")) {
       return res.json({ success: true, simulated: true, id, message: "Simulated calendar event update." });
@@ -7574,18 +7708,20 @@ Elabore um painel de intelig\xEAncia de neg\xF3cio focado em autonomia e rentabi
         body: JSON.stringify(event)
       });
       if (!googleRes.ok) {
-        const errText = await googleRes.text();
-        throw new Error(`Google Calendar API error: ${googleRes.status} ${errText}`);
+        const errText = await googleRes.text().catch(() => "");
+        console.warn("[Backend Calendar Sync Update] Google API status:", googleRes.status, errText.slice(0, 200));
+        const mappedStatus = googleRes.status >= 400 && googleRes.status < 500 ? googleRes.status : 502;
+        return res.status(mappedStatus).json({ success: false, error: "Falha ao atualizar evento no Google Calendar." });
       }
       const data = await googleRes.json();
       res.json({ success: true, eventId: data.id, ...data });
     } catch (err) {
-      console.error("[Backend Calendar Sync Update Error]:", err);
-      res.status(500).json({ success: false, error: err.message });
+      console.error("[Backend Calendar Sync Update Error]:", err?.message || err);
+      res.status(502).json({ success: false, error: "Erro de comunica\xE7\xE3o com o Google Calendar." });
     }
   });
   app.delete("/api/calendar/sync", async (req, res) => {
-    const { eventId } = req.body;
+    const { eventId } = req.body || {};
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith("Bearer ") || !eventId || eventId.startsWith("simulated_")) {
       return res.json({ success: true, simulated: true, message: "Simulated calendar event deletion." });
@@ -7599,13 +7735,15 @@ Elabore um painel de intelig\xEAncia de neg\xF3cio focado em autonomia e rentabi
         }
       });
       if (!googleRes.ok && googleRes.status !== 404) {
-        const errText = await googleRes.text();
-        throw new Error(`Google Calendar API error: ${googleRes.status} ${errText}`);
+        const errText = await googleRes.text().catch(() => "");
+        console.warn("[Backend Calendar Sync Delete] Google API status:", googleRes.status, errText.slice(0, 200));
+        const mappedStatus = googleRes.status >= 400 && googleRes.status < 500 ? googleRes.status : 502;
+        return res.status(mappedStatus).json({ success: false, error: "Falha ao remover evento no Google Calendar." });
       }
       res.json({ success: true, message: "Event deleted from Google Calendar." });
     } catch (err) {
-      console.error("[Backend Calendar Sync Delete Error]:", err);
-      res.status(500).json({ success: false, error: err.message });
+      console.error("[Backend Calendar Sync Delete Error]:", err?.message || err);
+      res.status(502).json({ success: false, error: "Erro de comunica\xE7\xE3o com o Google Calendar." });
     }
   });
   const verifyCronOrStaffBearer = async (req) => {
@@ -7631,14 +7769,37 @@ Elabore um painel de intelig\xEAncia de neg\xF3cio focado em autonomia e rentabi
       const email = (decoded.email || "").toLowerCase();
       const isMaster = email === "josuefranciscojaime@gmail.com" || email === "amatec.electronica@gmail.com";
       if (isMaster) return { ok: true };
-      const userSnap = await adminDb.collection("users").doc(decoded.uid).get();
-      const userData = userSnap.exists ? userSnap.data() : null;
-      const role = String(decoded.role || userData?.role || userData?.profile || "").toLowerCase();
+      const claimRole = String(decoded.role || "").toLowerCase();
+      if (["admin", "gerente", "financeiro", "gestor", "vendedor", "tecnico"].includes(claimRole)) {
+        return { ok: true };
+      }
+      let userData = null;
+      try {
+        const userSnap = await adminDb.collection("users").doc(decoded.uid).get();
+        userData = userSnap.exists ? userSnap.data() || null : null;
+      } catch (dbErr) {
+        if (isAdminPermissionError(dbErr)) {
+          return {
+            ok: false,
+            status: 503,
+            error: "Servidor sem permiss\xF5es de acesso ao Firestore neste ambiente."
+          };
+        }
+        return { ok: false, status: 500, error: "Erro ao validar perfil do utilizador no servidor." };
+      }
+      const role = String(userData?.role || userData?.profile || "").toLowerCase();
       if (["admin", "gerente", "financeiro", "gestor", "vendedor", "tecnico"].includes(role)) {
         return { ok: true };
       }
       return { ok: false, status: 403, error: "Acesso interdito: perfil sem permiss\xE3o de staff." };
-    } catch {
+    } catch (authErr) {
+      if (isAdminPermissionError(authErr)) {
+        return {
+          ok: false,
+          status: 503,
+          error: "Servi\xE7o de autentica\xE7\xE3o temporariamente indispon\xEDvel neste ambiente."
+        };
+      }
       return { ok: false, status: 401, error: "Token Bearer inv\xE1lido ou expirado." };
     }
   };
@@ -7657,7 +7818,7 @@ Elabore um painel de intelig\xEAncia de neg\xF3cio focado em autonomia e rentabi
       res.json({ success: true, ...result });
     } catch (err) {
       console.error("[Sync Partner Payments Error]:", err);
-      res.status(500).json({ success: false, error: err.message });
+      return respondApiError(res, err, "Erro ao sincronizar pagamentos de parceiros.");
     }
   });
   app.get("/api/connect/diagnose-credentials", async (req, res) => {
@@ -7673,7 +7834,7 @@ Elabore um painel de intelig\xEAncia de neg\xF3cio focado em autonomia e rentabi
       res.json({ success: true, diagnostic });
     } catch (err) {
       console.error("[Diagnose Credentials Error]:", err);
-      res.status(500).json({ success: false, error: err.message });
+      return respondApiError(res, err, "Erro ao diagnosticar credenciais do servidor.");
     }
   });
   app.post("/api/connect/invite-partner", async (req, res) => {
@@ -7689,6 +7850,13 @@ Elabore um painel de intelig\xEAncia de neg\xF3cio focado em autonomia e rentabi
       try {
         decodedToken = await adminAuth2.verifyIdToken(token);
       } catch (authErr) {
+        if (isAdminPermissionError(authErr)) {
+          return res.status(503).json({
+            success: false,
+            error: "Servi\xE7o de autentica\xE7\xE3o temporariamente indispon\xEDvel neste ambiente.",
+            code: "ADMIN_PERMISSION_DENIED"
+          });
+        }
         return res.status(401).json({ success: false, error: "Token de sess\xE3o inv\xE1lido ou expirado." });
       }
       const userEmail = (decodedToken.email || "").toLowerCase();
@@ -7707,7 +7875,7 @@ Elabore um painel de intelig\xEAncia de neg\xF3cio focado em autonomia e rentabi
           return res.status(403).json({ success: false, error: "Apenas membros autorizados do staff podem convidar parceiros." });
         }
       }
-      const { partnerId } = req.body;
+      const { partnerId } = req.body || {};
       if (!partnerId || typeof partnerId !== "string") {
         return res.status(400).json({ success: false, error: "Identificador do parceiro (partnerId) \xE9 obrigat\xF3rio." });
       }
@@ -7822,8 +7990,43 @@ Elabore um painel de intelig\xEAncia de neg\xF3cio focado em autonomia e rentabi
       });
     } catch (err) {
       console.error("[Invite Partner Error]:", err);
-      return res.status(500).json({ success: false, error: err.message || "Erro interno ao processar convite do parceiro." });
+      if (isAdminPermissionError(err)) {
+        return res.status(503).json({
+          success: false,
+          error: "Servidor sem permiss\xF5es de acesso ao Firestore/Auth neste ambiente.",
+          code: "ADMIN_PERMISSION_DENIED"
+        });
+      }
+      return res.status(500).json({ success: false, error: "Erro interno ao processar convite do parceiro." });
     }
+  });
+  app.use((err, _req, res, next) => {
+    if (res.headersSent) {
+      return next(err);
+    }
+    if (err?.type === "entity.parse.failed" || err instanceof SyntaxError && "body" in err) {
+      return res.status(400).json({
+        error: "Corpo JSON inv\xE1lido no pedido.",
+        code: "INVALID_JSON"
+      });
+    }
+    if (err?.type === "entity.too.large" || err?.status === 413) {
+      return res.status(413).json({
+        error: "Tamanho do pedido excede o limite permitido.",
+        code: "PAYLOAD_TOO_LARGE"
+      });
+    }
+    if (isAdminPermissionError(err)) {
+      return res.status(503).json({
+        error: "Servidor sem permiss\xF5es de acesso aos dados neste ambiente.",
+        code: "ADMIN_PERMISSION_DENIED"
+      });
+    }
+    console.error("[ExpressErrorHandler] Erro n\xE3o tratado:", err?.message || err);
+    return res.status(500).json({
+      error: "Erro interno inesperado no servidor.",
+      code: "INTERNAL_SERVER_ERROR"
+    });
   });
   return app;
 }
@@ -7883,6 +8086,9 @@ async function startServer() {
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
     const backfillClientPhoneNormalized = async () => {
+      if (!isServiceAccountConfigured()) {
+        return;
+      }
       try {
         const adminDb = getAdminFirestore();
         const clientsRef = adminDb.collection("clients");
