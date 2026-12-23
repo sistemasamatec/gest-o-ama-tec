@@ -53,7 +53,7 @@ export function PWAInstallButton({ collapsed = false, darkMode = false }: PWAIns
           >
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-base font-black uppercase tracking-tight">
-                Instalar AmaTec 365
+                Instalar Ama Tec 365
               </h3>
               <button
                 type="button"

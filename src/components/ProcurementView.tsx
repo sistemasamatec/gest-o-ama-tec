@@ -17,6 +17,7 @@ import {
 import { motion, AnimatePresence } from "motion/react";
 import { OnlinePurchasesView } from "./OnlinePurchasesView";
 
+import { LoadMoreButton } from "./LoadMoreButton";
 export function ProcurementSkeleton() {
   return (
     <div className="space-y-6 animate-pulse">
@@ -455,6 +456,9 @@ export function ProcurementView({
           </p>
         </div>
       )}
+
+      {activeTab === "suppliers" && <LoadMoreButton collection="suppliers" />}
+      {activeTab === "orders" && <LoadMoreButton collection="purchaseOrders" />}
 
       {activeTab === "suppliers" && filteredSuppliers.length === 0 && (
         <div className="text-center py-20 bg-white dark:bg-slate-800 rounded-3xl border border-dashed border-slate-200 dark:border-slate-700">

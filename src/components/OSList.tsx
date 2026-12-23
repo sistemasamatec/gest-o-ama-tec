@@ -22,6 +22,7 @@ import { Badge } from "../ui/Badge";
 import { DenseTable } from "../ui/DenseTable";
 import { useAuth } from "../contexts/AuthContext";
 
+import { LoadMoreButton } from "./LoadMoreButton";
 interface OSListProps {
   orders?: ServiceOrder[];
   clients?: Client[];
@@ -564,6 +565,7 @@ export function OSList({
             }
           ]}
         />
+        <LoadMoreButton collection="serviceOrders" />
       </Card>
     </div>
   );

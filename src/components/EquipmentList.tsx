@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Equipment } from "../types";
 
+import { LoadMoreButton } from "./LoadMoreButton";
 interface EquipmentListProps {
   equipment?: Equipment[];
   onDetail: (id: string) => void;
@@ -280,6 +281,7 @@ export function EquipmentList({
           </div>
         ))}
       </div>
+      <LoadMoreButton collection="equipment" />
     </div>
   );
 }

@@ -141,6 +141,7 @@ import markerIcon from "leaflet/dist/images/marker-icon.png";
 import markerShadow from "leaflet/dist/images/marker-shadow.png";
 import { PrivateFileLink } from "./PrivateFileLink";
 
+import { LoadMoreButton } from "./LoadMoreButton";
 // Fix Leaflet icons
 delete (L.Icon.Default.prototype as any)._getIconUrl;
 L.Icon.Default.mergeOptions({
@@ -3402,6 +3403,7 @@ export function FinanceView({
               );
             })}
           </div>
+          <LoadMoreButton collection="invoices" />
           {filteredInvoices.length === 0 && (
             <div className="w-full text-center py-12 bg-slate-50 dark:bg-slate-900/50 rounded-xl border-2 border-dashed border-slate-200 dark:border-slate-800 transition-colors mt-4">
               <FileText
