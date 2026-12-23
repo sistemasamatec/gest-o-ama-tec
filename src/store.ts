@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { PagedKey, PagedMeta, STORE_FIELD, mergeById } from './lib/pagedLists';
 import { 
   Branch, 
   StockTransfer, 
@@ -88,6 +89,13 @@ export interface AppState {
   
   invoices: Invoice[];
   setInvoices: (invoices: Invoice[]) => void;
+
+  // "Carregar mais": páginas extra, para além do limite em tempo real
+  pagedBase: Partial<Record<PagedKey, any[]>>;
+  pagedExtra: Partial<Record<PagedKey, any[]>>;
+  pagedMeta: Partial<Record<PagedKey, PagedMeta>>;
+  addPagedExtra: (key: PagedKey, items: any[]) => void;
+  setPagedMeta: (key: PagedKey, patch: Partial<PagedMeta>) => void;
   
   reports: TechnicalReport[];
   setReports: (reports: TechnicalReport[]) => void;
@@ -167,7 +175,7 @@ export const useAppStore = create<AppState>()((set) => ({
   setServiceSchedules: (serviceSchedules) => set({ serviceSchedules }),
   
   stock: [],
-  setStock: (stock) => set({ stock }),
+  setStock: (stock) => set((s) => ({ pagedBase: { ...s.pagedBase, stock: stock }, stock: mergeById(stock, s.pagedExtra.stock ?? []) })),
   
   stockMovements: [],
   setStockMovements: (stockMovements) => set({ stockMovements }),
@@ -188,16 +196,35 @@ export const useAppStore = create<AppState>()((set) => ({
   setPhysicalInventorySessions: (physicalInventorySessions) => set({ physicalInventorySessions }),
   
   orders: [],
-  setOrders: (orders) => set({ orders }),
+  setOrders: (orders) => set((s) => ({ pagedBase: { ...s.pagedBase, serviceOrders: orders }, orders: mergeById(orders, s.pagedExtra.serviceOrders ?? []) })),
   
   transactions: [],
   setTransactions: (transactions) => set({ transactions }),
   
   equipment: [],
-  setEquipment: (equipment) => set({ equipment }),
+  setEquipment: (equipment) => set((s) => ({ pagedBase: { ...s.pagedBase, equipment: equipment }, equipment: mergeById(equipment, s.pagedExtra.equipment ?? []) })),
   
   invoices: [],
-  setInvoices: (invoices) => set({ invoices }),
+  pagedBase: {},
+  pagedExtra: {},
+  pagedMeta: {},
+  addPagedExtra: (key, items) =>
+    set((s) => {
+      const extra = mergeById(s.pagedExtra[key] ?? [], items);
+      const base = s.pagedBase[key] ?? [];
+      return {
+        pagedExtra: { ...s.pagedExtra, [key]: extra },
+        [STORE_FIELD[key]]: mergeById(base, extra),
+      } as Partial<AppState>;
+    }),
+  setPagedMeta: (key, patch) =>
+    set((s) => ({
+      pagedMeta: {
+        ...s.pagedMeta,
+        [key]: { loading: false, exhausted: false, ...(s.pagedMeta[key] ?? {}), ...patch },
+      },
+    })),
+  setInvoices: (invoices) => set((s) => ({ pagedBase: { ...s.pagedBase, invoices: invoices }, invoices: mergeById(invoices, s.pagedExtra.invoices ?? []) })),
   
   reports: [],
   setReports: (reports) => set({ reports }),
@@ -218,10 +245,10 @@ export const useAppStore = create<AppState>()((set) => ({
   setUsers: (users) => set({ users }),
   
   suppliers: [],
-  setSuppliers: (suppliers) => set({ suppliers }),
+  setSuppliers: (suppliers) => set((s) => ({ pagedBase: { ...s.pagedBase, suppliers: suppliers }, suppliers: mergeById(suppliers, s.pagedExtra.suppliers ?? []) })),
   
   purchaseOrders: [],
-  setPurchaseOrders: (purchaseOrders) => set({ purchaseOrders }),
+  setPurchaseOrders: (purchaseOrders) => set((s) => ({ pagedBase: { ...s.pagedBase, purchaseOrders: purchaseOrders }, purchaseOrders: mergeById(purchaseOrders, s.pagedExtra.purchaseOrders ?? []) })),
   
   auditLogs: [],
   setAuditLogs: (auditLogs) => set({ auditLogs }),

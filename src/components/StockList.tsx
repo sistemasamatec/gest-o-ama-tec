@@ -35,6 +35,7 @@ import {
   StockRequisitionsPanel,
 } from "./stock/StockIntelligencePanels";
 
+import { LoadMoreButton } from "./LoadMoreButton";
 interface StockListProps {
   stock?: StockItem[];
   stockMovements?: StockMovement[];
@@ -562,6 +563,7 @@ export function StockList({
           );
         })}
       </div>
+      <LoadMoreButton collection="stock" />
       </>
       )}
     </div>
