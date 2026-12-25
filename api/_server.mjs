@@ -1773,7 +1773,7 @@ function buildSanitizedPortalScheduleView(schedule, employees = [], companyInfo)
     companyContact: {
       name: companyInfo?.name || "Ama Tec",
       phone: companyInfo?.phone || "+244 922 018 397",
-      email: companyInfo?.email || "geral@amatec.ao",
+      email: companyInfo?.email || "amatec.electronica@gmail.com",
       address: companyInfo?.address || "Luanda, Angola"
     },
     canRequestChange: !isTerminal,
