@@ -814,7 +814,7 @@ var ALLOWED_CONTENT_TYPES = [
   "application/msword",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 ];
-var STAFF_ROLES = ["admin", "gerente", "gestor", "financeiro", "atendente", "tecnico", "caixa", "rh"];
+var STAFF_ROLES = ["admin", "gerente", "gestor", "financeiro", "atendente", "tecnico", "caixa", "vendedor", "rh"];
 var PREFIX_RULES = [
   { prefix: "backups/", roles: ["admin", "gerente"] },
   { prefix: "system_themes/", roles: ["admin", "gerente"] },
