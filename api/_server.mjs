@@ -2103,7 +2103,7 @@ function generateScheduleCode(seqOrExisting = [], year = (/* @__PURE__ */ new Da
 // src/utils/rbac.ts
 var normalizeRole = (role) => {
   if (typeof role !== "string") return void 0;
-  const cleaned = role.trim().toLowerCase();
+  const cleaned = role.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   const valid = [
     "admin",
     "gerente",
@@ -2120,7 +2120,7 @@ var normalizeRole = (role) => {
 };
 var hasPermission = (user, action) => {
   if (!user) return false;
-  const r = normalizeRole(user.role || user.perfil || user.funcao);
+  const r = normalizeRole(user.role || user.perfil || user.funcao || user.profile);
   if (!r || r === "pending") return false;
   if (r === "admin") return true;
   switch (action) {
