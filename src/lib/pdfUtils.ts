@@ -268,7 +268,7 @@ export const handleDownloadInvoicePDF = async (
   doc.setTextColor(71, 85, 105); // Slate 600
   doc.text(`NIF: ${renderCompanyInfo.nif}`, 20, 45);
   doc.text(`Tel: ${getCompanyPhoneDisplay(renderCompanyInfo)}`, 20, 49);
-  doc.text(`Email: ${renderCompanyInfo.email} | Web: ${renderCompanyInfo.website || 'amatec.ao'}`, 20, 53);
+  doc.text(`Email: ${renderCompanyInfo.email}${renderCompanyInfo.website ? ` | Web: ${renderCompanyInfo.website}` : ''}`, 20, 53);
   doc.text(`Endereço: ${renderCompanyInfo.address}`, 20, 57, { maxWidth: 105 });
 
   // Client Info (Right aligned)
@@ -583,7 +583,7 @@ export const handleDownloadServiceOrderPDF = async (
     doc.setFontSize(8);
     doc.setTextColor(secondaryColor[0], secondaryColor[1], secondaryColor[2]);
     doc.text(`NIF: ${comp.nif} | Tel: ${getCompanyPhoneDisplay(comp)}`, 20, 42);
-    doc.text(`Email: ${comp.email} | Web: ${comp.website || 'amatec.ao'}`, 20, 46);
+    doc.text(`Email: ${comp.email}${comp.website ? ` | Web: ${comp.website}` : ''}`, 20, 46);
     doc.text(`Endereço: ${comp.address}`, 20, 50, { maxWidth: 120 });
 
     // Client Info
@@ -846,7 +846,7 @@ export const handleDownloadTechnicalReportPDF = async (
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     doc.text(`NIF: ${comp.nif} | Tel: ${getCompanyPhoneDisplay(comp)}`, 20, 40);
-    doc.text(`Email: ${comp.email} | Web: ${comp.website || 'amatec.ao'} | Endereço: ${comp.address}`, 20, 44, { maxWidth: 140 });
+    doc.text(`Email: ${comp.email}${comp.website ? ` | Web: ${comp.website}` : ''} | Endereço: ${comp.address}`, 20, 44, { maxWidth: 140 });
 
   // Header Title
   doc.setFont("helvetica", "bold");
@@ -931,7 +931,7 @@ export const handleDownloadPayrollPDF = async (payroll: Payroll, companyInfo: Co
     doc.setTextColor(71, 85, 105); // Slate 600
     doc.text(`NIF: ${comp.nif}`, 20, 45);
     doc.text(`Tel: ${getCompanyPhoneDisplay(comp)}`, 20, 49);
-    doc.text(`Email: ${comp.email} | Web: ${comp.website || 'amatec.ao'}`, 20, 53);
+    doc.text(`Email: ${comp.email}${comp.website ? ` | Web: ${comp.website}` : ''}`, 20, 53);
     doc.text(`Endereço: ${comp.address}`, 20, 57, { maxWidth: 100 });
 
     // Receipt Title
@@ -1203,7 +1203,7 @@ export const handleDownloadExpenseReportPDF = async (expenses: Transaction[], co
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
   doc.text(`NIF: ${comp.nif} | Tel: ${getCompanyPhoneDisplay(comp)}`, 20, 40);
-  doc.text(`Email: ${comp.email} | Web: ${comp.website || 'amatec.ao'} | Endereço: ${comp.address}`, 20, 44, { maxWidth: 160 });
+  doc.text(`Email: ${comp.email}${comp.website ? ` | Web: ${comp.website}` : ''} | Endereço: ${comp.address}`, 20, 44, { maxWidth: 160 });
 
   // Title
   doc.setFont("helvetica", "bold");
@@ -1287,7 +1287,7 @@ export const generateOfficialDocumentPDF = async (
   if (compNif) doc.text(`NIF: ${compNif}`, 190, 26, { align: "right" });
   doc.text(compAddress, 190, 31, { align: "right", maxWidth: 75 });
   doc.text(`Tel: ${getCompanyPhoneDisplay(comp)}`, 190, 36, { align: "right" });
-  doc.text(`Email: ${comp.email} | Web: ${comp.website || 'amatec.ao'}`, 190, 41, { align: "right" });
+  doc.text(`Email: ${comp.email}${comp.website ? ` | Web: ${comp.website}` : ''}`, 190, 41, { align: "right" });
 
   // Divider
   doc.setDrawColor(220, 220, 220);
@@ -1403,7 +1403,7 @@ export const handleDownloadTrialBalancePDF = async (
   if (compNif) doc.text(`NIF: ${compNif}`, 277, 20, { align: "right" });
   doc.text(compAddress, 277, 25, { align: "right" });
   doc.text(`Tel: ${getCompanyPhoneDisplay(comp)}`, 277, 30, { align: "right" });
-  doc.text(`Email: ${comp.email} | Web: ${comp.website || 'amatec.ao'}`, 277, 35, { align: "right" });
+  doc.text(`Email: ${comp.email}${comp.website ? ` | Web: ${comp.website}` : ''}`, 277, 35, { align: "right" });
 
   // Divider
   doc.setDrawColor(220, 220, 220);

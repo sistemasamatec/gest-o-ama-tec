@@ -144,7 +144,7 @@ export function DocumentPreviewModal({
                       <div className="text-[11px] text-slate-500 space-y-0.5 mt-2">
                         <p><span className="font-semibold">NIF:</span> {invoice.companyNif || comp.nif}</p>
                         <p><span className="font-semibold">Tel/WhatsApp:</span> {getCompanyPhoneDisplay(comp)}</p>
-                        <p><span className="font-semibold">Email:</span> {invoice.companyEmail || comp.email} | <span className="font-semibold">Web:</span> {comp.website || "amatec.ao"}</p>
+                        <p><span className="font-semibold">Email:</span> {invoice.companyEmail || comp.email}{comp.website ? <> | <span className="font-semibold">Web:</span> {comp.website}</> : null}</p>
                         <p className="max-w-xs leading-relaxed"><span className="font-semibold">Endereço:</span> {invoice.companyAddress || comp.address}</p>
                       </div>
                     </div>
@@ -368,7 +368,7 @@ export function DocumentPreviewModal({
                       <div className="text-[11px] text-slate-500 space-y-0.5 mt-2">
                         <p><span className="font-semibold">NIF:</span> {comp.nif}</p>
                         <p><span className="font-semibold">Tel/WhatsApp:</span> {getCompanyPhoneDisplay(comp)}</p>
-                        <p><span className="font-semibold">Email:</span> {comp.email} | <span className="font-semibold">Web:</span> {comp.website || "amatec.ao"}</p>
+                        <p><span className="font-semibold">Email:</span> {comp.email}{comp.website ? <> | <span className="font-semibold">Web:</span> {comp.website}</> : null}</p>
                         <p className="max-w-xs leading-relaxed"><span className="font-semibold">Endereço:</span> {comp.address}</p>
                       </div>
                     </div>

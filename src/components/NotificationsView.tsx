@@ -229,7 +229,7 @@ export function NotificationsView({
             </label>
             <input
               type="text"
-              value="smtp.amatec.ao"
+              value="Configurado via servidor (não exposto)"
               readOnly
               className="w-full px-4 py-3 bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-2xl text-xs outline-none"
             />

@@ -1486,7 +1486,7 @@ export function PartnerPortalView({
               </p>
               <div className="flex flex-wrap items-center gap-3 pt-2">
                 <a
-                  href="mailto:suporte@amatec.ao"
+                  href="mailto:amatec.electronica@gmail.com"
                   className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs transition-colors flex items-center gap-1.5"
                 >
                   <Mail className="w-3.5 h-3.5" />

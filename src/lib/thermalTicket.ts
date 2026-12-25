@@ -31,7 +31,7 @@ export const generateThermalTicket = async (order: ServiceOrder, client: Client 
   y += 3.8;
   doc.text(`Tel: ${getCompanyPhoneDisplay(comp)}`, pageWidth / 2, y, { align: "center" });
   y += 3.8;
-  doc.text(`Email: ${comp.email} | ${comp.website || 'amatec.ao'}`, pageWidth / 2, y, { align: "center" });
+  doc.text(`Email: ${comp.email}${comp.website ? ` | ${comp.website}` : ''}`, pageWidth / 2, y, { align: "center" });
   y += 3.8;
   const addrLines = doc.splitTextToSize(comp.address, 70);
   doc.text(addrLines, pageWidth / 2, y, { align: "center" });

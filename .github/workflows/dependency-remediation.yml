@@ -26,6 +26,10 @@ jobs:
         with:
           node-version: "22"
           cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "25"
       - name: Install locked dependencies
         run: npm ci
       - name: Audit high and critical vulnerabilities
