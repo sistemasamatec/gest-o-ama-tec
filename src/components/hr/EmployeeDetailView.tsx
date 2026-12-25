@@ -415,7 +415,13 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
           {onGeneratePayroll && (
             <button
               onClick={() => onGeneratePayroll(employee.id)}
-              className="px-3.5 py-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 text-xs font-bold flex items-center gap-1.5 transition-colors"
+              disabled={employee.status === "desligado" || employee.status === "suspenso"}
+              title={
+                employee.status === "desligado" || employee.status === "suspenso"
+                  ? "Não é possível processar folha para colaborador desligado ou suspenso"
+                  : "Processar folha salarial"
+              }
+              className="px-3.5 py-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 disabled:opacity-40 disabled:cursor-not-allowed text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 text-xs font-bold flex items-center gap-1.5 transition-colors"
             >
               <Wallet size={14} /> Processar Folha
             </button>

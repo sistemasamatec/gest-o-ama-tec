@@ -1,30 +1,26 @@
 import React, { useState, useEffect } from "react";
 import { User, AlertTriangle, ShieldCheck } from "lucide-react";
-import { db, auth } from "../firebase";
-import {
-  collection,
-  query,
-  where,
-  getDocs,
-  doc,
-  setDoc,
-  serverTimestamp,
-  updateDoc,
-} from "firebase/firestore";
+import { auth } from "../firebase";
 import {
   signInWithPopup,
   GoogleAuthProvider,
 } from "firebase/auth";
-import { Invite } from "../types";
 import { motion } from "framer-motion";
 import { useSystemTheme } from "../lib/systemTheme";
 import { SystemThemeBackdrop } from "./SystemThemeBackdrop";
+
+interface InvitePreview {
+  maskedEmail: string;
+  role: string;
+  expiresAt: string;
+}
 
 export function InviteView() {
   const systemTheme = useSystemTheme();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [invite, setInvite] = useState<Invite | null>(null);
+  const [invite, setInvite] = useState<InvitePreview | null>(null);
+  const [inviteToken, setInviteToken] = useState<string>("");
 
   const [name, setName] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -41,49 +37,25 @@ export function InviteView() {
       return;
     }
 
+    setInviteToken(cleanToken);
+
     const checkInvite = async () => {
       try {
-        const q = query(collection(db, "invites"), where("token", "==", cleanToken));
-        const snapshot = await getDocs(q);
-
-        if (snapshot.empty) {
-          setError(`Convite não encontrado ou inválido. (Código: ${cleanToken})`);
+        const res = await fetch(`/api/invites/preview?token=${encodeURIComponent(cleanToken)}`);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.valid) {
+          setError(data?.error || "Convite não encontrado, inválido ou expirado.");
           setLoading(false);
           return;
         }
-
-        const inviteData = snapshot.docs[0].data() as Invite;
-        if (inviteData.status !== "pending") {
-          setError("Este convite já foi utilizado ou expirou.");
-          setLoading(false);
-          return;
-        }
-
-        if (new Date(inviteData.expiresAt) < new Date()) {
-          setError("Este convite já expirou.");
-          setLoading(false);
-          return;
-        }
-
-        setInvite(snapshot.docs[0].data() as Invite);
+        setInvite({
+          maskedEmail: data.maskedEmail,
+          role: data.role,
+          expiresAt: data.expiresAt,
+        });
       } catch (err: any) {
-        console.error("Error fetching invite:", err);
-        const errMsg = err?.message || String(err || "");
-        if (
-          errMsg.includes("Quota limit exceeded") ||
-          errMsg.includes("Quota exceeded") ||
-          errMsg.includes("quota-exceeded") ||
-          errMsg.includes("RESOURCE_EXHAUSTED") ||
-          err?.code === "resource-exhausted"
-        ) {
-          setError(
-            "O limite diário de acessos gratuitos ao servidor foi atingido (Quota Exceeded). " +
-            "A plataforma está temporariamente em modo de segurança offline. Por favor, tente novamente " +
-            "daqui a algumas horas ou contacte o administrador."
-          );
-        } else {
-          setError(`Ocorreu um erro ao validar o convite. ${err.message || ""}`);
-        }
+        console.error("Error fetching invite preview:", err);
+        setError("Ocorreu um erro de ligação ao validar o convite. Tente novamente.");
       } finally {
         setLoading(false);
       }
@@ -93,7 +65,7 @@ export function InviteView() {
   }, []);
 
   const handleGoogleAccept = async () => {
-    if (!invite) return;
+    if (!invite || !inviteToken) return;
 
     if (!name.trim()) {
       setError("Por favor, informe como quer ser chamado.");
@@ -107,35 +79,27 @@ export function InviteView() {
       const provider = new GoogleAuthProvider();
       const result = await signInWithPopup(auth, provider);
       const user = result.user;
+      const idToken = await user.getIdToken();
 
-      const uid = user.uid;
-
-      // 2. Criar ou Atualizar Perfil do Utilizador
-      await setDoc(
-        doc(db, "users", uid),
-        {
-          uid: uid,
-          name: name || user.displayName || (invite.email ? invite.email.split("@")[0] : user.email?.split("@")[0]),
-          email: user.email,
-          phone: invite.phone || "",
-          role: invite.role,
-          companyId: (invite as any).companyId || "amatec",
-          status: "active",
-          updatedAt: serverTimestamp(),
+      const res = await fetch("/api/invites/accept", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`,
         },
-        { merge: true },
-      );
-
-      // 3. Atualizar o convite
-      await updateDoc(doc(db, "invites", invite.id), {
-        status: "accepted",
-        acceptedBy: uid,
-        acceptedAt: serverTimestamp(),
+        body: JSON.stringify({
+          token: inviteToken,
+          name: name.trim(),
+        }),
       });
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || "Não foi possível aceitar o convite.");
+      }
 
       setSuccess(true);
 
-      // Mostrar feedback e redirecionar
       setTimeout(() => {
         window.location.href = "/";
       }, 3000);
@@ -238,7 +202,7 @@ export function InviteView() {
             <div className="space-y-6">
               <div className="bg-slate-50 dark:bg-slate-800 p-4 rounded-xl border border-slate-100 dark:border-slate-700 text-center">
                 <p className="text-xs text-slate-500 dark:text-slate-400 font-bold uppercase mb-1">Convite para</p>
-                <p className="font-medium text-slate-800 dark:text-slate-200">{invite.email || invite.phone}</p>
+                <p className="font-medium text-slate-800 dark:text-slate-200">{invite.maskedEmail}</p>
               </div>
 
               <div>

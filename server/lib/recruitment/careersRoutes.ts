@@ -2,9 +2,11 @@ import type { Express, Request, Response } from "express";
 import rateLimit from "express-rate-limit";
 import crypto from "crypto";
 import { Resend } from "resend";
+import { FieldValue } from "firebase-admin/firestore";
 import { uploadPrivateServerFile } from "../files/fileRoutes.ts";
 import { getNotificationChannelStatus } from "../scheduling/schedulingHandlers.ts";
 import { isAdminPermissionError } from "../portalLookup.ts";
+import { escapeHtml } from "../htmlUtils.ts";
 import {
   generateJobSlug,
   generateSequentialCode,
@@ -179,8 +181,8 @@ async function sendRecruitmentChannelMessage(params: {
           to: params.recipientEmail,
           subject: params.subject,
           html: `<div style="font-family:sans-serif;line-height:1.5;color:#0f172a;padding:16px">
-            <h2 style="margin:0 0 12px">${params.subject}</h2>
-            <p style="white-space:pre-line">${params.message}</p>
+            <h2 style="margin:0 0 12px">${escapeHtml(params.subject)}</h2>
+            <p style="white-space:pre-line">${escapeHtml(params.message)}</p>
             <hr style="border:none;border-top:1px solid #e2e8f0;margin:20px 0"/>
             <small style="color:#64748b">AMA TEC PRESTAÇÃO DE SERVIÇOS & COMÉRCIO GERAL (SU) · Recursos Humanos</small>
           </div>`,
@@ -358,9 +360,7 @@ export function registerRecruitmentRoutes(app: Express, deps: RecruitmentRoutesD
       }
 
       if (targetRef) {
-        const snap = await targetRef.get();
-        const cur = Number(snap.data()?.clicksCount) || 0;
-        await targetRef.update({ clicksCount: cur + 1, updatedAt: new Date().toISOString() });
+        await targetRef.update({ clicksCount: FieldValue.increment(1), updatedAt: new Date().toISOString() });
       }
       return res.json({ tracked: Boolean(targetRef) });
     } catch {
@@ -388,15 +388,25 @@ export function registerRecruitmentRoutes(app: Express, deps: RecruitmentRoutesD
       if (!careersEnabled) {
         return res.status(403).json({ error: "A receção de candidaturas online está temporariamente desativada." });
       }
-      const expectedToken = companyData?.webIntegration?.secretToken;
-      if (authHeader && authHeader.startsWith("Bearer ") && expectedToken) {
-        verifiedWebhookToken = authHeader.slice(7).trim() === expectedToken;
+      const expectedToken = String(process.env.WEBHOOK_ORDERS_SECRET || "").trim();
+      if (authHeader && authHeader.startsWith("Bearer ")) {
+        if (!expectedToken) {
+          return res.status(503).json({ error: "WEBHOOK_ORDERS_SECRET não configurado no servidor." });
+        }
+        const incomingBuf = Buffer.from(authHeader.slice(7).trim());
+        const expectedBuf = Buffer.from(expectedToken);
+        verifiedWebhookToken =
+          incomingBuf.length === expectedBuf.length && crypto.timingSafeEqual(incomingBuf, expectedBuf);
         if (!verifiedWebhookToken) {
           return res.status(401).json({ error: "Token de integração inválido." });
         }
       }
     } catch (cfgErr: any) {
-      console.warn("[careers/apply] aviso ao ler config:", cfgErr?.message || cfgErr);
+      console.error("[careers/apply] erro ao ler config:", cfgErr?.message || cfgErr);
+      return res.status(503).json({
+        error: "Serviço de candidaturas temporariamente indisponível ao validar configuração.",
+        code: "CONFIG_UNAVAILABLE",
+      });
     }
 
     const name = String(body.name || "").trim();
@@ -670,8 +680,7 @@ export function registerRecruitmentRoutes(app: Express, deps: RecruitmentRoutesD
           .get();
         if (!campSnap.empty) {
           const cDoc = campSnap.docs[0];
-          const curApps = Number(cDoc.data()?.applicationsCount) || 0;
-          await cDoc.ref.update({ applicationsCount: curApps + 1, updatedAt: nowIso });
+          await cDoc.ref.update({ applicationsCount: FieldValue.increment(1), updatedAt: nowIso });
         }
       }
 

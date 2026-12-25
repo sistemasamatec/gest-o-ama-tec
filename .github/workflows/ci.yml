@@ -11,14 +11,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
-      - run: npm ci
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - run: bun install --frozen-lockfile
       - name: Audit dependencies for high and critical vulnerabilities
-        run: npm audit --audit-level=high
-      - run: npm run lint
-      - run: npm run test
-      - run: npm run test:rules
-      - run: npm run build
+        run: bun audit --audit-level=high
+      - run: bun run lint
+      - run: bun run test
+      - run: bun run test:rules
+      - run: bun run build

@@ -188,9 +188,10 @@ class SyncService {
     }
   }
 
-  async encryptLocalData(data: any) {
-    const str = JSON.stringify(data);
-    return { _encrypted: btoa(unescape(encodeURIComponent(str))) };
+  async encryptLocalData(_data: any): Promise<never> {
+    throw new Error(
+      "Encriptação local real não configurada. Codificação Base64 não protege dados sensíveis.",
+    );
   }
 
   async performAutoBackup() {

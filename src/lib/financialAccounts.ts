@@ -219,8 +219,13 @@ export function getTransactionReversalDetails(
     throw new Error("Transferências internas devem ser estornadas em conjunto, pelas duas contas.");
   }
 
-  const isIncome = type === "income" || type === "receita" ||
-    (!(type === "expense" || type === "despesa") && Number(original.amount) > 0);
+  const isIncome = type === "income" || type === "receita";
+  const isExpense = type === "expense" || type === "despesa";
+  if (!isIncome && !isExpense) {
+    throw new Error(
+      `Tipo de transação inválido ou ausente ('${original.type ?? ""}'). Não é possível estornar automaticamente.`,
+    );
+  }
 
   return {
     reversalType: isIncome ? "expense" : "income",
@@ -228,6 +233,20 @@ export function getTransactionReversalDetails(
     accountBalanceDelta: isIncome ? -amount : amount,
   };
 }
+
+const resolveInternalTransferDirection = (
+  data: { type?: unknown; direction?: unknown; amount?: unknown },
+): "in" | "out" => {
+  const type = String(data.type || "").trim().toLowerCase();
+  const dir = String(data.direction || "").trim().toLowerCase();
+  if (type === "transfer_out" || type === "expense" || type === "despesa" || dir === "out") {
+    return "out";
+  }
+  if (type === "transfer_in" || type === "income" || type === "receita" || dir === "in") {
+    return "in";
+  }
+  return Number(data.amount) < 0 ? "out" : "in";
+};
 
 export interface ReverseFinancialTransactionOptions {
   reason: string;
@@ -343,6 +362,8 @@ export async function reverseFinancialTransaction(
 export async function executeInternalAccountTransfer(
   db: any,
   transferPayload: {
+    idempotencyKey?: string;
+    companyId?: string;
     sourceAccountId: string;
     sourceAccountName: string;
     destinationAccountId: string;
@@ -358,8 +379,143 @@ export async function executeInternalAccountTransfer(
   }
 ): Promise<AccountTransfer> {
   const dateStr = new Date().toISOString().split("T")[0];
-  const transferId = `trf_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
   const amt = Math.abs(transferPayload.amount);
+  const idempotencyKey = transferPayload.idempotencyKey?.trim();
+  const companyId = transferPayload.companyId || "amatec";
+
+  if (idempotencyKey) {
+    const safeKey = idempotencyKey.replace(/[^a-zA-Z0-9_-]/g, "_");
+    const transferDocRef = doc(db, "account_transfers", safeKey);
+    const sourceTxRef = doc(db, "transactions", `${safeKey}_out`);
+    const destTxRef = doc(db, "transactions", `${safeKey}_in`);
+    const sourceAccRef = doc(db, "financial_accounts", transferPayload.sourceAccountId);
+    const destAccRef = doc(db, "financial_accounts", transferPayload.destinationAccountId);
+
+    return runTransaction(db, async (tx) => {
+      const existingSnap = await tx.get(transferDocRef);
+      if (existingSnap.exists()) {
+        const existing = existingSnap.data() as Record<string, any>;
+        const matches =
+          existing.sourceAccountId === transferPayload.sourceAccountId &&
+          existing.destinationAccountId === transferPayload.destinationAccountId &&
+          Math.abs((Number(existing.amount) || 0) - amt) < 0.001 &&
+          (existing.reason || "") === (transferPayload.reason || "");
+        if (!matches) {
+          throw new Error(
+            `A chave de idempotência '${idempotencyKey}' já foi utilizada com outros dados.`,
+          );
+        }
+        return {
+          id: existingSnap.id,
+          ...(existing as Omit<AccountTransfer, "id">),
+        };
+      }
+
+      const [sourceAccSnap, destAccSnap] = await Promise.all([
+        tx.get(sourceAccRef),
+        tx.get(destAccRef),
+      ]);
+
+      const nowIso = new Date().toISOString();
+      const sourceTxData: any = {
+        companyId,
+        idempotencyKey,
+        type: "transfer_out",
+        direction: "out",
+        amount: -amt,
+        category: "Transferência Interna",
+        description: `Transferência enviada para ${transferPayload.destinationAccountName} - ${transferPayload.reason}`,
+        date: dateStr,
+        status: "completed",
+        accountId: transferPayload.sourceAccountId,
+        destinationAccountId: transferPayload.destinationAccountId,
+        transferId: safeKey,
+        isInternalTransfer: true,
+        branchId: transferPayload.branchId || null,
+        isTestData: Boolean(transferPayload.isTestData),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      const destTxData: any = {
+        companyId,
+        idempotencyKey,
+        type: "transfer_in",
+        direction: "in",
+        amount: amt,
+        category: "Transferência Interna",
+        description: `Transferência recebida de ${transferPayload.sourceAccountName} - ${transferPayload.reason}`,
+        date: dateStr,
+        status: "completed",
+        accountId: transferPayload.destinationAccountId,
+        transferId: safeKey,
+        isInternalTransfer: true,
+        branchId: transferPayload.branchId || null,
+        isTestData: Boolean(transferPayload.isTestData),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      const transferDoc: any = {
+        companyId,
+        idempotencyKey,
+        sourceAccountId: transferPayload.sourceAccountId,
+        sourceAccountName: transferPayload.sourceAccountName,
+        destinationAccountId: transferPayload.destinationAccountId,
+        destinationAccountName: transferPayload.destinationAccountName,
+        amount: amt,
+        date: dateStr,
+        reason: transferPayload.reason,
+        observations: transferPayload.observations || "",
+        attachment: transferPayload.attachment || "",
+        sourceTransactionId: sourceTxRef.id,
+        destinationTransactionId: destTxRef.id,
+        status: "completed",
+        createdBy: transferPayload.userId || "system",
+        createdByName: transferPayload.userName || "Sistema",
+        branchId: transferPayload.branchId || null,
+        isTestData: Boolean(transferPayload.isTestData),
+        createdAt: nowIso,
+      };
+
+      tx.set(sourceTxRef, sourceTxData);
+      tx.set(destTxRef, destTxData);
+      tx.set(transferDocRef, transferDoc);
+
+      const sourceCur = sourceAccSnap.exists()
+        ? Number(sourceAccSnap.data().currentBalance ?? sourceAccSnap.data().openingBalance ?? 0) || 0
+        : 0;
+      const destCur = destAccSnap.exists()
+        ? Number(destAccSnap.data().currentBalance ?? destAccSnap.data().openingBalance ?? 0) || 0
+        : 0;
+
+      tx.set(
+        sourceAccRef,
+        {
+          id: transferPayload.sourceAccountId,
+          companyId,
+          currentBalance: Math.round((sourceCur - amt) * 100) / 100,
+          updatedAt: nowIso,
+        },
+        { merge: true },
+      );
+      tx.set(
+        destAccRef,
+        {
+          id: transferPayload.destinationAccountId,
+          companyId,
+          currentBalance: Math.round((destCur + amt) * 100) / 100,
+          updatedAt: nowIso,
+        },
+        { merge: true },
+      );
+
+      return {
+        id: transferDocRef.id,
+        ...transferDoc,
+      };
+    });
+  }
+
+  const transferId = `trf_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 
   // Initialize atomic Firestore batch
   const batch = writeBatch(db);
@@ -428,14 +584,31 @@ export async function executeInternalAccountTransfer(
   };
   batch.set(transferDocRef, transferDoc);
 
-  // Commit the 3 operations atomically (all-or-nothing)
-  await batch.commit();
+  // 4. Update account balances inside the SAME atomic batch (debit source, credit destination)
+  const nowIso = new Date().toISOString();
+  const sourceAccRef = doc(collection(db, "financial_accounts"), transferPayload.sourceAccountId);
+  batch.set(
+    sourceAccRef,
+    {
+      id: transferPayload.sourceAccountId,
+      currentBalance: increment(-amt),
+      updatedAt: nowIso,
+    },
+    { merge: true }
+  );
+  const destAccRef = doc(collection(db, "financial_accounts"), transferPayload.destinationAccountId);
+  batch.set(
+    destAccRef,
+    {
+      id: transferPayload.destinationAccountId,
+      currentBalance: increment(amt),
+      updatedAt: nowIso,
+    },
+    { merge: true }
+  );
 
-  // Update account balances post-commit (debit source, credit destination)
-  await Promise.all([
-    updateFinancialAccountBalance(db, transferPayload.sourceAccountId, -amt),
-    updateFinancialAccountBalance(db, transferPayload.destinationAccountId, amt),
-  ]);
+  // Commit all 5 operations atomically (all-or-nothing)
+  await batch.commit();
 
   return {
     id: transferDocRef.id,
@@ -485,6 +658,137 @@ export async function createCashReconciliationSession(
     id: recDocRef.id,
     ...sessionData,
   };
+}
+
+/**
+ * Recovers an open cash reconciliation session by locking all matching day transactions
+ * in chunks of up to 450 operations and atomically marking the session as closed/adjusted.
+ * Re-running or running concurrently converges idempotently to the persisted result.
+ */
+export async function recoverCashReconciliationSession(
+  db: any,
+  sessionId: string,
+  user: { uid: string; displayName?: string },
+): Promise<{ recoveredTransactions: number; status: "closed" | "adjusted" }> {
+  if (!sessionId) throw new Error("ID da sessão de fecho não fornecido.");
+  const sessionRef = doc(db, "cash_reconciliations", sessionId);
+  const initialSnap = await getDoc(sessionRef);
+  if (!initialSnap.exists()) {
+    throw new Error("Sessão de fecho de caixa não encontrada.");
+  }
+
+  const initialData = initialSnap.data() as Record<string, any>;
+  if (initialData.status === "closed" || initialData.status === "adjusted") {
+    return {
+      recoveredTransactions: Number(initialData.recoveredTransactions) || 0,
+      status: initialData.status,
+    };
+  }
+
+  const accountId = initialData.accountId;
+  const closingDate = initialData.closingDate;
+  const requestedStatus: "closed" | "adjusted" =
+    initialData.requestedFinalStatus === "adjusted" ? "adjusted" : "closed";
+
+  const txQuery = query(collection(db, "transactions"), where("date", "==", closingDate));
+  const txSnap = await getDocs(txQuery);
+
+  const matchingDocs = txSnap.docs
+    .filter((d) => {
+      const data = d.data();
+      const targetAccount = data.accountId || getAccountIdForPaymentMethod(data.paymentMethod);
+      return targetAccount === accountId;
+    })
+    .sort((a, b) => a.id.localeCompare(b.id));
+
+  const nowIso = new Date().toISOString();
+  const BATCH_SIZE = 450;
+  let totalCashIncome = 0;
+  let totalCashExpenses = 0;
+  let totalTransfersIn = 0;
+  let totalTransfersOut = 0;
+
+  for (const d of matchingDocs) {
+    const data = d.data();
+    const amt = Math.abs(Number(data.amount) || 0);
+    const type = String(data.type || "").toLowerCase();
+    if (data.isInternalTransfer || type === "transfer_in" || type === "transfer_out") {
+      if (resolveInternalTransferDirection(data) === "in") totalTransfersIn += amt;
+      else totalTransfersOut += amt;
+    } else if (type === "income" || type === "receita") {
+      totalCashIncome += amt;
+    } else if (type === "expense" || type === "despesa") {
+      totalCashExpenses += amt;
+    }
+  }
+
+  for (let i = 0; i < matchingDocs.length; i += BATCH_SIZE) {
+    const chunk = matchingDocs.slice(i, i + BATCH_SIZE);
+    // Validate locks for this chunk BEFORE committing the chunk so earlier chunks
+    // stay preserved while a conflicting chunk aborts without closing the session.
+    for (const d of chunk) {
+      const data = d.data();
+      if (data.isLockedForAudit && data.reconciledSessionId && data.reconciledSessionId !== sessionId) {
+        throw new Error(
+          `O movimento '${d.id}' já está bloqueado por outra sessão de fecho ('${data.reconciledSessionId}').`,
+        );
+      }
+    }
+
+    const batch = writeBatch(db);
+    let hasWrites = false;
+    for (const d of chunk) {
+      const data = d.data();
+      if (data.reconciledSessionId === sessionId && data.isLockedForAudit === true) {
+        continue;
+      }
+      batch.update(d.ref, {
+        isLockedForAudit: true,
+        reconciledSessionId: sessionId,
+        reconciledAt: nowIso,
+      });
+      hasWrites = true;
+    }
+    if (hasWrites) {
+      await batch.commit();
+    }
+  }
+
+  return runTransaction(db, async (tx) => {
+    const freshSnap = await tx.get(sessionRef);
+    if (!freshSnap.exists()) {
+      throw new Error("Sessão de fecho de caixa não encontrada.");
+    }
+    const fresh = freshSnap.data() as Record<string, any>;
+    if (fresh.status === "closed" || fresh.status === "adjusted") {
+      return {
+        recoveredTransactions: Number(fresh.recoveredTransactions) || matchingDocs.length,
+        status: fresh.status,
+      };
+    }
+
+    const finalPatch = {
+      status: requestedStatus,
+      openingBalance: Number(fresh.openingBalance) || 0,
+      totalCashIncome,
+      totalCashExpenses,
+      totalTransfersIn,
+      totalTransfersOut,
+      updatedAt: nowIso,
+      reviewedBy: user.uid,
+      reviewedAt: nowIso,
+      recoveredAt: nowIso,
+      recoveredBy: user.displayName || user.uid,
+      recoveredByUid: user.uid,
+      recoveredTransactions: matchingDocs.length,
+    };
+
+    tx.update(sessionRef, finalPatch);
+    return {
+      recoveredTransactions: matchingDocs.length,
+      status: requestedStatus,
+    };
+  });
 }
 
 const normalizeReversalDateYmd = (raw: unknown): string => {
@@ -789,7 +1093,7 @@ export function calculateAccountBalances(
 
     const amt = Math.abs(t.amount || 0);
     if (t.isInternalTransfer || t.type === "transfer_in" || t.type === "transfer_out") {
-      if (t.type === "transfer_in" || t.amount > 0) {
+      if (resolveInternalTransferDirection(t) === "in") {
         result[targetAccount].balance += amt;
         result[targetAccount].totalTransfersIn += amt;
       } else {
@@ -843,23 +1147,32 @@ export async function reassignTransactionAccount(
     throw new Error("A conta selecionada é idêntica à conta atual da transação.");
   }
 
-  // Verificação de fecho diário de caixa / auditoria
+  // Verificação de fecho diário de caixa / auditoria e estorno
   if (txData.isLockedForAudit) {
     throw new Error("Esta transação já foi trancada para auditoria (fecho diário de caixa concluído) e não pode ter a sua conta reatribuída.");
   }
+  if (txData.reversed === true || txData.status === "cancelled" || (txData as any).status === "anulado") {
+    throw new Error("Transações estornadas ou anuladas não podem ter a sua conta reatribuída.");
+  }
 
   const amount = Math.abs(txData.amount || 0);
-  const isIncome = txData.type === "income" || txData.type === "receita" || (txData.amount && txData.amount > 0);
-  const isTransfer = txData.isInternalTransfer || txData.type === "transfer_in" || txData.type === "transfer_out";
+  const txTypeLower = String(txData.type || "").trim().toLowerCase();
+  const isIncome = txTypeLower === "income" || txTypeLower === "receita";
+  const isExpense = txTypeLower === "expense" || txTypeLower === "despesa";
+  const isTransfer = Boolean(txData.isInternalTransfer) || txTypeLower === "transfer_in" || txTypeLower === "transfer_out";
 
   // Calculate net impact of this transaction on an account balance
   let netDelta = 0;
   if (isTransfer) {
-    netDelta = (txData.type === "transfer_in" || txData.amount > 0) ? amount : -amount;
+    netDelta = resolveInternalTransferDirection(txData) === "in" ? amount : -amount;
   } else if (isIncome) {
     netDelta = amount;
-  } else {
+  } else if (isExpense) {
     netDelta = -amount;
+  } else {
+    throw new Error(
+      `Tipo de transação inválido ou ausente ('${txData.type ?? ""}'). Não é possível reatribuir a conta automaticamente.`,
+    );
   }
 
   const userName = user?.displayName || user?.email || user?.uid || "Gestor";

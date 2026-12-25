@@ -46,7 +46,7 @@ const getDefaultNameForEmail = (
 };
 
 let isSigningIn = false;
-let cachedAccessToken: string | null = typeof window !== "undefined" ? localStorage.getItem("google_access_token") : null;
+let cachedAccessToken: string | null = null;
 
 export const googleSignIn = async (useRedirect = false): Promise<{ user: FirebaseUser; accessToken: string } | null> => {
   if (isSigningIn) {
@@ -63,8 +63,11 @@ export const googleSignIn = async (useRedirect = false): Promise<{ user: Firebas
     });
 
     const inIframe = typeof window !== 'undefined' && window.self !== window.top;
-    const isMobileString = typeof navigator !== 'undefined' ? navigator.userAgent : '';
-    const isMobile = /iPhone|iPad|iPod|Android/i.test(isMobileString);
+
+    if (useRedirect && !inIframe) {
+      await signInWithRedirect(auth, provider);
+      return null;
+    }
 
     try {
       const result = await signInWithPopup(auth, provider);
@@ -73,16 +76,17 @@ export const googleSignIn = async (useRedirect = false): Promise<{ user: Firebas
         console.warn("Failed to get access token from Firebase Auth");
       } else {
         cachedAccessToken = credential.accessToken;
-        if (typeof window !== "undefined") {
-          localStorage.setItem("google_access_token", credential.accessToken);
-        }
       }
       return { user: result.user, accessToken: cachedAccessToken || "" };
     } catch (popupError: any) {
       const msg = popupError?.message || "";
       const code = popupError?.code || "";
       const isAssertion = msg.includes("Pending promise was never set") || msg.includes("INTERNAL ASSERTION FAILED");
-      const isBenign = code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request" || isAssertion;
+      const isBenign =
+        code === "auth/popup-closed-by-user" ||
+        code === "auth/cancelled-popup-request" ||
+        code === "auth/popup-blocked" ||
+        isAssertion;
 
       if (!isBenign) {
         console.warn("Popup sign-in error encountered:", code || msg);
@@ -95,6 +99,7 @@ export const googleSignIn = async (useRedirect = false): Promise<{ user: Firebas
       }
 
       if (code === "auth/popup-blocked") {
+        console.warn("Google sign-in popup was blocked by the browser.");
         const blockedErr = new Error("A janela de autenticação foi bloqueada pelo navegador. Permita pop-ups para este site ou utilize o acesso por E-mail.");
         (blockedErr as any).code = "auth/popup-blocked";
         throw blockedErr;
@@ -108,6 +113,7 @@ export const googleSignIn = async (useRedirect = false): Promise<{ user: Firebas
     if (
         code !== "auth/popup-closed-by-user" && 
         code !== "auth/cancelled-popup-request" &&
+        code !== "auth/popup-blocked" &&
         code !== "auth/network-request-failed" &&
         !msg.includes("Pending promise was never set") &&
         !msg.includes("INTERNAL ASSERTION FAILED")
@@ -121,9 +127,6 @@ export const googleSignIn = async (useRedirect = false): Promise<{ user: Firebas
 };
 
 export const getAccessToken = async (): Promise<string | null> => {
-  if (typeof window !== "undefined") {
-    cachedAccessToken = localStorage.getItem("google_access_token");
-  }
   return cachedAccessToken;
 };
 
@@ -192,9 +195,6 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           const credential = GoogleAuthProvider.credentialFromResult(result);
           if (credential?.accessToken) {
             cachedAccessToken = credential.accessToken;
-            if (typeof window !== "undefined") {
-              localStorage.setItem("google_access_token", credential.accessToken);
-            }
           }
         }
       })
@@ -348,7 +348,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             const emailToCheck = user.email || rawData.email || "";
             const masterRole = getMasterRoleForEmail(emailToCheck);
             const rawParsedRole = normalizeRole(rawData.role || rawData.perfil || rawData.funcao);
-            const initialEffectiveRole: AppUser["role"] = masterRole || rawParsedRole || "tecnico";
+            const initialEffectiveRole: AppUser["role"] = masterRole || rawParsedRole || "pending";
 
             const userData = {
               id: docSnapshot.id,
@@ -525,7 +525,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             // Auto-create doc for user or initialize profile from email/master lookup before setting state
             (async () => {
               const masterRole = getMasterRoleForEmail(user.email);
-              let userRole: AppUser["role"] = masterRole || "tecnico";
+              let userRole: AppUser["role"] = masterRole || "pending";
               let userName = getDefaultNameForEmail(user.email, user.displayName, userRole);
               let resolvedCompanyId = "amatec";
 
@@ -549,7 +549,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                 email: user.email || "",
                 role: userRole,
                 companyId: resolvedCompanyId,
-                status: "active",
+                status: masterRole || userRole !== "pending" ? "active" : "pending",
                 ...(masterRole === "admin" ? { isSuperAdmin: true } : {}),
                 createdAt: new Date().toISOString(),
                 updatedAt: new Date().toISOString(),
@@ -601,8 +601,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                       uid: user.uid,
                       name: userName,
                       email: user.email || "",
+                      role: "pending",
                       companyId: resolvedCompanyId || "amatec",
-                      status: "active",
+                      status: "pending",
                       createdAt: serverTimestamp(),
                       updatedAt: serverTimestamp(),
                     };

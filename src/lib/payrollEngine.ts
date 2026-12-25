@@ -45,6 +45,7 @@ export interface PayrollCalculationResult {
   advanceDeduction: number;
   commissionAmount: number;
   otherDiscounts: number;
+  carryOverDebt?: number;
   breakdown: PayrollCalculationBreakdown;
 }
 
@@ -148,7 +149,9 @@ export function calculatePayrollDetailed(
   const totalDiscounts = round2(
     inssEmployee + irt + absenceDeduction + lateDeduction + advanceDeduction + otherDiscounts,
   );
-  const netSalary = round2(Math.max(0, grossSalary - totalDiscounts));
+  const rawNet = round2(grossSalary - totalDiscounts);
+  const netSalary = round2(Math.max(0, rawNet));
+  const carryOverDebt = rawNet < 0 ? round2(Math.abs(rawNet)) : 0;
   const totalEmployerCost = round2(grossSalary + inssEmployer);
 
   const formulaSummary = [
@@ -185,6 +188,7 @@ export function calculatePayrollDetailed(
     taxableSalary,
     irt,
     netSalary,
+    carryOverDebt,
     inssEmployer,
     absenceDeduction,
     lateDeduction,
@@ -309,8 +313,9 @@ export function gatherEmployeeMonthInputs({
     lateMinutes,
     overtimeHours,
     workedDays,
-    isPunctual: lateDays === 0,
-    isParticipative: unjustifiedAbsentDays <= 1,
+    hasAttendanceRecords: monthAtt.length > 0,
+    isPunctual: monthAtt.length > 0 && lateDays === 0,
+    isParticipative: monthAtt.length > 0 && unjustifiedAbsentDays <= 1,
     commissionAmount,
     commissionEntryIds,
     advanceDeduction,
@@ -320,7 +325,11 @@ export function gatherEmployeeMonthInputs({
 }
 
 export function computeMonthlyFiscalSummary(payrolls: Payroll[], monthStr: string) {
-  const list = payrolls.filter((p) => p.month === monthStr);
+  const list = payrolls.filter((p) => {
+    if (p.month !== monthStr) return false;
+    const st = String(p.status || "").toLowerCase();
+    return st !== "rascunho" && st !== "anulado" && st !== "cancelled";
+  });
   return {
     month: monthStr,
     count: list.length,

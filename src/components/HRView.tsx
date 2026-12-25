@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from "react";
 import { toast } from "sonner";
 import { safeFmt } from "../lib/utils";
+import { escapeHtml } from "../lib/htmlEscape";
 import {
   Users,
   Calendar,
@@ -1425,7 +1426,9 @@ export function HRView({
           const house = 80000;
           const gross = base + food + trans + house;
           const inssEmp = gross * 0.03;
-          const irt = gross > 150000 ? (gross - 150000) * 0.13 : 0;
+          // IRT OGE 2026 (Lei n.º 14/25) — escalão simplificado de referência para benchmark
+          const taxable = Math.max(0, gross - Math.min(food, 30000) - Math.min(trans, 30000) - inssEmp);
+          const irt = taxable <= 150000 ? 0 : (taxable <= 200000 ? (taxable - 150000) * 0.16 : 8000 + (taxable - 200000) * 0.18);
           const net = gross - inssEmp - irt;
         }
         const t1 = performance.now();
@@ -1993,9 +1996,9 @@ export function HRView({
       toast.warning("Por favor, permita popups para exportar o relatório.");
       return;
     }
-    const totalGross = list.reduce((sum, p) => sum + p.baseSalary, 0);
+    const totalGross = list.reduce((sum, p) => sum + (p.grossSalary ?? p.baseSalary ?? 0), 0);
     const totalIrt = list.reduce((sum, p) => sum + (p.irt || 0), 0);
-    const totalNet = list.reduce((sum, p) => sum + p.netSalary, 0);
+    const totalNet = list.reduce((sum, p) => sum + (p.netSalary || 0), 0);
 
     printWindow.document.write(`
       <html>
@@ -2033,7 +2036,7 @@ export function HRView({
             <tbody>
               ${list.map(p => `
                 <tr>
-                  <td><strong>${p.employeeName || 'Funcionário'}</strong></td>
+                  <td><strong>${escapeHtml(p.employeeName || 'Funcionário')}</strong></td>
                   <td>Kz ${(p.baseSalary || 0).toLocaleString()}</td>
                   <td>Kz ${((p.foodSubsidy || 0) + (p.transportSubsidy || 0)).toLocaleString()}</td>
                   <td style="color: #ef4444;">Kz ${(p.inssEmployee || 0).toLocaleString()}</td>
@@ -2522,7 +2525,7 @@ export function HRView({
                                 <div class="header">
                                   <div class="company">AMA TEC, LDA</div>
                                   <div class="title">Recibo de Vencimento Simulado (AGT 2026)</div>
-                                  <div style="font-size: 12px; color: #94a3b8; margin-top: 5px;">Data de Emissão: \${new Date().toLocaleDateString()}</div>
+                                  <div style="font-size: 12px; color: #94a3b8; margin-top: 5px;">Data de Emissão: ${new Date().toLocaleDateString()}</div>
                                 </div>
                                 <div class="grid">
                                   <div class="box">
@@ -2547,44 +2550,44 @@ export function HRView({
                                   <tbody>
                                     <tr>
                                       <td>Salário Base</td>
-                                      <td>Kz \${simulatedBaseSalary.toLocaleString()}</td>
+                                      <td>Kz ${simulatedBaseSalary.toLocaleString()}</td>
                                       <td>-</td>
                                     </tr>
                                     <tr>
                                       <td>Subsídio de Alimentação</td>
-                                      <td>Kz \${simulatedFoodAllowance.toLocaleString()}</td>
+                                      <td>Kz ${simulatedFoodAllowance.toLocaleString()}</td>
                                       <td>-</td>
                                     </tr>
                                     <tr>
                                       <td>Subsídio de Transporte</td>
-                                      <td>Kz \${simulatedTransportAllowance.toLocaleString()}</td>
+                                      <td>Kz ${simulatedTransportAllowance.toLocaleString()}</td>
                                       <td>-</td>
                                     </tr>
                                     <tr>
                                       <td>Subsídio de Habitação</td>
-                                      <td>Kz \${simulatedHousingAllowance.toLocaleString()}</td>
+                                      <td>Kz ${simulatedHousingAllowance.toLocaleString()}</td>
                                       <td>-</td>
                                     </tr>
                                     <tr>
-                                      <td>Segurança Social (INSS - \${inssEmployeeRate}%)</td>
+                                      <td>Segurança Social (INSS - ${inssEmployeeRate}%)</td>
                                       <td>-</td>
-                                      <td style="color: #ef4444;">Kz \${inssEmployee.toLocaleString()}</td>
+                                      <td style="color: #ef4444;">Kz ${inssEmployee.toLocaleString()}</td>
                                     </tr>
                                     <tr>
                                       <td>Imposto de Rendimento de Trabalho (IRT - Progressivo AGT 2026)</td>
                                       <td>-</td>
-                                      <td style="color: #ef4444;">Kz \${irtCalculated.toLocaleString()}</td>
+                                      <td style="color: #ef4444;">Kz ${irtCalculated.toLocaleString()}</td>
                                     </tr>
                                     <tr class="total-row">
                                       <td>Totais Parciais</td>
-                                      <td>Kz \${grossIncome.toLocaleString()}</td>
-                                      <td style="color: #ef4444;">Kz \${(inssEmployee + irtCalculated).toLocaleString()}</td>
+                                      <td>Kz ${grossIncome.toLocaleString()}</td>
+                                      <td style="color: #ef4444;">Kz ${(inssEmployee + irtCalculated).toLocaleString()}</td>
                                     </tr>
                                   </tbody>
                                 </table>
                                 <div class="net-box">
                                   <div style="font-size: 11px; font-weight: bold; text-transform: uppercase; color: #166534; letter-spacing: 0.5px;">Vencimento Líquido a Receber</div>
-                                  <div class="net-val">Kz \${netSalarySimulated.toLocaleString()}</div>
+                                  <div class="net-val">Kz ${netSalarySimulated.toLocaleString()}</div>
                                 </div>
                                 <div style="margin-top: 25px; font-size: 11px; color: #64748b; line-height: 1.4;">
                                   <strong>Nota Fiscal / Tributária:</strong> Esta simulação foi calculada nos termos do Código do IRT de Angola (AGT 2026). O Subsídio de Alimentação e o Subsídio de Transporte gozam de isenção de tributação até ao teto legal de Kz 30,000 cada, sendo o excedente sujeito a tributação integrada com o salário base.

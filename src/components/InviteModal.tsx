@@ -24,16 +24,17 @@ export function InviteModal({ onClose, showToast }: InviteModalProps) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!email && !phone) {
-      showToast("Insira um e-mail ou telefone", "error");
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      showToast("Insira um e-mail válido para criar o convite.", "error");
       return;
     }
 
     setLoading(true);
     try {
-      const token =
-        Math.random().toString(36).substring(2, 15) +
-        Math.random().toString(36).substring(2, 15);
+      const bytes = new Uint8Array(24);
+      crypto.getRandomValues(bytes);
+      const token = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
       const inviteId = `inv_${Date.now()}`;
 
       const expiresAt = new Date();
@@ -41,8 +42,8 @@ export function InviteModal({ onClose, showToast }: InviteModalProps) {
 
       const inviteData = {
         id: inviteId,
-        email,
-        phone,
+        email: cleanEmail,
+        phone: phone.trim(),
         role,
         token,
         status: "pending",
@@ -110,7 +111,7 @@ export function InviteModal({ onClose, showToast }: InviteModalProps) {
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-2">
-                  E-mail
+                  E-mail *
                 </label>
                 <div className="relative">
                   <Mail
@@ -119,6 +120,7 @@ export function InviteModal({ onClose, showToast }: InviteModalProps) {
                   />
                   <input
                     type="email"
+                    required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="exemplo@email.com"

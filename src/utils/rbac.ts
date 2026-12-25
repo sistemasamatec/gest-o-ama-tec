@@ -64,6 +64,7 @@ export const normalizeRole = (role?: unknown): UserRole | undefined => {
     'rh',
     'atendente',
     'gestor',
+    'pending',
   ];
   return valid.includes(cleaned as UserRole) ? (cleaned as UserRole) : undefined;
 };
@@ -92,7 +93,7 @@ export const canIssueCreditNotes = (role?: UserRole | string): boolean => {
 export const hasPermission = (user: AppUser | null, action: Action): boolean => {
   if (!user) return false;
   const r = normalizeRole((user as any).role || (user as any).perfil || (user as any).funcao);
-  if (!r) return false;
+  if (!r || r === 'pending') return false;
   if (r === 'admin') return true;
 
   switch (action) {

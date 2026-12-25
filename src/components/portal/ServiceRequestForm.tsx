@@ -131,7 +131,7 @@ export function ServiceRequestForm({
         await addDoc(collection(db, "notifications"), {
           title: "Novo Pedido de Serviço",
           message: `O cliente ${nome.trim()} solicitou assistência técnica para ${categoria} (${tipoServico}).`,
-          type: "info",
+          type: "service_request",
           targetRoles: ["admin", "gerente", "tecnico"],
           targetId: reqRef.id,
           read: false,

@@ -50,10 +50,18 @@ service cloud.firestore {
     // ========================================================================
     // 2. FUNÇÕES DE ISOLAMENTO MULTI-TENANT E TESTES
     // ========================================================================
+    function isPendingUser() {
+      return isAuthenticated() && userExists() && (
+        (getUserRole() == 'pending') ||
+        ('status' in getUserData() && getUserData().status is string && getUserData().status.lower() == 'pending')
+      );
+    }
+
     function getUserCompanyId() {
       return !isAuthenticated() ? null :
              (request.auth.token != null && 'email' in request.auth.token && (request.auth.token.email == 'josuefranciscojaime@gmail.com' || request.auth.token.email == 'amatec.electronica@gmail.com') && ('email_verified' in request.auth.token && request.auth.token.email_verified == true)) ? 'amatec' :
              !userExists() ? null :
+             isPendingUser() ? null :
              (('companyId' in getUserData()) && getUserData().companyId != null && getUserData().companyId != '') ? getUserData().companyId :
              (isPortalClient() || isPartner()) ? null : 'amatec';
     }
@@ -119,11 +127,18 @@ service cloud.firestore {
     // ========================================================================
 
     match /users/{userId=**} {
-      allow read: if isAuthenticated();
+      allow read: if isAuthenticated() && (
+        request.auth.uid == userId ||
+        isManagement() ||
+        isHRManager()
+      );
       allow create: if isAuthenticated() && (
         (request.auth.uid == userId &&
-          (!('role' in request.resource.data) || request.resource.data.role == 'tecnico') &&
+          request.resource.data.get('role', 'pending') == 'pending' &&
+          request.resource.data.get('status', 'pending') == 'pending' &&
           !('profile' in request.resource.data) &&
+          !('perfil' in request.resource.data) &&
+          !('funcao' in request.resource.data) &&
           !('isSuperAdmin' in request.resource.data) &&
           (!('companyId' in request.resource.data) || request.resource.data.companyId == 'amatec')) ||
         isManagement()
@@ -168,17 +183,52 @@ service cloud.firestore {
       allow update: if isAuthenticated() && isTenantAllowed(resource.data) &&
         (!('companyId' in request.resource.data) || request.resource.data.companyId == resource.data.companyId || !('companyId' in resource.data)) &&
         (hasRole(['admin', 'gerente', 'caixa', 'financeiro', 'vendedor']) || isSuperAdmin()) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'paymentStatus', 'paidAmount', 'settledAt', 'updatedAt', 'paymentMethod', 'notes', 'paidDate', 'syncStatus',
+          'hash', 'hashControl', 'signature', 'systemEntryDate', 'convertedInvoiceId', 'convertedInvoiceNumber', 'cancellationNoteId', 'cancellationNumber', 'locked', 'isLockedForAudit', 'convertedAt', 'convertedBy', 'agtSubmissionStatus', 'agtSubmittedAt', 'agtSubmissionError',
+          'cancellationReason', 'cancelledAt', 'cancelledBy', 'cancelledByUid'
+        ]) &&
+        // Campos criptográficos e de auditoria nunca podem ser reescritos após bloqueio/assinatura
         (
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'status', 'paymentStatus', 'paidAmount', 'settledAt', 'updatedAt', 'paymentMethod', 'notes', 'paidDate', 'syncStatus',
-            'hash', 'hashControl', 'signature', 'systemEntryDate', 'convertedInvoiceId', 'convertedInvoiceNumber', 'cancellationNoteId', 'cancellationNumber', 'locked', 'isLockedForAudit', 'convertedAt', 'convertedBy', 'agtSubmissionStatus', 'agtSubmittedAt', 'agtSubmissionError',
-            'cancellationReason', 'cancelledAt', 'cancelledBy', 'cancelledByUid'
-          ])
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['hash', 'hashControl', 'signature', 'systemEntryDate']) ||
+          (
+            (!('locked' in resource.data) || resource.data.locked != true) &&
+            (!('isLockedForAudit' in resource.data) || resource.data.isLockedForAudit != true) &&
+            (!('hash' in resource.data) || resource.data.hash == null || resource.data.hash == '')
+          )
+        ) &&
+        // Bloqueios nunca podem ser revertidos (transição monotónica)
+        (resource.data.get('locked', false) != true || request.resource.data.get('locked', false) == true) &&
+        (resource.data.get('isLockedForAudit', false) != true || request.resource.data.get('isLockedForAudit', false) == true) &&
+        // Anulação de fatura bloqueada ou com hash exige gestão/financeiro e nota de anulação vinculada (apenas quando status muda)
+        (
+          !(
+            'status' in request.resource.data &&
+            request.resource.data.status in ['anulado', 'anulada', 'cancelled', 'canceled'] &&
+            request.resource.data.status != resource.data.get('status', '')
+          ) ||
+          !(
+            ('locked' in resource.data && resource.data.locked == true) ||
+            ('isLockedForAudit' in resource.data && resource.data.isLockedForAudit == true) ||
+            ('hash' in resource.data && resource.data.hash is string && resource.data.hash != '')
+          ) ||
+          (
+            (hasRole(['admin', 'gerente', 'financeiro']) || isSuperAdmin()) &&
+            (
+              ('cancellationNoteId' in request.resource.data && request.resource.data.cancellationNoteId is string && request.resource.data.cancellationNoteId != '') ||
+              ('cancellationNumber' in request.resource.data && request.resource.data.cancellationNumber is string && request.resource.data.cancellationNumber != '')
+            )
+          )
+        ) &&
+        // Anulação/nota vinculada exige gestão ou financeiro
+        (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['cancellationReason', 'cancelledAt', 'cancelledBy', 'cancelledByUid', 'cancellationNoteId', 'cancellationNumber']) ||
+          hasRole(['admin', 'gerente', 'financeiro']) || isSuperAdmin()
         );
     }
 
     match /transactions/{txId=**} {
-      allow read: if isAuthenticated() && isTenantAllowed(resource.data);
+      allow read: if isAuthenticated() && isTenantAllowed(resource.data) && isStaff();
       // Movimentos financeiros só podem ser criados por perfis com responsabilidade
       // de caixa/finanças/comercial/gestão. Técnico e atendimento não recebem
       // permissão genérica para criar movimentos diretamente no Firestore.
@@ -187,6 +237,9 @@ service cloud.firestore {
                     (hasRole(['admin', 'gerente', 'gestor', 'financeiro', 'caixa', 'vendedor']) || isSuperAdmin());
       allow update: if isAuthenticated() && isTenantAllowed(resource.data) && isTestDataWriteValid() &&
                     hasRole(['admin', 'gerente', 'financeiro', 'caixa', 'vendedor']) &&
+                    // Movimentos já estornados não podem voltar a ativo nem alterar dados de estorno
+                    (!('reversed' in resource.data) || resource.data.reversed != true ||
+                      !request.resource.data.diff(resource.data).affectedKeys().hasAny(['reversed', 'reversedAt', 'reversedBy', 'reversalTransactionId', 'reversalReason', 'status', 'accountId'])) &&
                     request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                       'status', 'reconciledAt', 'reconciledBy', 'updatedAt', 'notes',
                       'reversalTransactionId', 'reversalReason', 'reversedAt', 'reversedBy', 'reversed',
@@ -202,9 +255,10 @@ service cloud.firestore {
     match /audit_logs/{logId=**} {
       allow read: if isAuthenticated() && isTenantAllowed(resource.data) && isManagement();
       allow create: if isAuthenticated() &&
-                    (isTenantCreateAllowed(request.resource.data) || (isPortalClient() && (!('companyId' in request.resource.data) || request.resource.data.companyId == 'amatec'))) &&
-                    ('action' in request.resource.data && request.resource.data.action != '') &&
-                    ('module' in request.resource.data && request.resource.data.module != '') &&
+                    isStaff() &&
+                    isTenantCreateAllowed(request.resource.data) &&
+                    ('action' in request.resource.data && request.resource.data.action is string && request.resource.data.action != '') &&
+                    ('module' in request.resource.data && request.resource.data.module is string && request.resource.data.module != '') &&
                     ('userId' in request.resource.data && request.resource.data.userId == request.auth.uid);
       allow update, delete: if false;
     }
@@ -459,13 +513,81 @@ service cloud.firestore {
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
       );
       allow create: if canWriteTenant(request.resource.data) || (
+        // Ramo público: formulários externos e suporte (apenas papéis internos; rejeita 'client')
         request.resource.data.read == false &&
         (!('companyId' in request.resource.data) || request.resource.data.companyId == 'amatec') &&
+        ('type' in request.resource.data && request.resource.data.type is string && request.resource.data.type in [
+          'booking', 'new_booking', 'service_request', 'equipment_purchase', 'support_ticket', 'lead', 'connect_inquiry'
+        ]) &&
+        (!('targetRoles' in request.resource.data) || (
+          request.resource.data.targetRoles is list &&
+          request.resource.data.targetRoles.size() <= 5 &&
+          request.resource.data.targetRoles.hasOnly(['admin', 'gerente', 'tecnico', 'vendedor', 'financeiro'])
+        )) &&
+        (!('targetRole' in request.resource.data) || (
+          request.resource.data.targetRole is string &&
+          request.resource.data.targetRole in ['admin', 'gerente', 'tecnico', 'vendedor', 'financeiro']
+        )) &&
+        (!('title' in request.resource.data) || (request.resource.data.title is string && request.resource.data.title.size() <= 160)) &&
+        (!('message' in request.resource.data) || (request.resource.data.message is string && request.resource.data.message.size() <= 1000)) &&
+        (!('category' in request.resource.data) || (request.resource.data.category is string && request.resource.data.category.size() <= 60)) &&
+        (!('source' in request.resource.data) || (request.resource.data.source is string && request.resource.data.source.size() <= 60)) &&
+        (!('targetId' in request.resource.data) || (request.resource.data.targetId is string && request.resource.data.targetId.size() <= 120)) &&
+        (!('createdAt' in request.resource.data) || request.resource.data.createdAt is timestamp || (request.resource.data.createdAt is string && request.resource.data.createdAt.size() <= 40)) &&
         request.resource.data.keys().hasOnly([
-          'title', 'message', 'description', 'type', 'category', 'targetRole', 'targetRoles',
-          'targetId', 'osId', 'osNumber', 'clientId', 'clientName', 'paymentAmount',
-          'paymentMethod', 'originalBudget', 'suggestedBudget', 'reason', 'createdAt',
-          'read', 'source', 'companyId'
+          'title', 'message', 'type', 'category', 'targetRole', 'targetRoles',
+          'targetId', 'createdAt', 'read', 'source', 'companyId'
+        ])
+      ) || (
+        // Ramo autenticado do Portal do Cliente: comprovativo de pagamento da própria OS
+        isPortalClient() &&
+        isPortalClientOwner(request.resource.data) &&
+        request.resource.data.read == false &&
+        (!('companyId' in request.resource.data) || request.resource.data.companyId == 'amatec') &&
+        request.resource.data.type == 'payment_proof' &&
+        request.resource.data.targetRoles is list &&
+        request.resource.data.targetRoles.size() <= 3 &&
+        request.resource.data.targetRoles.hasOnly(['admin', 'gerente', 'financeiro']) &&
+        request.resource.data.paymentAmount is number &&
+        request.resource.data.paymentAmount > 0 &&
+        request.resource.data.paymentMethod is string &&
+        request.resource.data.paymentMethod.size() <= 40 &&
+        (!('title' in request.resource.data) || (request.resource.data.title is string && request.resource.data.title.size() <= 160)) &&
+        (!('description' in request.resource.data) || (request.resource.data.description is string && request.resource.data.description.size() <= 1000)) &&
+        (!('clientName' in request.resource.data) || (request.resource.data.clientName is string && request.resource.data.clientName.size() <= 160)) &&
+        (!('osId' in request.resource.data) || (request.resource.data.osId is string && request.resource.data.osId.size() <= 120)) &&
+        (!('osNumber' in request.resource.data) || (request.resource.data.osNumber is string && request.resource.data.osNumber.size() <= 80)) &&
+        (!('createdAt' in request.resource.data) || request.resource.data.createdAt is timestamp || (request.resource.data.createdAt is string && request.resource.data.createdAt.size() <= 40)) &&
+        request.resource.data.keys().hasOnly([
+          'companyId', 'title', 'description', 'type', 'osId', 'osNumber',
+          'clientId', 'clientName', 'paymentAmount', 'paymentMethod',
+          'createdAt', 'read', 'targetRoles'
+        ])
+      ) || (
+        // Ramo autenticado do Portal do Cliente: proposta de negociação de orçamento da própria OS
+        isPortalClient() &&
+        isPortalClientOwner(request.resource.data) &&
+        request.resource.data.read == false &&
+        (!('companyId' in request.resource.data) || request.resource.data.companyId == 'amatec') &&
+        request.resource.data.type == 'negotiation_proposal' &&
+        request.resource.data.targetRoles is list &&
+        request.resource.data.targetRoles.size() <= 2 &&
+        request.resource.data.targetRoles.hasOnly(['admin', 'gerente']) &&
+        request.resource.data.originalBudget is number &&
+        request.resource.data.originalBudget >= 0 &&
+        request.resource.data.suggestedBudget is number &&
+        request.resource.data.suggestedBudget >= 0 &&
+        (!('reason' in request.resource.data) || (request.resource.data.reason is string && request.resource.data.reason.size() <= 500)) &&
+        (!('title' in request.resource.data) || (request.resource.data.title is string && request.resource.data.title.size() <= 160)) &&
+        (!('description' in request.resource.data) || (request.resource.data.description is string && request.resource.data.description.size() <= 1000)) &&
+        (!('clientName' in request.resource.data) || (request.resource.data.clientName is string && request.resource.data.clientName.size() <= 160)) &&
+        (!('osId' in request.resource.data) || (request.resource.data.osId is string && request.resource.data.osId.size() <= 120)) &&
+        (!('osNumber' in request.resource.data) || (request.resource.data.osNumber is string && request.resource.data.osNumber.size() <= 80)) &&
+        (!('createdAt' in request.resource.data) || request.resource.data.createdAt is timestamp || (request.resource.data.createdAt is string && request.resource.data.createdAt.size() <= 40)) &&
+        request.resource.data.keys().hasOnly([
+          'companyId', 'title', 'description', 'type', 'osId', 'osNumber',
+          'clientId', 'clientName', 'originalBudget', 'suggestedBudget', 'reason',
+          'createdAt', 'read', 'targetRoles'
         ])
       );
       allow delete: if canReadTenant(resource.data) && isManagement();
@@ -491,11 +613,16 @@ service cloud.firestore {
     }
     match /companies/{companyId} {
       allow read: if isAuthenticated() && (resource == null || canReadTenant(resource.data) || (isPortalClient() && companyId == 'amatec'));
-      allow update: if canReadTenant(resource.data);
-      allow create: if canWriteTenant(request.resource.data);
+      allow update: if canReadTenant(resource.data) && isManagement();
+      allow create: if canWriteTenant(request.resource.data) && isManagement();
       allow delete: if canReadTenant(resource.data) && isManagement();
     }
-    match /branches/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /branches/{id=**} {
+      allow read: if canReadTenant(resource.data);
+      allow create: if canWriteTenant(request.resource.data) && isManagement();
+      allow update: if canReadTenant(resource.data) && isManagement();
+      allow delete: if canReadTenant(resource.data) && isManagement();
+    }
     match /employees/{id=**} {
       allow read: if isAuthenticated() && (resource == null || (canReadTenant(resource.data) && (isHRManager() || isFinanceOrHR() || ('userId' in resource.data && resource.data.userId == request.auth.uid))));
       allow create: if canWriteTenant(request.resource.data) && isHRManager();
@@ -556,8 +683,8 @@ service cloud.firestore {
           ? (locId == request.auth.uid || isHRManager() || isManagement())
           : (isTenantAllowed(resource.data) && (isHRManager() || isManagement() || locId == request.auth.uid || isOwnHRDoc(resource.data)))
       );
-      allow create: if canWriteTenant(request.resource.data) && (isManagement() || locId == request.auth.uid || isOwnHRDoc(request.resource.data));
-      allow update: if canReadTenant(resource.data) && (isManagement() || locId == request.auth.uid || isOwnHRDoc(resource.data));
+      allow create: if canWriteTenant(request.resource.data) && (isManagement() || locId == request.auth.uid);
+      allow update: if canReadTenant(resource.data) && (isManagement() || locId == request.auth.uid);
       allow delete: if canReadTenant(resource.data) && isManagement();
     }
     match /employee_contracts/{id=**} {
@@ -628,7 +755,7 @@ service cloud.firestore {
     }
     match /schedules/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
     match /leaveRequests/{id=**} {
-      allow read: if canReadTenant(resource.data) && (isHRManager() || isSchedulerStaff() || isOwnHRDoc(resource.data));
+      allow read: if canReadTenant(resource.data) && (isHRManager() || isOwnHRDoc(resource.data));
       allow create: if canWriteTenant(request.resource.data) && (isHRManager() || isOwnHRDoc(request.resource.data));
       allow update: if canReadTenant(resource.data) && (
         isHRManager() ||
@@ -796,7 +923,9 @@ service cloud.firestore {
       );
       allow delete: if canReadTenant(resource.data) && isManagement();
     }
-    match /invites/{id=**} { allow read, update: if canReadTenant(resource.data); allow create: if canWriteTenant(request.resource.data); allow delete: if canReadTenant(resource.data) && isManagement(); }
+    match /invites/{id=**} {
+      allow read, create, update, delete: if isAuthenticated() && isManagement();
+    }
     match /connect_partners/{partnerId} {
       allow read: if canReadTenant(resource.data) || (
         isPartner() &&
@@ -858,7 +987,11 @@ service cloud.firestore {
       allow update: if canReadTenant(resource.data) || (
         resource.data != null &&
         resource.data.status == 'ativa' &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['impressionsCount', 'clicksCount'])
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['impressionsCount', 'clicksCount']) &&
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['impressionsCount']) ||
+          (request.resource.data.impressionsCount is int && request.resource.data.impressionsCount == (('impressionsCount' in resource.data && resource.data.impressionsCount is int) ? resource.data.impressionsCount + 1 : 1))) &&
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['clicksCount']) ||
+          (request.resource.data.clicksCount is int && request.resource.data.clicksCount == (('clicksCount' in resource.data && resource.data.clicksCount is int) ? resource.data.clicksCount + 1 : 1)))
       );
       allow create: if canWriteTenant(request.resource.data);
       allow delete: if canReadTenant(resource.data) && isManagement();
@@ -1002,7 +1135,7 @@ service cloud.firestore {
 
     match /commission_entries/{entryId} {
       allow read: if canReadTenant(resource.data) &&
-                     (isFinanceOrHR() || isHRManager() || hasRole(['tecnico']) || isOwnHRDoc(resource.data));
+                     (isFinanceOrHR() || isHRManager() || isOwnHRDoc(resource.data));
       allow create: if canWriteTenant(request.resource.data) && isTestDataWriteValid() &&
                        (hasRole(['admin', 'gerente', 'rh', 'financeiro']) || isSuperAdmin());
       allow update: if canReadTenant(resource.data) && isTestDataWriteValid() &&
@@ -1052,7 +1185,10 @@ service cloud.firestore {
                        isTestDataWriteValid() &&
                        (!('companyId' in resource.data) || request.resource.data.companyId == resource.data.companyId) &&
                        (hasRole(['admin', 'gerente', 'financeiro']) || isSuperAdmin()) &&
+                       resource.data.status != 'anulado' &&
                        isValidSupplierInvoiceWrite(request.resource.data) &&
+                       request.resource.data.remainingBalance >= (request.resource.data.netPayableToSupplier - request.resource.data.paidAmount - 0.05) &&
+                       request.resource.data.remainingBalance <= (request.resource.data.netPayableToSupplier - request.resource.data.paidAmount + 0.05) &&
                        request.resource.data.status in ['pendente', 'pago_parcial', 'pago', 'anulado'];
       allow delete: if false;
     }
@@ -1160,6 +1296,7 @@ service cloud.firestore {
                        isTestDataWriteValid() &&
                        (!('companyId' in resource.data) || request.resource.data.companyId == resource.data.companyId) &&
                        (hasRole(['admin', 'gerente', 'financeiro']) || isSuperAdmin()) &&
+                       (resource.data.sourceType != 'year_end_closing' || isManagement()) &&
                        resource.data.status == 'posted' &&
                        request.resource.data.status == 'anulado' &&
                        request.resource.data.diff(resource.data).affectedKeys().hasOnly([

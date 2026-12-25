@@ -1150,8 +1150,8 @@ export interface Payroll {
 export type DashboardWidget = 'motivational' | 'stats' | 'chart' | 'annual_chart' | 'alerts' | 'health';
 
 // Remove "superadmin" from UserRole
-export type UserRole = 'admin' | 'gerente' | 'caixa' | 'tecnico' | 'vendedor' | 'financeiro' | 'rh' | 'atendente' | 'gestor';
-export type UserStatus = 'active' | 'inactive';
+export type UserRole = 'admin' | 'gerente' | 'caixa' | 'tecnico' | 'vendedor' | 'financeiro' | 'rh' | 'atendente' | 'gestor' | 'pending';
+export type UserStatus = 'active' | 'inactive' | 'pending';
 
 export interface Invite {
   id: string;

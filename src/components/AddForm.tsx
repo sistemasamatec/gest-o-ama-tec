@@ -3624,10 +3624,14 @@ export function AddForm({
                   >
                     <option value="admin">Administrador</option>
                     <option value="gerente">Gerente</option>
+                    <option value="gestor">Gestor</option>
                     <option value="tecnico">Técnico</option>
                     <option value="vendedor">Vendedor</option>
+                    <option value="caixa">Caixa</option>
+                    <option value="atendente">Atendente</option>
                     <option value="financeiro">Financeiro</option>
                     <option value="rh">Recursos Humanos</option>
+                    <option value="pending">Pendente (Sem Acesso)</option>
                   </select>
                 </div>
                 <div className="space-y-1">
@@ -3642,6 +3646,7 @@ export function AddForm({
                     value={formData.status || "active"}
                   >
                     <option value="active">Activo</option>
+                    <option value="pending">Pendente de Aprovação</option>
                     <option value="inactive">Inativo</option>
                   </select>
                 </div>

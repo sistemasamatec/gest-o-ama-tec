@@ -29,7 +29,20 @@ function createMockAdminDb(seed: Record<string, Record<string, any>> = {}) {
       };
     },
     async update(patch: Record<string, any>) {
-      ensureCol(colName)[id] = { ...(ensureCol(colName)[id] || {}), ...patch };
+      const current = { ...(ensureCol(colName)[id] || {}) };
+      for (const [key, value] of Object.entries(patch)) {
+        if (
+          value &&
+          typeof value === "object" &&
+          value.constructor?.name === "NumericIncrementTransform" &&
+          typeof value.operand === "number"
+        ) {
+          current[key] = (typeof current[key] === "number" ? current[key] : 0) + value.operand;
+        } else {
+          current[key] = value;
+        }
+      }
+      ensureCol(colName)[id] = current;
     },
     async set(data: Record<string, any>, opts?: { merge?: boolean }) {
       ensureCol(colName)[id] = opts?.merge

@@ -9,7 +9,7 @@ const escapeXml = (val: unknown): string =>
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&apos;");
 
-const AGT_DOC_CODES = new Set(["FT", "FR", "NC", "ND", "PP", "RC"]);
+const AGT_DOC_CODES = new Set(["FT", "FR", "NC", "ND", "PP", "RC", "CI"]);
 
 const resolveInvoiceTypeCode = (inv: any): string => {
   const candidates = [inv?.invoiceType, inv?.type, inv?.documentType];
@@ -18,6 +18,7 @@ const resolveInvoiceTypeCode = (inv: any): string => {
     if (AGT_DOC_CODES.has(upper)) return upper;
   }
   const combined = candidates.map((c) => String(c || "").trim().toLowerCase()).join(" ");
+  if (combined.includes("cancelamento interno") || combined.includes("cancelamento")) return "CI";
   if (combined.includes("proforma") || combined.includes("pro forma")) return "PP";
   if (combined.includes("recibo") && !combined.includes("fatura")) return "RC";
   if (combined.includes("crédito") || combined.includes("credito")) return "NC";
@@ -27,10 +28,19 @@ const resolveInvoiceTypeCode = (inv: any): string => {
 };
 
 export function generateSAFT(invoices: any[], customers: any[], companySettings: any, startDate?: string, endDate?: string) {
-  const normalizedInvoices = (invoices || []).map((inv) => ({
-    ...inv,
-    invoiceType: resolveInvoiceTypeCode(inv),
-  }));
+  const normalizedInvoices = (invoices || [])
+    .filter((inv) => {
+      if (!inv) return false;
+      if (String(inv.status || "").toLowerCase() === "rascunho") return false;
+      const invDate = String(inv.date || inv.systemEntryDate || "").slice(0, 10);
+      if (startDate && invDate && invDate < startDate.slice(0, 10)) return false;
+      if (endDate && invDate && invDate > endDate.slice(0, 10)) return false;
+      return true;
+    })
+    .map((inv) => ({
+      ...inv,
+      invoiceType: resolveInvoiceTypeCode(inv),
+    }));
 
   // 1. SEPARAÇÃO ESTRITA DE DOCUMENTOS (Exclusão do CI)
   // SalesInvoices: Documentos de Venda e Estornos
@@ -157,7 +167,8 @@ export function generateSAFT(invoices: any[], customers: any[], companySettings:
       const rawRate = Number(item.taxRate || 0);
       const isExempt = rawRate === 0;
       const taxCode = isExempt ? 'ISE' : rawRate === 7 ? 'RED' : 'NOR';
-      const lineTotal = (Number(item.quantity || 1) * Number(item.price || 0)).toFixed(2);
+      const discount = Math.max(0, Number(item.discount || 0));
+      const lineTotal = Math.max(0, Number(item.quantity || 1) * Number(item.price || 0) - discount).toFixed(2);
       
       return `
       <Line>
@@ -181,7 +192,7 @@ export function generateSAFT(invoices: any[], customers: any[], companySettings:
         ${isExempt ? `
         <TaxExemptionReason>${escapeXml(item.exemptionReason || 'Isento nos termos da lei')}</TaxExemptionReason>
         <TaxExemptionCode>${escapeXml(item.exemptionCode || 'M02')}</TaxExemptionCode>` : ''}
-        <SettlementAmount>0.00</SettlementAmount>
+        <SettlementAmount>${discount.toFixed(2)}</SettlementAmount>
       </Line>`;
     }).join('');
   };
@@ -281,7 +292,7 @@ export function generateSAFT(invoices: any[], customers: any[], companySettings:
   const headerFiscalYear = /^\d{4}/.test(headerStartDate) ? headerStartDate.slice(0, 4) : String(now.getFullYear());
 
   // 6. BUILD FINAL DO FICHEIRO XSD AO_1.01_01
-  const xml = `<?xml version="1.0" encoding="Windows-1252"?>
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <AuditFile xmlns="urn:OECD:StandardAuditFile-Tax:AO_1.01_01">
   <Header>
     <AuditFileVersion>1.01_01</AuditFileVersion>

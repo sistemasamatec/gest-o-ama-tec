@@ -194,7 +194,7 @@ export function PublicConnectPage({ onBack, darkMode = false }: PublicConnectPag
         await addDoc(collection(db, "notifications"), {
           title: "Novo Lead no Ama Tec 365",
           message: `O visitante ${nome.trim()} solicitou o serviço (${categoryObj?.label}) em ${localizacao.trim()}.`,
-          type: "info",
+          type: "connect_inquiry",
           targetRoles: ["admin", "gerente", "vendedor"],
           createdAt: new Date().toISOString(),
           read: false,

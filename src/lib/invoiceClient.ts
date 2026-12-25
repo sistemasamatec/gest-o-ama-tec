@@ -120,44 +120,9 @@ export async function emitInvoiceClient(
       // Update Local Dexie database cache
       await dexieDb.invoices.put({ ...invoiceData, id: docRef.id });
 
-      // Simulate AGT Webhook transmission
-      let receiptId = undefined;
-      try {
-        const webhookResponse = await fetch("/api/agt/webhook/transmit", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": "Bearer agt_webhook_secure_token_2026"
-          },
-          body: JSON.stringify({
-            event: "invoice.certified",
-            invoice: {
-              invoiceNo: invoiceData.invoiceNo,
-              totalAmount: invoiceData.totalAmount,
-              taxAmount: invoiceData.taxAmount || 0,
-              exemptionCode: invoiceData.exemptionCode || "",
-              exemptionReason: invoiceData.exemptionReason || "",
-              hash: invoiceData.hash,
-              hashControl: invoiceData.hashControl,
-              date: invoiceData.date,
-              clientName: invoiceData.clientName,
-              companyNif: invoiceData.companyNif,
-              items: invoiceData.items
-            }
-          })
-        });
-        
-        if (webhookResponse.ok) {
-          const resBody = await webhookResponse.json();
-          receiptId = resBody.receiptId;
-          
-          // Store receiptId on local record
-          invoiceData.receiptId = receiptId;
-          await dexieDb.invoices.put(invoiceData);
-        }
-      } catch (webhookErr) {
-        console.warn("Simulated webhook transmission failed in background", webhookErr);
-      }
+      // Webhook server-to-server AGT não deve ser chamado com segredo hardcoded no cliente.
+      // A submissão oficial ocorre exclusivamente no servidor autenticado.
+      const receiptId = undefined;
 
       return {
         success: true,

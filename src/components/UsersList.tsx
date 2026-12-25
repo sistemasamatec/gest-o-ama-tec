@@ -184,6 +184,8 @@ export function UsersList({
         return "bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400";
       case "vendedor":
         return "bg-emerald-100 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400";
+      case "pending":
+        return "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300";
       default:
         return "bg-slate-100 text-slate-600 dark:bg-slate-900/30 dark:text-slate-400";
     }
@@ -523,10 +525,20 @@ export function UsersList({
                   </span>
                   <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-900/50 px-2 py-1 rounded-lg">
                     <span
-                      className={`w-1.5 h-1.5 rounded-full ${user.status === "active" ? "bg-emerald-500" : "bg-red-500"}`}
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        user.status === "active"
+                          ? "bg-emerald-500"
+                          : user.status === "pending"
+                            ? "bg-amber-500"
+                            : "bg-red-500"
+                      }`}
                     />
                     <span className="text-[9px] font-bold text-slate-500 uppercase tracking-widest">
-                      {user.status === "active" ? "Ativo" : "Inativo"}
+                      {user.status === "active"
+                        ? "Ativo"
+                        : user.status === "pending"
+                          ? "Pendente"
+                          : "Inativo"}
                     </span>
                   </div>
                 </div>

@@ -537,7 +537,7 @@ export function detectPeriodRentExpenses(
       desc.includes("renda") ||
       desc.includes("aluguer")
     ) {
-      total += Number(t.amount) || 0;
+      total += Math.abs(Number(t.amount) || 0);
     }
   }
   return total;
@@ -719,11 +719,12 @@ export function computeTrialBalance(
     const tType = String(t.type || "").toLowerCase();
 
     if (tType === "income" || tType === "receita") {
-      const matchesInvoice = validInvoices.some(
-        (inv) => String(inv.status || "").toLowerCase() === "pago" && transactionMatchesInvoice(t, inv),
-      );
+      // Liquidação (total OU parcial) contra qualquer fatura válida deve creditar 31 (Clientes),
+      // nunca reconhecer receita (72) uma segunda vez.
+      const matchesInvoice = validInvoices.some((inv) => transactionMatchesInvoice(t, inv));
 
-      const retAmount = t.isRetentionApplied ? Number(t.retentionAmount) || 0 : 0;
+      // A retenção sofrida (35.3) de faturas já é contabilizada no passo 1; não duplicar.
+      const retAmount = !matchesInvoice && t.isRetentionApplied ? Number(t.retentionAmount) || 0 : 0;
       const netForBank = amount - retAmount;
 
       if (cat === "anterior") {

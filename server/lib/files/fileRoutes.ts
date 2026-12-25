@@ -14,10 +14,10 @@ export const SIGNED_URL_SECONDS = 60 * 60 * 24 * 365; // links de leitura válid
 export const SHORT_SIGNED_URL_SECONDS = 60 * 60; // 1 hora, para ficheiros sensíveis
 
 /**
- * Ficheiros sensíveis recebem um link curto no upload. A app pede um link novo ao abrir
- * (ver PrivateFileLink / getSignedFileUrl). Ficam de fora, de propósito, ficheiros usados em <img>
- * (fotos, stock, património, anúncios) e BI/CV de colaboradores e CVs de candidatos, que o portal
- * do colaborador e a admissão ainda abrem diretamente pelo link guardado.
+ * Ficheiros sensíveis recebem um link curto (1 hora) no upload e a app pede um link novo ao abrir
+ * (ver PrivateFileLink / getSignedFileUrl), incluindo backups, ASO/EPI, recibos, repasses,
+ * CVs de candidatos e BI/CV/contratos de colaboradores. Ficam de fora apenas ficheiros usados
+ * diretamente em <img> (fotos de perfil, stock, património, anúncios).
  */
 const SHORT_LINK_PATTERNS: RegExp[] = [
   /^backups\//,
@@ -25,6 +25,7 @@ const SHORT_LINK_PATTERNS: RegExp[] = [
   /^health_epi\//,
   /^receipts\//,
   /^payouts\//,
+  /^candidates\//,
   /^employees\/[^/]+\/contracts\//,
   /^employees\/[^/]+\/(?:bi|cv)_/,
 ];
@@ -61,14 +62,14 @@ const PREFIX_RULES: { prefix: string; roles: string[] | "authenticated" }[] = [
   { prefix: "internal-documents/", roles: STAFF_ROLES },
   { prefix: "stock/", roles: STAFF_ROLES },
   { prefix: "patrimony/", roles: STAFF_ROLES },
-  { prefix: "partner_payments/", roles: "authenticated" },
-  { prefix: "connect_listings/", roles: "authenticated" },
+  { prefix: "partner_payments/", roles: ["admin", "gerente", "financeiro", "partner"] },
+  { prefix: "connect_listings/", roles: STAFF_ROLES },
 ];
 
 const PUBLIC_PREFIX = "client_requests/";
 
 export type FileRouteDeps = {
-  verifyIdToken: (token: string) => Promise<{ uid: string; email?: string; email_verified?: boolean; role?: string }>;
+  verifyIdToken: (token: string) => Promise<{ uid: string; email?: string; email_verified?: boolean; role?: string; partnerId?: string }>;
   getUserProfile: (
     uid: string,
     idToken?: string,
@@ -100,6 +101,72 @@ export function normalizeContentType(raw: unknown): string | null {
   const base = raw.split(";")[0].trim().toLowerCase();
   const mapped = base === "image/jpg" ? "image/jpeg" : base;
   return ALLOWED_CONTENT_TYPES.includes(mapped) ? mapped : null;
+}
+
+/**
+ * Valida os primeiros bytes (assinatura / magic bytes) contra o tipo MIME declarado
+ * para impedir camuflagem de ficheiros executáveis/HTML como imagens ou PDFs.
+ */
+export function verifyMagicBytes(buffer: Buffer, contentType: string): boolean {
+  if (buffer.length === 0) return false;
+  switch (contentType) {
+    case "image/jpeg":
+      return buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+    case "image/png":
+      return (
+        buffer.length >= 8 &&
+        buffer[0] === 0x89 &&
+        buffer[1] === 0x50 &&
+        buffer[2] === 0x4e &&
+        buffer[3] === 0x47 &&
+        buffer[4] === 0x0d &&
+        buffer[5] === 0x0a &&
+        buffer[6] === 0x1a &&
+        buffer[7] === 0x0a
+      );
+    case "image/webp":
+      return (
+        buffer.length >= 12 &&
+        buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
+        buffer.subarray(8, 12).toString("ascii") === "WEBP"
+      );
+    case "application/pdf":
+      return buffer.length >= 5 && buffer.subarray(0, 5).toString("ascii") === "%PDF-";
+    case "application/msword":
+      // Compound File Binary Format (OLE2)
+      return (
+        buffer.length >= 8 &&
+        buffer[0] === 0xd0 &&
+        buffer[1] === 0xcf &&
+        buffer[2] === 0x11 &&
+        buffer[3] === 0xe0 &&
+        buffer[4] === 0xa1 &&
+        buffer[5] === 0xb1 &&
+        buffer[6] === 0x1a &&
+        buffer[7] === 0xe1
+      );
+    case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+      // OOXML é um contentor ZIP (PK\x03\x04)
+      return (
+        buffer.length >= 4 &&
+        buffer[0] === 0x50 &&
+        buffer[1] === 0x4b &&
+        buffer[2] === 0x03 &&
+        buffer[3] === 0x04
+      );
+    case "application/json": {
+      const sample = buffer.subarray(0, Math.min(buffer.length, 4096)).toString("utf8").trimStart();
+      if (!(sample.startsWith("{") || sample.startsWith("["))) return false;
+      try {
+        JSON.parse(buffer.toString("utf8"));
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    default:
+      return false;
+  }
 }
 
 const encodePath = (p: string) => p.split("/").map(encodeURIComponent).join("/");
@@ -138,12 +205,17 @@ async function uploadAndSignSupabaseObject(params: {
   const { baseUrl, key, bucket, safePath, contentType, buffer, expiresIn, fetchImpl } = params;
   const objectEndpoint = `${baseUrl}/storage/v1/object/${encodeURIComponent(bucket)}/${encodePath(safePath)}`;
 
+  const disableUpsert =
+    safePath.startsWith("client_requests/") ||
+    safePath.startsWith("partner_payments/") ||
+    safePath.startsWith("connect_listings/");
+
   const performUpload = () =>
     fetchImpl(objectEndpoint, {
       method: "POST",
       headers: buildSupabaseHeaders(key, {
         "Content-Type": contentType,
-        "x-upsert": "true",
+        "x-upsert": disableUpsert ? "false" : "true",
       }),
       body: buffer,
     });
@@ -279,12 +351,15 @@ export function registerFileRoutes(app: Express, deps: FileRouteDeps) {
     const isMaster = !!email && (deps.masterAdminEmails || []).includes(email);
     const isManager = !!email && (deps.managerEmails || []).includes(email);
     const claimRole = typeof decoded.role === "string" ? decoded.role.trim().toLowerCase() : "";
+    const partnerId = typeof decoded.partnerId === "string" ? decoded.partnerId.trim() : "";
     const role =
       isMaster || profile?.isSuperAdmin
         ? "admin"
         : isManager && !profile?.role
           ? "gerente"
-          : String(profile?.role || claimRole || "").toLowerCase();
+          : claimRole === "partner"
+            ? "partner"
+            : String(profile?.role || claimRole || "").toLowerCase();
     return {
       authenticated: true as const,
       uid: decoded.uid,
@@ -292,20 +367,61 @@ export function registerFileRoutes(app: Express, deps: FileRouteDeps) {
       emailVerified: decoded.email_verified === true,
       idToken: token,
       role,
+      partnerId,
       hasProfile: Boolean(profile || isMaster || isManager || claimRole),
       active: profile ? profile.active !== false : true,
     };
   };
 
   /** Devolve null se autorizado, ou o erro a responder. */
-  const authorize = (path: string, who: Awaited<ReturnType<typeof identify>>): { status: number; error: string } | null => {
-    if (path.startsWith(PUBLIC_PREFIX)) return null; // formulário público do portal
+  const authorize = (
+    path: string,
+    who: Awaited<ReturnType<typeof identify>>,
+    mode: "upload" | "read" | "delete" = "upload",
+  ): { status: number; error: string } | null => {
+    if (path.startsWith(PUBLIC_PREFIX)) {
+      if (mode === "upload") return null; // formulário público do portal
+      // Leitura/remoção de anexos de clientes exige colaborador autenticado
+      if (!who.authenticated) return { status: 401, error: "Sessão em falta. Inicie sessão." };
+      if (!who.hasProfile || !who.active || !STAFF_ROLES.includes(who.role)) {
+        return { status: 403, error: "Sem permissão para aceder a anexos de pedidos de clientes." };
+      }
+      return mode === "delete" ? { status: 403, error: "Pasta não permitida." } : null;
+    }
     if (!who.authenticated) return { status: 401, error: "Sessão em falta. Inicie sessão." };
     if (!who.hasProfile || !who.active) return { status: 403, error: "Utilizador sem permissão." };
     const rule = PREFIX_RULES.find((r) => path.startsWith(r.prefix));
     if (!rule) return { status: 403, error: "Pasta de destino não permitida." };
+    if (path.startsWith("partner_payments/")) {
+      if (who.role === "partner") {
+        if (mode !== "upload") {
+          return { status: 403, error: "Apenas a área financeira/gestão pode ler ou remover comprovativos de parceiros." };
+        }
+        const validPartnerId = who.partnerId.length > 0 && !/[\/\\]|\.\./.test(who.partnerId);
+        if (!validPartnerId || !path.startsWith(`partner_payments/${who.partnerId}/`)) {
+          return { status: 403, error: "O parceiro só pode enviar comprovativos para a sua própria pasta." };
+        }
+        return null;
+      }
+      if (!["admin", "gerente", "financeiro"].includes(who.role)) {
+        return { status: 403, error: "Apenas a área financeira/gestão pode aceder a comprovativos de parceiros." };
+      }
+      return null;
+    }
+    if (mode === "delete" && path.startsWith("stock/")) {
+      if (!["admin", "gerente"].includes(who.role)) {
+        return { status: 403, error: "Apenas administrador ou gerente pode eliminar ficheiros de stock." };
+      }
+      return null;
+    }
+    if (mode === "delete" && (path.startsWith("internal-documents/") || path.startsWith("patrimony/") || path.startsWith("connect_listings/"))) {
+      if (!["admin", "gerente", "gestor", "rh"].includes(who.role)) {
+        return { status: 403, error: "O seu papel não pode eliminar ficheiros desta pasta." };
+      }
+      return null;
+    }
     if (rule.roles !== "authenticated" && !rule.roles.includes(who.role)) {
-      return { status: 403, error: "O seu papel não pode enviar para esta pasta." };
+      return { status: 403, error: "O seu papel não pode aceder a esta pasta." };
     }
     return null;
   };
@@ -392,7 +508,7 @@ export function registerFileRoutes(app: Express, deps: FileRouteDeps) {
     if (typeof dataBase64 !== "string" || !dataBase64) return res.status(400).json({ error: "Ficheiro em falta." });
 
     const who = await identify(req);
-    const auth = authorize(safePath, who);
+    const auth = authorize(safePath, who, "upload");
     if (auth) return res.status(auth.status).json({ error: auth.error });
 
     const cleanBase64 = dataBase64.includes(",") ? dataBase64.slice(dataBase64.indexOf(",") + 1) : dataBase64;
@@ -400,6 +516,9 @@ export function registerFileRoutes(app: Express, deps: FileRouteDeps) {
     if (buf.length === 0) return res.status(400).json({ error: "Ficheiro vazio." });
     if (buf.length > MAX_FILE_BYTES) {
       return res.status(413).json({ error: `Ficheiro demasiado grande (máximo ${MAX_FILE_BYTES / 1024 / 1024} MB).`, code: "file_too_large" });
+    }
+    if (!verifyMagicBytes(buf, normalizedType)) {
+      return res.status(415).json({ error: "O conteúdo do ficheiro não corresponde ao tipo declarado.", code: "file_signature_mismatch" });
     }
 
     const result = await uploadAndSignSupabaseObject({
@@ -426,7 +545,7 @@ export function registerFileRoutes(app: Express, deps: FileRouteDeps) {
     const safePath = validatePath((req.body || {}).path);
     if (!safePath) return res.status(400).json({ error: "Caminho inválido." });
     const who = await identify(req);
-    let auth = authorize(safePath, who);
+    let auth = authorize(safePath, who, "read");
     if (auth && auth.status === 403 && who.authenticated && who.hasProfile && who.active && deps.isOwnEmployeeRecord) {
       const own = OWN_EMPLOYEE_FILE.exec(safePath);
       if (own) {
@@ -462,7 +581,7 @@ export function registerFileRoutes(app: Express, deps: FileRouteDeps) {
     if (!safePath) return res.status(400).json({ error: "Caminho inválido." });
     if (safePath.startsWith(PUBLIC_PREFIX)) return res.status(403).json({ error: "Pasta não permitida." });
     const who = await identify(req);
-    const auth = authorize(safePath, who);
+    const auth = authorize(safePath, who, "delete");
     if (auth) return res.status(auth.status).json({ error: auth.error });
     const r = await doFetch(`${c.url}/storage/v1/object/${encodeURIComponent(c.bucket)}/${encodePath(safePath)}`, {
       method: "DELETE",
@@ -508,6 +627,9 @@ export async function uploadPrivateServerFile(params: {
   if (buf.length === 0 || buf.length > MAX_FILE_BYTES) {
     throw new Error("INVALID_FILE_SIZE");
   }
+  if (!verifyMagicBytes(buf, normalizedType)) {
+    throw new Error("UNSUPPORTED_FILE_TYPE");
+  }
 
   const res = await uploadAndSignSupabaseObject({
     baseUrl: url,
@@ -516,7 +638,7 @@ export async function uploadPrivateServerFile(params: {
     safePath,
     contentType: normalizedType,
     buffer: buf,
-    expiresIn: SIGNED_URL_SECONDS,
+    expiresIn: signedUrlSecondsFor(safePath),
     fetchImpl: doFetch,
   });
   if (res.ok) {

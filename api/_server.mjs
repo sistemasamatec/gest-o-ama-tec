@@ -799,6 +799,7 @@ var SHORT_LINK_PATTERNS = [
   /^health_epi\//,
   /^receipts\//,
   /^payouts\//,
+  /^candidates\//,
   /^employees\/[^/]+\/contracts\//,
   /^employees\/[^/]+\/(?:bi|cv)_/
 ];
@@ -827,8 +828,8 @@ var PREFIX_RULES = [
   { prefix: "internal-documents/", roles: STAFF_ROLES },
   { prefix: "stock/", roles: STAFF_ROLES },
   { prefix: "patrimony/", roles: STAFF_ROLES },
-  { prefix: "partner_payments/", roles: "authenticated" },
-  { prefix: "connect_listings/", roles: "authenticated" }
+  { prefix: "partner_payments/", roles: ["admin", "gerente", "financeiro", "partner"] },
+  { prefix: "connect_listings/", roles: STAFF_ROLES }
 ];
 var PUBLIC_PREFIX = "client_requests/";
 function validatePath(path4) {
@@ -843,6 +844,35 @@ function normalizeContentType(raw) {
   const base = raw.split(";")[0].trim().toLowerCase();
   const mapped = base === "image/jpg" ? "image/jpeg" : base;
   return ALLOWED_CONTENT_TYPES.includes(mapped) ? mapped : null;
+}
+function verifyMagicBytes(buffer, contentType) {
+  if (buffer.length === 0) return false;
+  switch (contentType) {
+    case "image/jpeg":
+      return buffer.length >= 3 && buffer[0] === 255 && buffer[1] === 216 && buffer[2] === 255;
+    case "image/png":
+      return buffer.length >= 8 && buffer[0] === 137 && buffer[1] === 80 && buffer[2] === 78 && buffer[3] === 71 && buffer[4] === 13 && buffer[5] === 10 && buffer[6] === 26 && buffer[7] === 10;
+    case "image/webp":
+      return buffer.length >= 12 && buffer.subarray(0, 4).toString("ascii") === "RIFF" && buffer.subarray(8, 12).toString("ascii") === "WEBP";
+    case "application/pdf":
+      return buffer.length >= 5 && buffer.subarray(0, 5).toString("ascii") === "%PDF-";
+    case "application/msword":
+      return buffer.length >= 8 && buffer[0] === 208 && buffer[1] === 207 && buffer[2] === 17 && buffer[3] === 224 && buffer[4] === 161 && buffer[5] === 177 && buffer[6] === 26 && buffer[7] === 225;
+    case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+      return buffer.length >= 4 && buffer[0] === 80 && buffer[1] === 75 && buffer[2] === 3 && buffer[3] === 4;
+    case "application/json": {
+      const sample = buffer.subarray(0, Math.min(buffer.length, 4096)).toString("utf8").trimStart();
+      if (!(sample.startsWith("{") || sample.startsWith("["))) return false;
+      try {
+        JSON.parse(buffer.toString("utf8"));
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    default:
+      return false;
+  }
 }
 var encodePath = (p) => p.split("/").map(encodeURIComponent).join("/");
 var normalizeSupabaseUrl = (raw) => (raw || "").trim().replace(/\/+$/, "").replace(/\/storage\/v1$/i, "");
@@ -862,11 +892,12 @@ var resolveSignedUrl = (baseUrl, rawSignedUrl) => {
 async function uploadAndSignSupabaseObject(params) {
   const { baseUrl, key, bucket, safePath, contentType, buffer, expiresIn, fetchImpl } = params;
   const objectEndpoint = `${baseUrl}/storage/v1/object/${encodeURIComponent(bucket)}/${encodePath(safePath)}`;
+  const disableUpsert = safePath.startsWith("client_requests/") || safePath.startsWith("partner_payments/") || safePath.startsWith("connect_listings/");
   const performUpload = () => fetchImpl(objectEndpoint, {
     method: "POST",
     headers: buildSupabaseHeaders(key, {
       "Content-Type": contentType,
-      "x-upsert": "true"
+      "x-upsert": disableUpsert ? "false" : "true"
     }),
     body: buffer
   });
@@ -987,7 +1018,8 @@ function registerFileRoutes(app, deps) {
     const isMaster = !!email && (deps.masterAdminEmails || []).includes(email);
     const isManager = !!email && (deps.managerEmails || []).includes(email);
     const claimRole = typeof decoded.role === "string" ? decoded.role.trim().toLowerCase() : "";
-    const role = isMaster || profile?.isSuperAdmin ? "admin" : isManager && !profile?.role ? "gerente" : String(profile?.role || claimRole || "").toLowerCase();
+    const partnerId = typeof decoded.partnerId === "string" ? decoded.partnerId.trim() : "";
+    const role = isMaster || profile?.isSuperAdmin ? "admin" : isManager && !profile?.role ? "gerente" : claimRole === "partner" ? "partner" : String(profile?.role || claimRole || "").toLowerCase();
     return {
       authenticated: true,
       uid: decoded.uid,
@@ -995,18 +1027,54 @@ function registerFileRoutes(app, deps) {
       emailVerified: decoded.email_verified === true,
       idToken: token,
       role,
+      partnerId,
       hasProfile: Boolean(profile || isMaster || isManager || claimRole),
       active: profile ? profile.active !== false : true
     };
   };
-  const authorize = (path4, who) => {
-    if (path4.startsWith(PUBLIC_PREFIX)) return null;
+  const authorize = (path4, who, mode = "upload") => {
+    if (path4.startsWith(PUBLIC_PREFIX)) {
+      if (mode === "upload") return null;
+      if (!who.authenticated) return { status: 401, error: "Sess\xE3o em falta. Inicie sess\xE3o." };
+      if (!who.hasProfile || !who.active || !STAFF_ROLES.includes(who.role)) {
+        return { status: 403, error: "Sem permiss\xE3o para aceder a anexos de pedidos de clientes." };
+      }
+      return mode === "delete" ? { status: 403, error: "Pasta n\xE3o permitida." } : null;
+    }
     if (!who.authenticated) return { status: 401, error: "Sess\xE3o em falta. Inicie sess\xE3o." };
     if (!who.hasProfile || !who.active) return { status: 403, error: "Utilizador sem permiss\xE3o." };
     const rule = PREFIX_RULES.find((r) => path4.startsWith(r.prefix));
     if (!rule) return { status: 403, error: "Pasta de destino n\xE3o permitida." };
+    if (path4.startsWith("partner_payments/")) {
+      if (who.role === "partner") {
+        if (mode !== "upload") {
+          return { status: 403, error: "Apenas a \xE1rea financeira/gest\xE3o pode ler ou remover comprovativos de parceiros." };
+        }
+        const validPartnerId = who.partnerId.length > 0 && !/[\/\\]|\.\./.test(who.partnerId);
+        if (!validPartnerId || !path4.startsWith(`partner_payments/${who.partnerId}/`)) {
+          return { status: 403, error: "O parceiro s\xF3 pode enviar comprovativos para a sua pr\xF3pria pasta." };
+        }
+        return null;
+      }
+      if (!["admin", "gerente", "financeiro"].includes(who.role)) {
+        return { status: 403, error: "Apenas a \xE1rea financeira/gest\xE3o pode aceder a comprovativos de parceiros." };
+      }
+      return null;
+    }
+    if (mode === "delete" && path4.startsWith("stock/")) {
+      if (!["admin", "gerente"].includes(who.role)) {
+        return { status: 403, error: "Apenas administrador ou gerente pode eliminar ficheiros de stock." };
+      }
+      return null;
+    }
+    if (mode === "delete" && (path4.startsWith("internal-documents/") || path4.startsWith("patrimony/") || path4.startsWith("connect_listings/"))) {
+      if (!["admin", "gerente", "gestor", "rh"].includes(who.role)) {
+        return { status: 403, error: "O seu papel n\xE3o pode eliminar ficheiros desta pasta." };
+      }
+      return null;
+    }
     if (rule.roles !== "authenticated" && !rule.roles.includes(who.role)) {
-      return { status: 403, error: "O seu papel n\xE3o pode enviar para esta pasta." };
+      return { status: 403, error: "O seu papel n\xE3o pode aceder a esta pasta." };
     }
     return null;
   };
@@ -1086,13 +1154,16 @@ function registerFileRoutes(app, deps) {
     }
     if (typeof dataBase64 !== "string" || !dataBase64) return res.status(400).json({ error: "Ficheiro em falta." });
     const who = await identify(req);
-    const auth = authorize(safePath, who);
+    const auth = authorize(safePath, who, "upload");
     if (auth) return res.status(auth.status).json({ error: auth.error });
     const cleanBase64 = dataBase64.includes(",") ? dataBase64.slice(dataBase64.indexOf(",") + 1) : dataBase64;
     const buf = Buffer.from(cleanBase64, "base64");
     if (buf.length === 0) return res.status(400).json({ error: "Ficheiro vazio." });
     if (buf.length > MAX_FILE_BYTES) {
       return res.status(413).json({ error: `Ficheiro demasiado grande (m\xE1ximo ${MAX_FILE_BYTES / 1024 / 1024} MB).`, code: "file_too_large" });
+    }
+    if (!verifyMagicBytes(buf, normalizedType)) {
+      return res.status(415).json({ error: "O conte\xFAdo do ficheiro n\xE3o corresponde ao tipo declarado.", code: "file_signature_mismatch" });
     }
     const result = await uploadAndSignSupabaseObject({
       baseUrl: c.url,
@@ -1116,7 +1187,7 @@ function registerFileRoutes(app, deps) {
     const safePath = validatePath((req.body || {}).path);
     if (!safePath) return res.status(400).json({ error: "Caminho inv\xE1lido." });
     const who = await identify(req);
-    let auth = authorize(safePath, who);
+    let auth = authorize(safePath, who, "read");
     if (auth && auth.status === 403 && who.authenticated && who.hasProfile && who.active && deps.isOwnEmployeeRecord) {
       const own = OWN_EMPLOYEE_FILE.exec(safePath);
       if (own) {
@@ -1149,7 +1220,7 @@ function registerFileRoutes(app, deps) {
     if (!safePath) return res.status(400).json({ error: "Caminho inv\xE1lido." });
     if (safePath.startsWith(PUBLIC_PREFIX)) return res.status(403).json({ error: "Pasta n\xE3o permitida." });
     const who = await identify(req);
-    const auth = authorize(safePath, who);
+    const auth = authorize(safePath, who, "delete");
     if (auth) return res.status(auth.status).json({ error: auth.error });
     const r = await doFetch(`${c.url}/storage/v1/object/${encodeURIComponent(c.bucket)}/${encodePath(safePath)}`, {
       method: "DELETE",
@@ -1181,6 +1252,9 @@ async function uploadPrivateServerFile(params) {
   if (buf.length === 0 || buf.length > MAX_FILE_BYTES) {
     throw new Error("INVALID_FILE_SIZE");
   }
+  if (!verifyMagicBytes(buf, normalizedType)) {
+    throw new Error("UNSUPPORTED_FILE_TYPE");
+  }
   const res = await uploadAndSignSupabaseObject({
     baseUrl: url,
     key,
@@ -1188,7 +1262,7 @@ async function uploadPrivateServerFile(params) {
     safePath,
     contentType: normalizedType,
     buffer: buf,
-    expiresIn: SIGNED_URL_SECONDS,
+    expiresIn: signedUrlSecondsFor(safePath),
     fetchImpl: doFetch
   });
   if (res.ok) {
@@ -1202,6 +1276,7 @@ async function uploadPrivateServerFile(params) {
 import rateLimit2 from "express-rate-limit";
 import crypto from "crypto";
 import { Resend as Resend2 } from "resend";
+import { FieldValue } from "firebase-admin/firestore";
 
 // server/lib/scheduling/schedulingHandlers.ts
 import { Resend } from "resend";
@@ -3205,6 +3280,28 @@ async function handlePortalScheduleRequestServer(adminDb, params) {
   };
 }
 
+// server/lib/htmlUtils.ts
+function escapeHtml(value) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function escapeXml(value) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+}
+function safeHttpUrl(raw) {
+  const s = String(raw ?? "").trim();
+  if (!s) return "";
+  if (s.startsWith("/")) return s;
+  try {
+    const parsed = new URL(s);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString();
+    }
+    return "";
+  } catch {
+    return "";
+  }
+}
+
 // src/lib/recruitmentUtils.ts
 function normalizeEmail(email) {
   return String(email || "").trim().toLowerCase();
@@ -3385,8 +3482,8 @@ async function sendRecruitmentChannelMessage(params) {
           to: params.recipientEmail,
           subject: params.subject,
           html: `<div style="font-family:sans-serif;line-height:1.5;color:#0f172a;padding:16px">
-            <h2 style="margin:0 0 12px">${params.subject}</h2>
-            <p style="white-space:pre-line">${params.message}</p>
+            <h2 style="margin:0 0 12px">${escapeHtml(params.subject)}</h2>
+            <p style="white-space:pre-line">${escapeHtml(params.message)}</p>
             <hr style="border:none;border-top:1px solid #e2e8f0;margin:20px 0"/>
             <small style="color:#64748b">AMA TEC PRESTA\xC7\xC3O DE SERVI\xC7OS & COM\xC9RCIO GERAL (SU) \xB7 Recursos Humanos</small>
           </div>`
@@ -3524,9 +3621,7 @@ function registerRecruitmentRoutes(app, deps) {
         if (!snap.empty) targetRef = snap.docs[0].ref;
       }
       if (targetRef) {
-        const snap = await targetRef.get();
-        const cur = Number(snap.data()?.clicksCount) || 0;
-        await targetRef.update({ clicksCount: cur + 1, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
+        await targetRef.update({ clicksCount: FieldValue.increment(1), updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
       }
       return res.json({ tracked: Boolean(targetRef) });
     } catch {
@@ -3548,15 +3643,24 @@ function registerRecruitmentRoutes(app, deps) {
       if (!careersEnabled) {
         return res.status(403).json({ error: "A rece\xE7\xE3o de candidaturas online est\xE1 temporariamente desativada." });
       }
-      const expectedToken = companyData?.webIntegration?.secretToken;
-      if (authHeader && authHeader.startsWith("Bearer ") && expectedToken) {
-        verifiedWebhookToken = authHeader.slice(7).trim() === expectedToken;
+      const expectedToken = String(process.env.WEBHOOK_ORDERS_SECRET || "").trim();
+      if (authHeader && authHeader.startsWith("Bearer ")) {
+        if (!expectedToken) {
+          return res.status(503).json({ error: "WEBHOOK_ORDERS_SECRET n\xE3o configurado no servidor." });
+        }
+        const incomingBuf = Buffer.from(authHeader.slice(7).trim());
+        const expectedBuf = Buffer.from(expectedToken);
+        verifiedWebhookToken = incomingBuf.length === expectedBuf.length && crypto.timingSafeEqual(incomingBuf, expectedBuf);
         if (!verifiedWebhookToken) {
           return res.status(401).json({ error: "Token de integra\xE7\xE3o inv\xE1lido." });
         }
       }
     } catch (cfgErr) {
-      console.warn("[careers/apply] aviso ao ler config:", cfgErr?.message || cfgErr);
+      console.error("[careers/apply] erro ao ler config:", cfgErr?.message || cfgErr);
+      return res.status(503).json({
+        error: "Servi\xE7o de candidaturas temporariamente indispon\xEDvel ao validar configura\xE7\xE3o.",
+        code: "CONFIG_UNAVAILABLE"
+      });
     }
     const name = String(body.name || "").trim();
     const email = String(body.email || "").trim();
@@ -3775,8 +3879,7 @@ function registerRecruitmentRoutes(app, deps) {
         const campSnap = await adminDb.collection("recruitment_campaigns").where("utmCampaign", "==", String(body.utmCampaign).trim()).limit(1).get();
         if (!campSnap.empty) {
           const cDoc = campSnap.docs[0];
-          const curApps = Number(cDoc.data()?.applicationsCount) || 0;
-          await cDoc.ref.update({ applicationsCount: curApps + 1, updatedAt: nowIso });
+          await cDoc.ref.update({ applicationsCount: FieldValue.increment(1), updatedAt: nowIso });
         }
       }
       await Promise.allSettled([
@@ -4080,7 +4183,7 @@ function registerRecruitmentRoutes(app, deps) {
 }
 
 // server.ts
-import { FieldValue } from "firebase-admin/firestore";
+import { FieldValue as FieldValue2 } from "firebase-admin/firestore";
 import rateLimit4 from "express-rate-limit";
 
 // server/lib/agt/agtBackend.ts
@@ -5565,8 +5668,8 @@ function getApiApp() {
 async function createApiApp() {
   const app = express();
   app.set("trust proxy", 1);
-  app.use(express.json({ limit: "50mb" }));
-  app.use(express.urlencoded({ extended: true, limit: "50mb" }));
+  app.use(express.json({ limit: "10mb" }));
+  app.use(express.urlencoded({ extended: true, limit: "10mb" }));
   const adminDb = getAdminFirestore();
   const adminAuth = getAdminAuth();
   const isAgtSecretUnavailableError = (err) => {
@@ -5682,7 +5785,14 @@ async function createApiApp() {
     ),
     managerEmails: ["amatec.electronica@gmail.com"]
   });
-  app.post("/api/portal/generate-token", async (req, res) => {
+  const portalTokenLimiter = rateLimit4({
+    windowMs: 15 * 60 * 1e3,
+    limit: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Demasiadas tentativas de valida\xE7\xE3o. Aguarde 15 minutos antes de tentar novamente." }
+  });
+  app.post("/api/portal/generate-token", portalTokenLimiter, async (req, res) => {
     const { osCode, pinDigits } = req.body || {};
     if (!osCode || typeof osCode !== "string" || !osCode.trim()) {
       return res.status(400).json({ error: "C\xF3digo da OS ou Identificador do cliente \xE9 obrigat\xF3rio." });
@@ -6137,7 +6247,14 @@ async function createApiApp() {
     }
   });
   const clientLookupRateLimits = /* @__PURE__ */ new Map();
-  app.post("/api/portal/client-lookup", async (req, res) => {
+  const clientLookupLimiter = rateLimit4({
+    windowMs: 60 * 1e3,
+    limit: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Demasiadas consultas de verifica\xE7\xE3o. Aguarde 1 minuto." }
+  });
+  app.post("/api/portal/client-lookup", clientLookupLimiter, async (req, res) => {
     try {
       const clientIp = req.ip || req.headers["x-forwarded-for"] || "anonymous";
       const ipKey = String(clientIp);
@@ -6330,7 +6447,7 @@ async function createApiApp() {
       }
       const userEmail = (decodedToken.email || "").toLowerCase();
       const extraMasters = (process.env.AGT_MASTER_ADMIN_EMAILS || "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
-      const isMasterAdmin = (decodedToken.email_verified === true || Boolean(decodedToken.email)) && (userEmail === "josuefranciscojaime@gmail.com" || userEmail === "amatec.electronica@gmail.com" || extraMasters.includes(userEmail));
+      const isMasterAdmin = decodedToken.email_verified === true && (userEmail === "josuefranciscojaime@gmail.com" || userEmail === "amatec.electronica@gmail.com" || extraMasters.includes(userEmail));
       let userData = null;
       try {
         const userDoc = await adminDb.collection("users").doc(decodedToken.uid).get();
@@ -6429,7 +6546,7 @@ async function createApiApp() {
           previousHash: prevHash,
           systemEntryDate,
           date: dateStr,
-          serverSignedAt: FieldValue.serverTimestamp()
+          serverSignedAt: FieldValue2.serverTimestamp()
         });
         return {
           success: true,
@@ -6493,7 +6610,7 @@ async function createApiApp() {
         status: invoiceData?.status || "pago",
         isContingency: true,
         createdAt: now2.toISOString(),
-        serverCreatedAt: FieldValue.serverTimestamp()
+        serverCreatedAt: FieldValue2.serverTimestamp()
       };
       const docRef = await adminDb.collection("invoices").add(certifiedData);
       res.json({
@@ -6528,7 +6645,7 @@ async function createApiApp() {
         failedCount: syncResult.failed,
         normalizedInvoices: syncResult.normalizedInvoices,
         timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-        serverTimestamp: FieldValue.serverTimestamp()
+        serverTimestamp: FieldValue2.serverTimestamp()
       });
       res.json(syncResult);
     } catch (err) {
@@ -6551,7 +6668,7 @@ async function createApiApp() {
         validationErrors: saftResult.validationErrors,
         statistics: saftResult.statistics,
         createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-        serverCreatedAt: FieldValue.serverTimestamp(),
+        serverCreatedAt: FieldValue2.serverTimestamp(),
         storageUrl: `/api/agt/saft/${period}/download`,
         status: saftResult.isValid ? "GENERATED" : "INVALID",
         xml: saftResult.xml,
@@ -6631,7 +6748,7 @@ async function createApiApp() {
       await docRef.update({
         status: "TRANSMITTING",
         message: "A transmitir ficheiro SAF-T para a AGT...",
-        updatedAt: FieldValue.serverTimestamp()
+        updatedAt: FieldValue2.serverTimestamp()
       });
       const result = await submitSaftToAgt(id, data.period, data.xml, data.hash);
       res.json(result);
@@ -6712,7 +6829,7 @@ async function createApiApp() {
         status: "received_and_validated",
         receiptId,
         timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-        serverCreatedAt: FieldValue.serverTimestamp()
+        serverCreatedAt: FieldValue2.serverTimestamp()
       });
       res.json({
         success: true,
@@ -6988,21 +7105,33 @@ async function createApiApp() {
         name: OFFICIAL_COMPANY_INFO.name,
         address: OFFICIAL_COMPANY_INFO.address
       };
+      const startStr = typeof startDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(startDate) ? startDate : "2026-01-01";
+      const endStr = typeof endDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(endDate) ? endDate : "2026-12-31";
       const invoicesSnap = await adminDb.collection("invoices").get();
       const invoicesList = [];
       invoicesSnap.forEach((doc) => {
-        invoicesList.push({ id: doc.id, ...doc.data() });
+        const data = doc.data() || {};
+        const invType = String(data.invoiceType || "").toUpperCase();
+        const invNo = String(data.invoiceNo || data.invoiceNumber || "").toUpperCase();
+        if (data.status === "rascunho" || invType === "CI" || invType === "CANCELAMENTO INTERNO" || invNo.startsWith("CI ") || invNo.startsWith("PP ")) {
+          return;
+        }
+        const invDate = String(data.date || data.systemEntryDate || "").slice(0, 10);
+        if (invDate && (invDate < startStr || invDate > endStr)) {
+          return;
+        }
+        invoicesList.push({ id: doc.id, ...data });
       });
       let xml = `<?xml version="1.0" encoding="UTF-8"?>
 <AuditFile xmlns="urn:OECD:StandardAuditFile-Tax:AO_1.01_01">
   <Header>
     <AuditFileVersion>1.01_01</AuditFileVersion>
-    <CompanyID>${companyInfo.nif}</CompanyID>
-    <TaxRegistrationNumber>${companyInfo.nif}</TaxRegistrationNumber>
-    <CompanyName>${companyInfo.name}</CompanyName>
-    <SoftwareCertificateNumber>${EFFECTIVE_SOFTWARE_CERT_NO}</SoftwareCertificateNumber>
-    <StartDate>${startDate || "2026-01-01"}</StartDate>
-    <EndDate>${endDate || "2026-12-31"}</EndDate>
+    <CompanyID>${escapeXml(companyInfo.nif)}</CompanyID>
+    <TaxRegistrationNumber>${escapeXml(companyInfo.nif)}</TaxRegistrationNumber>
+    <CompanyName>${escapeXml(companyInfo.name)}</CompanyName>
+    <SoftwareCertificateNumber>${escapeXml(EFFECTIVE_SOFTWARE_CERT_NO)}</SoftwareCertificateNumber>
+    <StartDate>${escapeXml(startStr)}</StartDate>
+    <EndDate>${escapeXml(endStr)}</EndDate>
   </Header>
   <MasterFiles>
     <TaxTable>
@@ -7020,24 +7149,24 @@ async function createApiApp() {
 `;
       invoicesList.forEach((inv) => {
         const invNo = inv.invoiceNo || inv.invoiceNumber;
-        if (!inv.hash || inv.hash.trim() === "" || inv.hash === "MOCK_HASH") {
+        if (!inv.hash || String(inv.hash).trim() === "" || inv.hash === "MOCK_HASH") {
           const complianceErr = new Error(`Inconformidade Fiscal AGT: A fatura ${invNo || inv.id} n\xE3o possui assinatura hash v\xE1lida e inviol\xE1vel.`);
           complianceErr.statusCode = 422;
           throw complianceErr;
         }
         xml += `      <Invoice>
-        <InvoiceNo>${invNo}</InvoiceNo>
-        <Hash>${inv.hash}</Hash>
-        <HashControl>${inv.hashControl || "1"}</HashControl>
-        <SystemEntryDate>${inv.systemEntryDate || (/* @__PURE__ */ new Date()).toISOString()}</SystemEntryDate>
+        <InvoiceNo>${escapeXml(invNo)}</InvoiceNo>
+        <Hash>${escapeXml(inv.hash)}</Hash>
+        <HashControl>${escapeXml(inv.hashControl || "1")}</HashControl>
+        <SystemEntryDate>${escapeXml(inv.systemEntryDate || (/* @__PURE__ */ new Date()).toISOString())}</SystemEntryDate>
         <DocumentTotals>
           <TaxPayable>${Number(inv.taxAmount || 0).toFixed(2)}</TaxPayable>
           <GrossTotal>${Number(inv.totalAmount || 0).toFixed(2)}</GrossTotal>
         </DocumentTotals>
 `;
         if (Number(inv.taxAmount || 0) === 0) {
-          xml += `        <TaxExemptionReason>${inv.exemptionReason || "Isento nos termos da lei"}</TaxExemptionReason>
-        <TaxExemptionCode>${inv.exemptionCode || "M12"}</TaxExemptionCode>
+          xml += `        <TaxExemptionReason>${escapeXml(inv.exemptionReason || "Isento nos termos da lei")}</TaxExemptionReason>
+        <TaxExemptionCode>${escapeXml(inv.exemptionCode || "M12")}</TaxExemptionCode>
 `;
         }
         xml += `      </Invoice>
@@ -7046,7 +7175,7 @@ async function createApiApp() {
       xml += `    </SalesInvoices>
   </SourceDocuments>
 </AuditFile>`;
-      res.set("Content-Type", "application/xml");
+      res.set("Content-Type", "application/xml; charset=utf-8");
       res.send(xml);
     } catch (err) {
       if (isAdminPermissionError(err)) {
@@ -7078,16 +7207,32 @@ async function createApiApp() {
     });
   }
   app.post("/api/invoices/sign", requireStaffRole(["admin", "gerente", "financeiro", "caixa", "vendedor"]), async (req, res) => {
-    const { totalAmount, invoiceNumber } = req.body || {};
+    const { invoiceDate, systemEntryDate, totalAmount, invoiceNumber, previousHash } = req.body || {};
     if (!invoiceNumber) {
       return res.status(400).json({ error: "Invoice Number is required" });
     }
     try {
-      const dummyHashString = `${invoiceNumber}-${totalAmount}-${Date.now()}`;
-      const invoiceHash = crypto4.createHash("sha256").update(dummyHashString).digest("base64").substring(0, 4);
+      const privateKey = await getAgtSigningPrivateKey();
+      if (!privateKey || !privateKey.trim()) {
+        return res.status(503).json({
+          error: "Chave privada RSA AGT n\xE3o configurada no servidor. N\xE3o \xE9 poss\xEDvel emitir assinatura fiscal v\xE1lida.",
+          code: "AGT_KEY_MISSING"
+        });
+      }
+      const nowDate = invoiceDate || (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
+      const nowEntry = systemEntryDate || (/* @__PURE__ */ new Date()).toISOString().split(".")[0];
+      const { hash: signature, hashControl } = calculateAgtSignature(
+        nowDate,
+        nowEntry,
+        String(invoiceNumber),
+        Number(totalAmount || 0),
+        String(previousHash || ""),
+        privateKey
+      );
       res.json({
         success: true,
-        hash: invoiceHash,
+        hash: signature,
+        hashControl,
         atcud: `AMAT-${invoiceNumber}`
       });
     } catch (error) {
@@ -7102,9 +7247,30 @@ async function createApiApp() {
       return res.status(400).json({ error: "invoiceData \xE9 obrigat\xF3rio." });
     }
     try {
-      const invNumber = invoiceData.invoiceNo || `FT ${(/* @__PURE__ */ new Date()).getFullYear()}/${Math.floor(Math.random() * 1e3).toString().padStart(4, "0")}`;
-      const dummyHashString = `${invNumber}-${invoiceData.totalAmount}-${Date.now()}`;
-      const invoiceHash = crypto4.createHash("sha256").update(dummyHashString).digest("base64").substring(0, 4);
+      const privateKey = await getAgtSigningPrivateKey();
+      if (!privateKey || !privateKey.trim()) {
+        return res.status(503).json({
+          error: "Chave privada RSA AGT n\xE3o configurada no servidor. Emiss\xE3o fiscal bloqueada para evitar hashes inv\xE1lidos.",
+          code: "AGT_KEY_MISSING"
+        });
+      }
+      const invoiceDate = String(invoiceData.date || (/* @__PURE__ */ new Date()).toISOString().split("T")[0]);
+      const systemEntryDate = String(invoiceData.systemEntryDate || (/* @__PURE__ */ new Date()).toISOString().split(".")[0]);
+      const seriesPrefix = String(invoiceData.series || "FT").replace(/[^A-Z0-9]/gi, "").toUpperCase() || "FT";
+      const fiscalYear = (/* @__PURE__ */ new Date()).getFullYear();
+      let invNumber = invoiceData.invoiceNo;
+      if (!invNumber) {
+        const seqInfo = await getNextSequenceNumber(`${seriesPrefix}_${fiscalYear}`);
+        invNumber = seqInfo.invoiceNo;
+      }
+      const { hash: invoiceHash, hashControl } = calculateAgtSignature(
+        invoiceDate,
+        systemEntryDate,
+        String(invNumber),
+        Number(invoiceData.totalAmount || 0),
+        String(invoiceData.previousHash || ""),
+        privateKey
+      );
       const cleanForFirestore = (obj) => {
         if (obj === void 0) return null;
         if (obj === null) return null;
@@ -7123,15 +7289,20 @@ async function createApiApp() {
       const finalInvoiceData = {
         ...cleanData,
         companyId: cleanData.companyId || operator?.companyId || "amatec",
+        date: invoiceDate,
+        systemEntryDate,
         taxRate: cleanData.taxRate ?? 0,
         taxAmount: cleanData.taxAmount ?? 0,
-        exemptionCode: cleanData.exemptionCode || "M02",
+        exemptionCode: cleanData.exemptionCode || "M12",
         exemptionReason: cleanData.exemptionReason || "Exclus\xE3o/Isen\xE7\xE3o de IVA (Regime AmaTec)",
         invoiceNumber: invNumber,
+        invoiceNo: invNumber,
         hash: invoiceHash,
+        hashControl: hashControl || cleanData.hashControl || "1",
         atcud: `AMAT-${invNumber}`,
-        createdAt: FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp()
+        locked: true,
+        createdAt: FieldValue2.serverTimestamp(),
+        updatedAt: FieldValue2.serverTimestamp()
       };
       const docRef = await adminDb.collection("invoices").add(finalInvoiceData);
       if (finalInvoiceData.status === "pago") {
@@ -7139,28 +7310,29 @@ async function createApiApp() {
           type: "income",
           amount: Number(finalInvoiceData.totalAmount || 0),
           description: `Fatura Recebida - ${invNumber}`,
-          date: finalInvoiceData.date || (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
+          date: invoiceDate,
           category: "Venda de Servi\xE7os",
           paymentMethod: finalInvoiceData.paymentMethod || "Transfer\xEAncia banc\xE1ria",
           companyId: finalInvoiceData.companyId,
           invoiceId: docRef.id,
           status: "completed",
-          createdAt: FieldValue.serverTimestamp(),
-          updatedAt: FieldValue.serverTimestamp()
+          createdAt: FieldValue2.serverTimestamp(),
+          updatedAt: FieldValue2.serverTimestamp()
         };
         await adminDb.collection("transactions").add(transactionData);
       }
       res.json({
         success: true,
         invoiceId: docRef.id,
-        invoiceNumber: invNumber
+        invoiceNumber: invNumber,
+        hash: invoiceHash
       });
     } catch (error) {
       console.error("Error generating invoice:", error);
       return respondApiError(res, error, "Erro interno ao gerar fatura.");
     }
   });
-  app.post("/api/emails/send", requireStaffRole(["admin", "gerente", "financeiro", "atendente", "tecnico", "gestor", "caixa", "vendedor", "rh"]), async (req, res) => {
+  app.post("/api/emails/send", requireStaffRole(["admin", "gerente", "financeiro", "atendente", "rh", "gestor"]), async (req, res) => {
     const { to, subject, html, body } = req.body || {};
     const htmlContent = html || body || "";
     if (!to || !subject) {
@@ -7169,8 +7341,11 @@ async function createApiApp() {
     console.log(`[Email] Sending to ${to}: ${subject}`);
     const resendClient = getResendClient();
     if (!resendClient) {
-      console.warn("Resend API key not configured. Mocking success.");
-      return res.json({ success: true, mock: true });
+      return res.status(503).json({
+        success: false,
+        error: "Servi\xE7o de email n\xE3o configurado neste ambiente.",
+        code: "EMAIL_NOT_CONFIGURED"
+      });
     }
     try {
       const { data, error } = await resendClient.emails.send({
@@ -7199,8 +7374,11 @@ async function createApiApp() {
     const WHATSAPP_API_KEY = process.env.WHATSAPP_API_KEY;
     const WHATSAPP_PHONE_NUMBER_ID = process.env.WHATSAPP_PHONE_NUMBER_ID;
     if (!WHATSAPP_API_KEY || !WHATSAPP_PHONE_NUMBER_ID) {
-      console.warn("WhatsApp API keys not configured. Mocking success.");
-      return res.json({ success: true, mock: true });
+      return res.status(503).json({
+        success: false,
+        error: "Servi\xE7o de notifica\xE7\xF5es WhatsApp n\xE3o configurado neste ambiente.",
+        code: "WHATSAPP_NOT_CONFIGURED"
+      });
     }
     try {
       res.json({ success: true });
@@ -7211,16 +7389,13 @@ async function createApiApp() {
   });
   app.post("/api/webhooks/orders", async (req, res) => {
     const authHeader = req.headers.authorization;
-    const queryToken = req.query.token;
-    let incomingToken = "";
-    if (authHeader && authHeader.startsWith("Bearer ")) {
-      incomingToken = authHeader.substring(7);
-    } else if (queryToken) {
-      incomingToken = String(queryToken);
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+      return res.status(401).json({ error: "N\xE3o autorizado: Header Authorization Bearer obrigat\xF3rio." });
     }
+    const incomingToken = authHeader.substring(7).trim();
     try {
       const configSnap = await adminDb.collection("companies").doc("amatec").get();
-      let secretToken = "amatec_default_secret_token_2026";
+      const secretToken = String(process.env.WEBHOOK_ORDERS_SECRET || "").trim();
       let isIntegrationEnabled = true;
       let syncPurchases = true;
       let syncBookings = true;
@@ -7229,7 +7404,6 @@ async function createApiApp() {
       if (configSnap.exists) {
         const data = configSnap.data() || {};
         if (data.webIntegration) {
-          secretToken = data.webIntegration.secretToken || secretToken;
           isIntegrationEnabled = data.webIntegration.enabled !== false;
           syncPurchases = data.webIntegration.syncPurchases !== false;
           syncBookings = data.webIntegration.syncBookings !== false;
@@ -7240,7 +7414,12 @@ async function createApiApp() {
       if (!isIntegrationEnabled) {
         return res.status(403).json({ error: "A integra\xE7\xE3o web est\xE1 desativada nas defini\xE7\xF5es do ERP." });
       }
-      if (incomingToken !== secretToken) {
+      if (!secretToken) {
+        return res.status(503).json({ error: "WEBHOOK_ORDERS_SECRET n\xE3o configurado no servidor." });
+      }
+      const incomingBuf = Buffer.from(String(incomingToken || ""));
+      const secretBuf = Buffer.from(secretToken);
+      if (incomingBuf.length !== secretBuf.length || !crypto4.timingSafeEqual(incomingBuf, secretBuf)) {
         return res.status(401).json({ error: "N\xE3o autorizado: Token Secreto Inv\xE1lido" });
       }
       const payload = req.body || {};
@@ -7652,20 +7831,21 @@ Elabore um painel de intelig\xEAncia de neg\xF3cio focado em autonomia e rentabi
       });
     }
   });
-  app.post("/api/calendar/sync", async (req, res) => {
-    const { id, title, description, startTime, endTime, attendees } = req.body || {};
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith("Bearer ")) {
-      return res.json({ success: true, simulated: true, id, message: "Simulated calendar event creation (no Google token)." });
+  const CALENDAR_STAFF_ROLES = ["admin", "gerente", "atendente", "tecnico", "gestor", "financeiro", "rh"];
+  const isValidCalendarEventId = (raw) => typeof raw === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(raw);
+  app.post("/api/calendar/sync", requireStaffRole(CALENDAR_STAFF_ROLES), async (req, res) => {
+    const { title, description, startTime, endTime, attendees } = req.body || {};
+    const token = String(req.headers["x-google-access-token"] || "").trim();
+    if (!token) {
+      return res.status(401).json({ success: false, error: "Token OAuth do Google Calendar em falta." });
     }
-    const token = authHeader.split(" ")[1];
     try {
       const event = {
         summary: title,
         description,
         start: { dateTime: startTime },
         end: { dateTime: endTime },
-        attendees: attendees ? attendees.map((email) => ({ email })) : [],
+        attendees: Array.isArray(attendees) ? attendees.map((email) => ({ email })) : [],
         reminders: {
           useDefault: false,
           overrides: [
@@ -7695,22 +7875,24 @@ Elabore um painel de intelig\xEAncia de neg\xF3cio focado em autonomia e rentabi
       res.status(502).json({ success: false, error: "Erro de comunica\xE7\xE3o com o Google Calendar." });
     }
   });
-  app.put("/api/calendar/sync", async (req, res) => {
-    const { id, title, description, startTime, endTime, eventId, attendees } = req.body || {};
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith("Bearer ") || !eventId || eventId.startsWith("simulated_")) {
-      return res.json({ success: true, simulated: true, id, message: "Simulated calendar event update." });
+  app.put("/api/calendar/sync", requireStaffRole(CALENDAR_STAFF_ROLES), async (req, res) => {
+    const { title, description, startTime, endTime, eventId, attendees } = req.body || {};
+    const token = String(req.headers["x-google-access-token"] || "").trim();
+    if (!token) {
+      return res.status(401).json({ success: false, error: "Token OAuth do Google Calendar em falta." });
     }
-    const token = authHeader.split(" ")[1];
+    if (!isValidCalendarEventId(eventId)) {
+      return res.status(400).json({ success: false, error: "Identificador de evento inv\xE1lido." });
+    }
     try {
       const event = {
         summary: title,
         description,
         start: { dateTime: startTime },
         end: { dateTime: endTime },
-        attendees: attendees ? attendees.map((email) => ({ email })) : []
+        attendees: Array.isArray(attendees) ? attendees.map((email) => ({ email })) : []
       };
-      const googleRes = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${eventId}`, {
+      const googleRes = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eventId)}`, {
         method: "PUT",
         headers: {
           Authorization: `Bearer ${token}`,
@@ -7731,15 +7913,17 @@ Elabore um painel de intelig\xEAncia de neg\xF3cio focado em autonomia e rentabi
       res.status(502).json({ success: false, error: "Erro de comunica\xE7\xE3o com o Google Calendar." });
     }
   });
-  app.delete("/api/calendar/sync", async (req, res) => {
+  app.delete("/api/calendar/sync", requireStaffRole(CALENDAR_STAFF_ROLES), async (req, res) => {
     const { eventId } = req.body || {};
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith("Bearer ") || !eventId || eventId.startsWith("simulated_")) {
-      return res.json({ success: true, simulated: true, message: "Simulated calendar event deletion." });
+    const token = String(req.headers["x-google-access-token"] || "").trim();
+    if (!token) {
+      return res.status(401).json({ success: false, error: "Token OAuth do Google Calendar em falta." });
     }
-    const token = authHeader.split(" ")[1];
+    if (!isValidCalendarEventId(eventId)) {
+      return res.status(400).json({ success: false, error: "Identificador de evento inv\xE1lido." });
+    }
     try {
-      const googleRes = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${eventId}`, {
+      const googleRes = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eventId)}`, {
         method: "DELETE",
         headers: {
           Authorization: `Bearer ${token}`
@@ -7872,7 +8056,7 @@ Elabore um painel de intelig\xEAncia de neg\xF3cio focado em autonomia e rentabi
       }
       const userEmail = (decodedToken.email || "").toLowerCase();
       const userRole = decodedToken.role || "";
-      const isMasterAdmin = userEmail === "josuefranciscojaime@gmail.com" || userEmail === "amatec.electronica@gmail.com";
+      const isMasterAdmin = decodedToken.email_verified === true && (userEmail === "josuefranciscojaime@gmail.com" || userEmail === "amatec.electronica@gmail.com");
       const isStaffRole = ["admin", "gerente", "vendedor", "tecnico", "financeiro", "rh"].includes(userRole);
       if (!isMasterAdmin && !isStaffRole) {
         const userSnap = await adminDb2.collection("users").doc(decodedToken.uid).get();
@@ -7936,9 +8120,14 @@ Elabore um painel de intelig\xEAncia de neg\xF3cio focado em autonomia e rentabi
       const resendClient = getResendClient();
       if (resendClient && passwordResetLink) {
         try {
-          const host = req.get("host") || "localhost:3000";
-          const protocol = req.headers["x-forwarded-proto"] || req.protocol || "http";
-          const portalUrl = `${protocol}://${host}/parceiro`;
+          const configuredBase = String(process.env.APP_URL || "").trim().replace(/\/+$/, "");
+          const safeBase = safeHttpUrl(configuredBase);
+          const fallbackHost = String(req.get("host") || "").replace(/[^A-Za-z0-9.\-:]/g, "");
+          const portalUrl = safeBase ? `${safeBase}/parceiro` : `https://${fallbackHost || "localhost:3000"}/parceiro`;
+          const safeResetUrl = safeHttpUrl(passwordResetLink);
+          const safePartnerName = escapeHtml(partnerName);
+          const safeCompanyName = escapeHtml(companyName);
+          const safePortalUrl = escapeHtml(portalUrl);
           const emailHtml = `
             <!DOCTYPE html>
             <html>
@@ -7950,16 +8139,16 @@ Elabore um painel de intelig\xEAncia de neg\xF3cio focado em autonomia e rentabi
                   <p style="color: #94a3b8; font-size: 14px; margin: 0;">Rede de Parceiros Credenciados</p>
                 </div>
                 
-                <h2 style="color: #ffffff; font-size: 18px; margin-top: 0;">Ol\xE1, ${partnerName}!</h2>
+                <h2 style="color: #ffffff; font-size: 18px; margin-top: 0;">Ol\xE1, ${safePartnerName}!</h2>
                 <p style="color: #cbd5e1; font-size: 14px; line-height: 1.6;">
-                  A sua empresa <strong>${companyName}</strong> foi credenciada na rede <strong>Ama Tec 365</strong>.
+                  A sua empresa <strong>${safeCompanyName}</strong> foi credenciada na rede <strong>Ama Tec 365</strong>.
                 </p>
                 <p style="color: #cbd5e1; font-size: 14px; line-height: 1.6;">
                   Foi criado o seu acesso exclusivo ao <strong>Portal do Parceiro</strong>, onde poder\xE1 gerir os seus an\xFAncios na Pracinha, acompanhar comiss\xF5es e submeter comprovativos de mensalidade com total comodidade.
                 </p>
 
                 <div style="margin: 28px 0; text-align: center;">
-                  <a href="${passwordResetLink}" style="display: inline-block; background-color: #0284c7; color: #ffffff; text-decoration: none; padding: 14px 28px; border-radius: 10px; font-weight: bold; font-size: 14px;">
+                  <a href="${escapeHtml(safeResetUrl)}" style="display: inline-block; background-color: #0284c7; color: #ffffff; text-decoration: none; padding: 14px 28px; border-radius: 10px; font-weight: bold; font-size: 14px;">
                     Definir Minha Palavra-Passe
                   </a>
                 </div>
@@ -7967,7 +8156,7 @@ Elabore um painel de intelig\xEAncia de neg\xF3cio focado em autonomia e rentabi
                 <p style="color: #94a3b8; font-size: 12px; line-height: 1.5;">
                   Ap\xF3s definir a sua palavra-passe, poder\xE1 aceder ao portal em:
                   <br>
-                  <a href="${portalUrl}" style="color: #38bdf8; text-decoration: underline;">${portalUrl}</a>
+                  <a href="${safePortalUrl}" style="color: #38bdf8; text-decoration: underline;">${safePortalUrl}</a>
                 </p>
 
                 <hr style="border: none; border-top: 1px solid #334155; margin: 24px 0;">

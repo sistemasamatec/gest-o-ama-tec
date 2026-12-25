@@ -34,6 +34,7 @@ export function LoginView({ onBackToClientHub }: LoginViewProps) {
   const systemTheme = useSystemTheme();
   const [error, setError] = useState("");
   const [infoMessage, setInfoMessage] = useState("");
+  const [popupBlocked, setPopupBlocked] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loginMethod, setLoginMethod] = useState<"google" | "email">("google");
   const [isRegisterMode, setIsRegisterMode] = useState(false);
@@ -67,23 +68,18 @@ export function LoginView({ onBackToClientHub }: LoginViewProps) {
     }
   }, [darkMode]);
 
-  // Unified Google Login Handler (Auto-detects environment)
-  const handleGoogleLogin = async () => {
+  const isInIframe = typeof window !== "undefined" && window.self !== window.top;
+
+  // Unified Google Login Handler (Popup by default; explicit redirect fallback outside iframes)
+  const handleGoogleLogin = async (useRedirectFallback = false) => {
     if (loading) return;
     setError("");
     setInfoMessage("");
+    setPopupBlocked(false);
     setLoading(true);
 
-    const isMobile =
-      typeof navigator !== "undefined" &&
-      (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(
-        navigator.userAgent,
-      ) ||
-        window.innerWidth < 768);
-
     try {
-      // First attempt standard popup sign-in
-      await googleSignIn(false);
+      await googleSignIn(useRedirectFallback);
     } catch (err: any) {
       const code = err?.code || "";
       const msg = err?.message || "";
@@ -98,8 +94,11 @@ export function LoginView({ onBackToClientHub }: LoginViewProps) {
         console.info("Google sign-in popup closed or cancelled.");
         setInfoMessage("Janela de autenticação Google fechada.");
       } else if (code === "auth/popup-blocked") {
+        setPopupBlocked(true);
         setError(
-          "O navegador bloqueou a janela pop-up de autenticação. Por favor, permita pop-ups para este site nas definições do navegador ou utilize o 'Acesso Técnico / Email' abaixo."
+          isInIframe
+            ? "A janela pop-up do Google foi bloqueada na pré-visualização. Abra a aplicação num novo separador ou entre por E-mail."
+            : "O navegador bloqueou a janela pop-up de autenticação. Permita pop-ups para este site, tente por redirecionamento ou entre por E-mail."
         );
       } else if (
         code === "auth/missing-initial-state" ||
@@ -194,14 +193,14 @@ export function LoginView({ onBackToClientHub }: LoginViewProps) {
           uid: user.uid,
           name: techName.trim(),
           email: user.email,
-          role: "tecnico",
+          role: "pending",
           companyId: "amatec",
-          status: "active",
+          status: "pending",
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
 
-        setInfoMessage("Conta técnica criada com sucesso! A entrar...");
+        setInfoMessage("Conta criada com sucesso! Aguarde a aprovação de um administrador.");
       } else {
         await signInWithEmailAndPassword(auth, cleanEmail, cleanPass);
       }
@@ -314,6 +313,7 @@ export function LoginView({ onBackToClientHub }: LoginViewProps) {
               setLoginMethod("google");
               setError("");
               setInfoMessage("");
+              setPopupBlocked(false);
             }}
             className={`py-2.5 rounded-xl transition-all flex items-center justify-center gap-1.5 ${
               loginMethod === "google"
@@ -331,6 +331,7 @@ export function LoginView({ onBackToClientHub }: LoginViewProps) {
               setLoginMethod("email");
               setError("");
               setInfoMessage("");
+              setPopupBlocked(false);
             }}
             className={`py-2.5 rounded-xl transition-all flex items-center justify-center gap-1.5 ${
               loginMethod === "email"
@@ -345,11 +346,45 @@ export function LoginView({ onBackToClientHub }: LoginViewProps) {
 
         {/* Alerts & Notifications */}
         {(error || authError) && (
-          <div className="mb-4 p-3.5 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/50 rounded-2xl space-y-1 text-red-600 dark:text-red-300 text-xs font-medium">
+          <div className="mb-4 p-3.5 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/50 rounded-2xl space-y-2.5 text-red-600 dark:text-red-300 text-xs font-medium">
             <div className="flex items-start gap-2.5">
               <AlertTriangle className="shrink-0 mt-0.5" size={16} />
               <p className="font-bold">{error || authError}</p>
             </div>
+            {popupBlocked && (
+              <div className="flex flex-wrap gap-2 pl-6">
+                {isInIframe ? (
+                  <a
+                    href={typeof window !== "undefined" ? window.location.href : "#"}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-1.5 rounded-lg bg-red-600 text-white font-bold hover:bg-red-700 transition-colors"
+                  >
+                    Abrir num novo separador
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => handleGoogleLogin(true)}
+                    className="px-3 py-1.5 rounded-lg bg-red-600 text-white font-bold hover:bg-red-700 transition-colors disabled:opacity-50"
+                  >
+                    Entrar por redirecionamento
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoginMethod("email");
+                    setError("");
+                    setPopupBlocked(false);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-red-200 dark:border-red-800 font-bold hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+                >
+                  Usar E-mail
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -366,7 +401,7 @@ export function LoginView({ onBackToClientHub }: LoginViewProps) {
             <button
               id="google-signin-btn"
               type="button"
-              onClick={handleGoogleLogin}
+              onClick={() => handleGoogleLogin(false)}
               disabled={loading}
               className="w-full py-3.5 px-4 rounded-2xl font-bold text-sm bg-white dark:bg-slate-800 text-slate-700 dark:text-white border border-slate-200 dark:border-slate-700 shadow-xs hover:bg-slate-50 dark:hover:bg-slate-750 active:scale-98 transition-all flex items-center justify-center gap-3 disabled:opacity-50"
             >

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import express from "express";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { registerFileRoutes, validatePath, MAX_FILE_BYTES, signedUrlSecondsFor, SIGNED_URL_SECONDS, SHORT_SIGNED_URL_SECONDS } from "../../../server/lib/files/fileRoutes.ts";
+import { registerFileRoutes, validatePath, verifyMagicBytes, MAX_FILE_BYTES, signedUrlSecondsFor, SIGNED_URL_SECONDS, SHORT_SIGNED_URL_SECONDS } from "../../../server/lib/files/fileRoutes.ts";
 
 type Seen = { method: string; url: string; headers: http.IncomingHttpHeaders; bytes: number };
 
@@ -14,6 +14,8 @@ describe("envio de ficheiros (Supabase Storage via servidor)", () => {
 
   const profiles: Record<string, any> = {
     "u-admin": { role: "admin" },
+    "u-ger": { role: "gerente" },
+    "u-rh": { role: "rh" },
     "u-tec": { role: "tecnico" },
     "u-fin": { role: "financeiro" },
     "u-off": { role: "admin", active: false },
@@ -27,10 +29,11 @@ describe("envio de ficheiros (Supabase Storage via servidor)", () => {
     });
     return { status: r.status, json: await r.json().catch(() => ({})) };
   };
+  const VALID_JPEG_BYTES = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from("conteudo-de-teste")]);
   const file = (path: string, over: Record<string, unknown> = {}) => ({
     path,
     contentType: "image/jpeg",
-    dataBase64: Buffer.from("conteudo-de-teste").toString("base64"),
+    dataBase64: VALID_JPEG_BYTES.toString("base64"),
     ...over,
   });
 
@@ -54,6 +57,8 @@ describe("envio de ficheiros (Supabase Storage via servidor)", () => {
     registerFileRoutes(app, {
       env: { SUPABASE_URL: `http://127.0.0.1:${sbPort}`, SUPABASE_SERVICE_ROLE_KEY: "sb_secret_teste", SUPABASE_BUCKET: "amatec-files" },
       verifyIdToken: async (t) => {
+        if (t === "tok-partner-a") return { uid: "p-a", role: "partner", partnerId: "partnerA" };
+        if (t === "tok-partner-override") return { uid: "u-tec", role: "partner", partnerId: "partnerA" };
         if (!t.startsWith("tok-")) throw Object.assign(new Error("invalid token"), { code: "auth/argument-error" });
         return { uid: t.slice(4) };
       },
@@ -75,7 +80,7 @@ describe("envio de ficheiros (Supabase Storage via servidor)", () => {
     expect(up.url).toBe("/storage/v1/object/amatec-files/receipts/operational_1_a%20b.jpg");
     expect(up.headers.apikey).toBe("sb_secret_teste");
     expect(up.headers["x-upsert"]).toBe("true");
-    expect(up.bytes).toBe(Buffer.from("conteudo-de-teste").length);
+    expect(up.bytes).toBe(VALID_JPEG_BYTES.length);
   });
 
   it("técnico não pode enviar para a pasta de RH nem de recibos", async () => {
@@ -103,14 +108,54 @@ describe("envio de ficheiros (Supabase Storage via servidor)", () => {
     expect((await call("POST", "/api/files/upload", file("stock/../receipts/x.jpg"), "tok-u-admin")).status).toBe(400);
     expect((await call("POST", "/api/files/upload", file("/etc/passwd"), "tok-u-admin")).status).toBe(400);
     expect((await call("POST", "/api/files/upload", file("stock/a/b.exe", { contentType: "application/x-msdownload" }), "tok-u-admin")).status).toBe(415);
+    expect((await call("POST", "/api/files/upload", file("stock/a/fake.jpg", { dataBase64: Buffer.from("<html><script>alert(1)</script></html>").toString("base64") }), "tok-u-admin")).status).toBe(415);
     const big = Buffer.alloc(MAX_FILE_BYTES + 1, 1).toString("base64");
     expect((await call("POST", "/api/files/upload", file("stock/a/b.jpg", { dataBase64: big }), "tok-u-admin")).status).toBe(413);
+    expect(verifyMagicBytes(Buffer.from("%PDF-1.4"), "application/pdf")).toBe(true);
+    expect(verifyMagicBytes(Buffer.from("not-a-pdf"), "application/pdf")).toBe(false);
+  });
+
+  it("client_requests signed-url exige colaborador autenticado", async () => {
+    expect((await call("POST", "/api/files/signed-url", { path: "client_requests/123_foto.jpg" })).status).toBe(401);
+    expect((await call("POST", "/api/files/signed-url", { path: "client_requests/123_foto.jpg" }, "tok-u-tec")).status).toBe(200);
   });
 
   it("eliminar exige papel e nunca apaga a pasta pública", async () => {
-    expect((await call("DELETE", "/api/files", { path: "stock/c1/i1/1.jpg" }, "tok-u-tec")).status).toBe(200);
+    expect((await call("DELETE", "/api/files", { path: "stock/c1/i1/1.jpg" }, "tok-u-tec")).status).toBe(403);
+    expect((await call("DELETE", "/api/files", { path: "stock/c1/i1/1.jpg" }, "tok-u-rh")).status).toBe(403);
+    expect((await call("DELETE", "/api/files", { path: "stock/c1/i1/1.jpg" }, "tok-u-fin")).status).toBe(403);
+    expect((await call("DELETE", "/api/files", { path: "stock/c1/i1/1.jpg" }, "tok-u-ger")).status).toBe(200);
+    expect((await call("DELETE", "/api/files", { path: "stock/c1/i1/1.jpg" }, "tok-u-admin")).status).toBe(200);
     expect((await call("DELETE", "/api/files", { path: "employees/e1/bi" }, "tok-u-tec")).status).toBe(403);
     expect((await call("DELETE", "/api/files", { path: "client_requests/1.jpg" }, "tok-u-admin")).status).toBe(403);
+  });
+
+  it("parceiros só enviam para a própria pasta partner_payments e ficam bloqueados em connect_listings", async () => {
+    expect((await call("POST", "/api/files/upload", file("partner_payments/partnerA/proof.jpg"), "tok-partner-a")).status).toBe(200);
+    expect((await call("POST", "/api/files/upload", file("partner_payments/partnerB/proof.jpg"), "tok-partner-a")).status).toBe(403);
+    expect((await call("POST", "/api/files/signed-url", { path: "partner_payments/partnerA/proof.jpg" }, "tok-partner-a")).status).toBe(403);
+    expect((await call("DELETE", "/api/files", { path: "partner_payments/partnerA/proof.jpg" }, "tok-partner-a")).status).toBe(403);
+    expect((await call("POST", "/api/files/upload", file("connect_listings/c1/l1/1.jpg"), "tok-partner-a")).status).toBe(403);
+    expect((await call("POST", "/api/files/upload", file("connect_listings/c1/l1/1.jpg"), "tok-u-tec")).status).toBe(200);
+
+    // Mesmo que exista documento em users/{uid} com role 'tecnico', a claim 'partner' não é sobrescrita
+    expect((await call("POST", "/api/files/upload", file("partner_payments/partnerA/own.jpg"), "tok-partner-override")).status).toBe(200);
+    expect((await call("POST", "/api/files/upload", file("partner_payments/partnerB/other.jpg"), "tok-partner-override")).status).toBe(403);
+    expect((await call("POST", "/api/files/upload", file("connect_listings/c1/l1/1.jpg"), "tok-partner-override")).status).toBe(403);
+  });
+
+  it("desativa x-upsert em client_requests, partner_payments e connect_listings", async () => {
+    for (const [p, tok] of [
+      ["client_requests/1_a.jpg", undefined],
+      ["partner_payments/partnerA/1_a.jpg", "tok-partner-a"],
+      ["connect_listings/c1/l1/1_a.jpg", "tok-u-tec"],
+    ] as const) {
+      seen.length = 0;
+      const r = await call("POST", "/api/files/upload", file(p), tok);
+      expect(r.status).toBe(200);
+      const up = seen.find((s) => s.method === "POST" && !s.url.includes("/sign/"))!;
+      expect(up.headers["x-upsert"]).toBe("false");
+    }
   });
 
   it("sem configuração do Supabase responde 503 claro", async () => {
@@ -236,8 +281,11 @@ describe("duração dos links de leitura", () => {
       expect(signedUrlSecondsFor(p)).toBe(SHORT_SIGNED_URL_SECONDS);
     }
   });
-  it("fotos, stock, património e CVs de candidatos mantêm o link longo", () => {
-    for (const p of ["employees/e1/photo_1.jpg", "stock/c1/a.jpg", "patrimony/a.jpg", "candidates/2026/x_cv.pdf", "connect_listings/a.jpg"]) {
+  it("CVs de candidatos também recebem link de 1 hora", () => {
+    expect(signedUrlSecondsFor("candidates/2026/x_cv.pdf")).toBe(SHORT_SIGNED_URL_SECONDS);
+  });
+  it("fotos, stock e património mantêm o link longo", () => {
+    for (const p of ["employees/e1/photo_1.jpg", "stock/c1/a.jpg", "patrimony/a.jpg", "connect_listings/a.jpg"]) {
       expect(signedUrlSecondsFor(p)).toBe(SIGNED_URL_SECONDS);
     }
   });

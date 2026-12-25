@@ -8,6 +8,7 @@ import { getAdminAuth, getAdminFirestore, isServiceAccountConfigured, diagnoseSe
 import firebaseConfig from "./firebase-applet-config.json" with { type: "json" };
 import { registerFileRoutes } from "./server/lib/files/fileRoutes.ts";
 import { registerRecruitmentRoutes } from "./server/lib/recruitment/careersRoutes.ts";
+import { registerInviteRoutes } from "./server/lib/invites/inviteHandlers.ts";
 import type { DecodedIdToken } from "firebase-admin/auth";
 import { FieldValue } from "firebase-admin/firestore";
 import rateLimit from "express-rate-limit";
@@ -43,6 +44,7 @@ import {
   lookupPortalRecordServer,
   resolvePortalClientContact,
 } from "./server/lib/portalLookup.ts";
+import { escapeHtml, escapeXml, safeHttpUrl } from "./server/lib/htmlUtils.ts";
 export { resolveAgtRole };
 
 dotenv.config();
@@ -93,8 +95,8 @@ export async function createApiApp(): Promise<express.Express> {
   // Configuração de confiança no proxy reverso (Vercel, Cloud Run, nginx)
   app.set("trust proxy", 1);
 
-  app.use(express.json({ limit: '50mb' }));
-  app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+  app.use(express.json({ limit: '10mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
   const adminDb = getAdminFirestore();
   const adminAuth = getAdminAuth();
@@ -234,8 +236,16 @@ export async function createApiApp(): Promise<express.Express> {
     managerEmails: ["amatec.electronica@gmail.com"],
   });
 
+  const portalTokenLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Demasiadas tentativas de validação. Aguarde 15 minutos antes de tentar novamente." },
+  });
+
   // --- CLIENT PORTAL 2.0: CUSTOM TOKEN AUTHENTICATION ENDPOINT ---
-  app.post("/api/portal/generate-token", async (req, res) => {
+  app.post("/api/portal/generate-token", portalTokenLimiter, async (req, res) => {
     const { osCode, pinDigits } = req.body || {};
 
     if (!osCode || typeof osCode !== "string" || !osCode.trim()) {
@@ -777,7 +787,15 @@ export async function createApiApp(): Promise<express.Express> {
   // Client Lookup Endpoint for public booking form (Safe reconnaissance by phone only, zero sensitive data leakage)
   const clientLookupRateLimits = new Map<string, { count: number; resetAt: number }>();
 
-  app.post("/api/portal/client-lookup", async (req, res) => {
+  const clientLookupLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Demasiadas consultas de verificação. Aguarde 1 minuto." },
+  });
+
+  app.post("/api/portal/client-lookup", clientLookupLimiter, async (req, res) => {
     try {
       const clientIp = req.ip || req.headers["x-forwarded-for"] || "anonymous";
       const ipKey = String(clientIp);
@@ -1012,7 +1030,7 @@ export async function createApiApp(): Promise<express.Express> {
         .map(e => e.trim().toLowerCase())
         .filter(Boolean);
       const isMasterAdmin =
-        (decodedToken.email_verified === true || Boolean(decodedToken.email)) &&
+        decodedToken.email_verified === true &&
         (userEmail === "josuefranciscojaime@gmail.com" ||
           userEmail === "amatec.electronica@gmail.com" ||
           extraMasters.includes(userEmail));
@@ -1803,32 +1821,44 @@ export async function createApiApp(): Promise<express.Express> {
         address: OFFICIAL_COMPANY_INFO.address 
       };
       
+      const startStr = typeof startDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(startDate) ? startDate : "2026-01-01";
+      const endStr = typeof endDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(endDate) ? endDate : "2026-12-31";
       const invoicesSnap = await adminDb.collection("invoices").get();
       const invoicesList: any[] = [];
       invoicesSnap.forEach(doc => {
-        invoicesList.push({ id: doc.id, ...doc.data() });
+        const data = doc.data() || {};
+        const invType = String(data.invoiceType || "").toUpperCase();
+        const invNo = String(data.invoiceNo || data.invoiceNumber || "").toUpperCase();
+        if (data.status === "rascunho" || invType === "CI" || invType === "CANCELAMENTO INTERNO" || invNo.startsWith("CI ") || invNo.startsWith("PP ")) {
+          return;
+        }
+        const invDate = String(data.date || data.systemEntryDate || "").slice(0, 10);
+        if (invDate && (invDate < startStr || invDate > endStr)) {
+          return;
+        }
+        invoicesList.push({ id: doc.id, ...data });
       });
 
-      let xml = `<?xml version="1.0" encoding="UTF-8"?>\n<AuditFile xmlns="urn:OECD:StandardAuditFile-Tax:AO_1.01_01">\n  <Header>\n    <AuditFileVersion>1.01_01</AuditFileVersion>\n    <CompanyID>${companyInfo.nif}</CompanyID>\n    <TaxRegistrationNumber>${companyInfo.nif}</TaxRegistrationNumber>\n    <CompanyName>${companyInfo.name}</CompanyName>\n    <SoftwareCertificateNumber>${EFFECTIVE_SOFTWARE_CERT_NO}</SoftwareCertificateNumber>\n    <StartDate>${startDate || "2026-01-01"}</StartDate>\n    <EndDate>${endDate || "2026-12-31"}</EndDate>\n  </Header>\n  <MasterFiles>\n    <TaxTable>\n      <TaxTableEntry>\n        <TaxType>IVA</TaxType>\n        <TaxCode>ISE</TaxCode>\n        <Description>Isento</Description>\n        <TaxPercentage>0.00</TaxPercentage>\n      </TaxTableEntry>\n    </TaxTable>\n  </MasterFiles>\n  <SourceDocuments>\n    <SalesInvoices>\n      <NumberOfEntries>${invoicesList.length}</NumberOfEntries>\n`;
+      let xml = `<?xml version="1.0" encoding="UTF-8"?>\n<AuditFile xmlns="urn:OECD:StandardAuditFile-Tax:AO_1.01_01">\n  <Header>\n    <AuditFileVersion>1.01_01</AuditFileVersion>\n    <CompanyID>${escapeXml(companyInfo.nif)}</CompanyID>\n    <TaxRegistrationNumber>${escapeXml(companyInfo.nif)}</TaxRegistrationNumber>\n    <CompanyName>${escapeXml(companyInfo.name)}</CompanyName>\n    <SoftwareCertificateNumber>${escapeXml(EFFECTIVE_SOFTWARE_CERT_NO)}</SoftwareCertificateNumber>\n    <StartDate>${escapeXml(startStr)}</StartDate>\n    <EndDate>${escapeXml(endStr)}</EndDate>\n  </Header>\n  <MasterFiles>\n    <TaxTable>\n      <TaxTableEntry>\n        <TaxType>IVA</TaxType>\n        <TaxCode>ISE</TaxCode>\n        <Description>Isento</Description>\n        <TaxPercentage>0.00</TaxPercentage>\n      </TaxTableEntry>\n    </TaxTable>\n  </MasterFiles>\n  <SourceDocuments>\n    <SalesInvoices>\n      <NumberOfEntries>${invoicesList.length}</NumberOfEntries>\n`;
 
       invoicesList.forEach(inv => {
         const invNo = inv.invoiceNo || inv.invoiceNumber;
-        if (!inv.hash || inv.hash.trim() === "" || inv.hash === "MOCK_HASH") {
+        if (!inv.hash || String(inv.hash).trim() === "" || inv.hash === "MOCK_HASH") {
           const complianceErr: any = new Error(`Inconformidade Fiscal AGT: A fatura ${invNo || inv.id} não possui assinatura hash válida e inviolável.`);
           complianceErr.statusCode = 422;
           throw complianceErr;
         }
 
-        xml += `      <Invoice>\n        <InvoiceNo>${invNo}</InvoiceNo>\n        <Hash>${inv.hash}</Hash>\n        <HashControl>${inv.hashControl || "1"}</HashControl>\n        <SystemEntryDate>${inv.systemEntryDate || new Date().toISOString()}</SystemEntryDate>\n        <DocumentTotals>\n          <TaxPayable>${Number(inv.taxAmount || 0).toFixed(2)}</TaxPayable>\n          <GrossTotal>${Number(inv.totalAmount || 0).toFixed(2)}</GrossTotal>\n        </DocumentTotals>\n`;
+        xml += `      <Invoice>\n        <InvoiceNo>${escapeXml(invNo)}</InvoiceNo>\n        <Hash>${escapeXml(inv.hash)}</Hash>\n        <HashControl>${escapeXml(inv.hashControl || "1")}</HashControl>\n        <SystemEntryDate>${escapeXml(inv.systemEntryDate || new Date().toISOString())}</SystemEntryDate>\n        <DocumentTotals>\n          <TaxPayable>${Number(inv.taxAmount || 0).toFixed(2)}</TaxPayable>\n          <GrossTotal>${Number(inv.totalAmount || 0).toFixed(2)}</GrossTotal>\n        </DocumentTotals>\n`;
         if (Number(inv.taxAmount || 0) === 0) {
-          xml += `        <TaxExemptionReason>${inv.exemptionReason || "Isento nos termos da lei"}</TaxExemptionReason>\n        <TaxExemptionCode>${inv.exemptionCode || "M12"}</TaxExemptionCode>\n`;
+          xml += `        <TaxExemptionReason>${escapeXml(inv.exemptionReason || "Isento nos termos da lei")}</TaxExemptionReason>\n        <TaxExemptionCode>${escapeXml(inv.exemptionCode || "M12")}</TaxExemptionCode>\n`;
         }
         xml += `      </Invoice>\n`;
       });
 
       xml += `    </SalesInvoices>\n  </SourceDocuments>\n</AuditFile>`;
 
-      res.set("Content-Type", "application/xml");
+      res.set("Content-Type", "application/xml; charset=utf-8");
       res.send(xml);
     } catch (err: any) {
       if (isAdminPermissionError(err)) {
@@ -1864,19 +1894,35 @@ export async function createApiApp(): Promise<express.Express> {
 
   // --- 1. TAX COMPLIANCE: SIGNATURE & INVOICE GENERATION ---
   app.post("/api/invoices/sign", requireStaffRole(["admin", "gerente", "financeiro", "caixa", "vendedor"]), async (req, res) => {
-    const { totalAmount, invoiceNumber } = req.body || {};
-    
+    const { invoiceDate, systemEntryDate, totalAmount, invoiceNumber, previousHash } = req.body || {};
+
     if (!invoiceNumber) {
       return res.status(400).json({ error: "Invoice Number is required" });
     }
 
     try {
-      const dummyHashString = `${invoiceNumber}-${totalAmount}-${Date.now()}`;
-      const invoiceHash = crypto.createHash('sha256').update(dummyHashString).digest('base64').substring(0, 4);
+      const privateKey = await getAgtSigningPrivateKey();
+      if (!privateKey || !privateKey.trim()) {
+        return res.status(503).json({
+          error: "Chave privada RSA AGT não configurada no servidor. Não é possível emitir assinatura fiscal válida.",
+          code: "AGT_KEY_MISSING",
+        });
+      }
+      const nowDate = invoiceDate || new Date().toISOString().split("T")[0];
+      const nowEntry = systemEntryDate || new Date().toISOString().split(".")[0];
+      const { hash: signature, hashControl } = calculateAgtSignature(
+        nowDate,
+        nowEntry,
+        String(invoiceNumber),
+        Number(totalAmount || 0),
+        String(previousHash || ""),
+        privateKey
+      );
 
-      res.json({ 
-        success: true, 
-        hash: invoiceHash,
+      res.json({
+        success: true,
+        hash: signature,
+        hashControl,
         atcud: `AMAT-${invoiceNumber}`
       });
     } catch (error: any) {
@@ -1894,9 +1940,31 @@ export async function createApiApp(): Promise<express.Express> {
     }
 
     try {
-      const invNumber = invoiceData.invoiceNo || `FT ${new Date().getFullYear()}/${Math.floor(Math.random() * 1000).toString().padStart(4, '0')}`;
-      const dummyHashString = `${invNumber}-${invoiceData.totalAmount}-${Date.now()}`;
-      const invoiceHash = crypto.createHash('sha256').update(dummyHashString).digest('base64').substring(0, 4);
+      const privateKey = await getAgtSigningPrivateKey();
+      if (!privateKey || !privateKey.trim()) {
+        return res.status(503).json({
+          error: "Chave privada RSA AGT não configurada no servidor. Emissão fiscal bloqueada para evitar hashes inválidos.",
+          code: "AGT_KEY_MISSING",
+        });
+      }
+
+      const invoiceDate = String(invoiceData.date || new Date().toISOString().split("T")[0]);
+      const systemEntryDate = String(invoiceData.systemEntryDate || new Date().toISOString().split(".")[0]);
+      const seriesPrefix = String(invoiceData.series || "FT").replace(/[^A-Z0-9]/gi, "").toUpperCase() || "FT";
+      const fiscalYear = new Date().getFullYear();
+      let invNumber = invoiceData.invoiceNo;
+      if (!invNumber) {
+        const seqInfo = await getNextSequenceNumber(`${seriesPrefix}_${fiscalYear}`);
+        invNumber = seqInfo.invoiceNo;
+      }
+      const { hash: invoiceHash, hashControl } = calculateAgtSignature(
+        invoiceDate,
+        systemEntryDate,
+        String(invNumber),
+        Number(invoiceData.totalAmount || 0),
+        String(invoiceData.previousHash || ""),
+        privateKey
+      );
 
       const cleanForFirestore = (obj: any): any => {
         if (obj === undefined) return null;
@@ -1918,13 +1986,18 @@ export async function createApiApp(): Promise<express.Express> {
       const finalInvoiceData: any = {
         ...cleanData,
         companyId: cleanData.companyId || operator?.companyId || "amatec",
+        date: invoiceDate,
+        systemEntryDate,
         taxRate: cleanData.taxRate ?? 0,
         taxAmount: cleanData.taxAmount ?? 0,
-        exemptionCode: cleanData.exemptionCode || "M02",
+        exemptionCode: cleanData.exemptionCode || "M12",
         exemptionReason: cleanData.exemptionReason || "Exclusão/Isenção de IVA (Regime AmaTec)",
         invoiceNumber: invNumber,
+        invoiceNo: invNumber,
         hash: invoiceHash,
+        hashControl: hashControl || cleanData.hashControl || "1",
         atcud: `AMAT-${invNumber}`,
+        locked: true,
         createdAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp()
       };
@@ -1936,7 +2009,7 @@ export async function createApiApp(): Promise<express.Express> {
           type: 'income',
           amount: Number(finalInvoiceData.totalAmount || 0),
           description: `Fatura Recebida - ${invNumber}`,
-          date: finalInvoiceData.date || new Date().toISOString().split('T')[0],
+          date: invoiceDate,
           category: 'Venda de Serviços',
           paymentMethod: finalInvoiceData.paymentMethod || 'Transferência bancária',
           companyId: finalInvoiceData.companyId,
@@ -1948,10 +2021,11 @@ export async function createApiApp(): Promise<express.Express> {
         await adminDb.collection("transactions").add(transactionData);
       }
 
-      res.json({ 
+      res.json({
         success: true,
         invoiceId: docRef.id,
-        invoiceNumber: invNumber
+        invoiceNumber: invNumber,
+        hash: invoiceHash
       });
 
     } catch (error: any) {
@@ -1960,7 +2034,7 @@ export async function createApiApp(): Promise<express.Express> {
     }
   });
 
-  app.post("/api/emails/send", requireStaffRole(["admin", "gerente", "financeiro", "atendente", "tecnico", "gestor", "caixa", "vendedor", "rh"]), async (req, res) => {
+  app.post("/api/emails/send", requireStaffRole(["admin", "gerente", "financeiro", "atendente", "rh", "gestor"]), async (req, res) => {
     const { to, subject, html, body } = req.body || {};
     const htmlContent = html || body || "";
     if (!to || !subject) {
@@ -1971,8 +2045,11 @@ export async function createApiApp(): Promise<express.Express> {
 
     const resendClient = getResendClient();
     if (!resendClient) {
-      console.warn("Resend API key not configured. Mocking success.");
-      return res.json({ success: true, mock: true });
+      return res.status(503).json({
+        success: false,
+        error: "Serviço de email não configurado neste ambiente.",
+        code: "EMAIL_NOT_CONFIGURED",
+      });
     }
 
     try {
@@ -2009,8 +2086,11 @@ export async function createApiApp(): Promise<express.Express> {
     const WHATSAPP_PHONE_NUMBER_ID = process.env.WHATSAPP_PHONE_NUMBER_ID;
 
     if (!WHATSAPP_API_KEY || !WHATSAPP_PHONE_NUMBER_ID) {
-      console.warn("WhatsApp API keys not configured. Mocking success.");
-      return res.json({ success: true, mock: true });
+      return res.status(503).json({
+        success: false,
+        error: "Serviço de notificações WhatsApp não configurado neste ambiente.",
+        code: "WHATSAPP_NOT_CONFIGURED",
+      });
     }
 
     try {
@@ -2043,20 +2123,14 @@ export async function createApiApp(): Promise<express.Express> {
   // --- 4. WEBSITE INTEGRATION WEBHOOKS ---
   app.post("/api/webhooks/orders", async (req, res) => {
     const authHeader = req.headers.authorization;
-    const queryToken = req.query.token;
-    
-    // Extract token
-    let incomingToken = "";
-    if (authHeader && authHeader.startsWith("Bearer ")) {
-      incomingToken = authHeader.substring(7);
-    } else if (queryToken) {
-      incomingToken = String(queryToken);
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+      return res.status(401).json({ error: "Não autorizado: Header Authorization Bearer obrigatório." });
     }
+    const incomingToken = authHeader.substring(7).trim();
 
     try {
-      // Fetch secret token from Firestore configuration via Admin SDK
       const configSnap = await adminDb.collection("companies").doc("amatec").get();
-      let secretToken = "amatec_default_secret_token_2026";
+      const secretToken = String(process.env.WEBHOOK_ORDERS_SECRET || "").trim();
       let isIntegrationEnabled = true;
       let syncPurchases = true;
       let syncBookings = true;
@@ -2066,7 +2140,6 @@ export async function createApiApp(): Promise<express.Express> {
       if (configSnap.exists) {
         const data = configSnap.data() || {};
         if (data.webIntegration) {
-          secretToken = data.webIntegration.secretToken || secretToken;
           isIntegrationEnabled = data.webIntegration.enabled !== false;
           syncPurchases = data.webIntegration.syncPurchases !== false;
           syncBookings = data.webIntegration.syncBookings !== false;
@@ -2079,7 +2152,13 @@ export async function createApiApp(): Promise<express.Express> {
         return res.status(403).json({ error: "A integração web está desativada nas definições do ERP." });
       }
 
-      if (incomingToken !== secretToken) {
+      if (!secretToken) {
+        return res.status(503).json({ error: "WEBHOOK_ORDERS_SECRET não configurado no servidor." });
+      }
+
+      const incomingBuf = Buffer.from(String(incomingToken || ""));
+      const secretBuf = Buffer.from(secretToken);
+      if (incomingBuf.length !== secretBuf.length || !crypto.timingSafeEqual(incomingBuf, secretBuf)) {
         return res.status(401).json({ error: "Não autorizado: Token Secreto Inválido" });
       }
 
@@ -2525,13 +2604,16 @@ Elabore um painel de inteligência de negócio focado em autonomia e rentabilida
   });
 
   // --- GOOGLE CALENDAR SYNC API (FASE 3B) ---
-  app.post("/api/calendar/sync", async (req, res) => {
-    const { id, title, description, startTime, endTime, attendees } = req.body || {};
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith("Bearer ")) {
-      return res.json({ success: true, simulated: true, id, message: "Simulated calendar event creation (no Google token)." });
+  const CALENDAR_STAFF_ROLES = ["admin", "gerente", "atendente", "tecnico", "gestor", "financeiro", "rh"];
+  const isValidCalendarEventId = (raw: unknown): raw is string =>
+    typeof raw === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(raw);
+
+  app.post("/api/calendar/sync", requireStaffRole(CALENDAR_STAFF_ROLES), async (req, res) => {
+    const { title, description, startTime, endTime, attendees } = req.body || {};
+    const token = String(req.headers["x-google-access-token"] || "").trim();
+    if (!token) {
+      return res.status(401).json({ success: false, error: "Token OAuth do Google Calendar em falta." });
     }
-    const token = authHeader.split(" ")[1];
 
     try {
       const event = {
@@ -2539,7 +2621,7 @@ Elabore um painel de inteligência de negócio focado em autonomia e rentabilida
         description,
         start: { dateTime: startTime },
         end: { dateTime: endTime },
-        attendees: attendees ? attendees.map((email: string) => ({ email })) : [],
+        attendees: Array.isArray(attendees) ? attendees.map((email: string) => ({ email })) : [],
         reminders: {
           useDefault: false,
           overrides: [
@@ -2573,13 +2655,15 @@ Elabore um painel de inteligência de negócio focado em autonomia e rentabilida
     }
   });
 
-  app.put("/api/calendar/sync", async (req, res) => {
-    const { id, title, description, startTime, endTime, eventId, attendees } = req.body || {};
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith("Bearer ") || !eventId || eventId.startsWith("simulated_")) {
-      return res.json({ success: true, simulated: true, id, message: "Simulated calendar event update." });
+  app.put("/api/calendar/sync", requireStaffRole(CALENDAR_STAFF_ROLES), async (req, res) => {
+    const { title, description, startTime, endTime, eventId, attendees } = req.body || {};
+    const token = String(req.headers["x-google-access-token"] || "").trim();
+    if (!token) {
+      return res.status(401).json({ success: false, error: "Token OAuth do Google Calendar em falta." });
     }
-    const token = authHeader.split(" ")[1];
+    if (!isValidCalendarEventId(eventId)) {
+      return res.status(400).json({ success: false, error: "Identificador de evento inválido." });
+    }
 
     try {
       const event = {
@@ -2587,10 +2671,10 @@ Elabore um painel de inteligência de negócio focado em autonomia e rentabilida
         description,
         start: { dateTime: startTime },
         end: { dateTime: endTime },
-        attendees: attendees ? attendees.map((email: string) => ({ email })) : [],
+        attendees: Array.isArray(attendees) ? attendees.map((email: string) => ({ email })) : [],
       };
 
-      const googleRes = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${eventId}`, {
+      const googleRes = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eventId)}`, {
         method: "PUT",
         headers: {
           Authorization: `Bearer ${token}`,
@@ -2614,16 +2698,18 @@ Elabore um painel de inteligência de negócio focado em autonomia e rentabilida
     }
   });
 
-  app.delete("/api/calendar/sync", async (req, res) => {
+  app.delete("/api/calendar/sync", requireStaffRole(CALENDAR_STAFF_ROLES), async (req, res) => {
     const { eventId } = req.body || {};
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith("Bearer ") || !eventId || eventId.startsWith("simulated_")) {
-      return res.json({ success: true, simulated: true, message: "Simulated calendar event deletion." });
+    const token = String(req.headers["x-google-access-token"] || "").trim();
+    if (!token) {
+      return res.status(401).json({ success: false, error: "Token OAuth do Google Calendar em falta." });
     }
-    const token = authHeader.split(" ")[1];
+    if (!isValidCalendarEventId(eventId)) {
+      return res.status(400).json({ success: false, error: "Identificador de evento inválido." });
+    }
 
     try {
-      const googleRes = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${eventId}`, {
+      const googleRes = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eventId)}`, {
         method: "DELETE",
         headers: {
           Authorization: `Bearer ${token}`,
@@ -2778,7 +2864,9 @@ Elabore um painel de inteligência de negócio focado em autonomia e rentabilida
       // Validar se o utilizador autenticado pertence ao Staff (ou é admin mestre)
       const userEmail = (decodedToken.email || "").toLowerCase();
       const userRole = decodedToken.role || "";
-      const isMasterAdmin = userEmail === "josuefranciscojaime@gmail.com" || userEmail === "amatec.electronica@gmail.com";
+      const isMasterAdmin =
+        decodedToken.email_verified === true &&
+        (userEmail === "josuefranciscojaime@gmail.com" || userEmail === "amatec.electronica@gmail.com");
       const isStaffRole = ["admin", "gerente", "vendedor", "tecnico", "financeiro", "rh"].includes(userRole);
 
       if (!isMasterAdmin && !isStaffRole) {
@@ -2862,9 +2950,14 @@ Elabore um painel de inteligência de negócio focado em autonomia e rentabilida
       const resendClient = getResendClient();
       if (resendClient && passwordResetLink) {
         try {
-          const host = req.get("host") || "localhost:3000";
-          const protocol = req.headers["x-forwarded-proto"] || req.protocol || "http";
-          const portalUrl = `${protocol}://${host}/parceiro`;
+          const configuredBase = String(process.env.APP_URL || "").trim().replace(/\/+$/, "");
+          const safeBase = safeHttpUrl(configuredBase);
+          const fallbackHost = String(req.get("host") || "").replace(/[^A-Za-z0-9.\-:]/g, "");
+          const portalUrl = safeBase ? `${safeBase}/parceiro` : `https://${fallbackHost || "localhost:3000"}/parceiro`;
+          const safeResetUrl = safeHttpUrl(passwordResetLink);
+          const safePartnerName = escapeHtml(partnerName);
+          const safeCompanyName = escapeHtml(companyName);
+          const safePortalUrl = escapeHtml(portalUrl);
           const emailHtml = `
             <!DOCTYPE html>
             <html>
@@ -2876,16 +2969,16 @@ Elabore um painel de inteligência de negócio focado em autonomia e rentabilida
                   <p style="color: #94a3b8; font-size: 14px; margin: 0;">Rede de Parceiros Credenciados</p>
                 </div>
                 
-                <h2 style="color: #ffffff; font-size: 18px; margin-top: 0;">Olá, ${partnerName}!</h2>
+                <h2 style="color: #ffffff; font-size: 18px; margin-top: 0;">Olá, ${safePartnerName}!</h2>
                 <p style="color: #cbd5e1; font-size: 14px; line-height: 1.6;">
-                  A sua empresa <strong>${companyName}</strong> foi credenciada na rede <strong>Ama Tec 365</strong>.
+                  A sua empresa <strong>${safeCompanyName}</strong> foi credenciada na rede <strong>Ama Tec 365</strong>.
                 </p>
                 <p style="color: #cbd5e1; font-size: 14px; line-height: 1.6;">
                   Foi criado o seu acesso exclusivo ao <strong>Portal do Parceiro</strong>, onde poderá gerir os seus anúncios na Pracinha, acompanhar comissões e submeter comprovativos de mensalidade com total comodidade.
                 </p>
 
                 <div style="margin: 28px 0; text-align: center;">
-                  <a href="${passwordResetLink}" style="display: inline-block; background-color: #0284c7; color: #ffffff; text-decoration: none; padding: 14px 28px; border-radius: 10px; font-weight: bold; font-size: 14px;">
+                  <a href="${escapeHtml(safeResetUrl)}" style="display: inline-block; background-color: #0284c7; color: #ffffff; text-decoration: none; padding: 14px 28px; border-radius: 10px; font-weight: bold; font-size: 14px;">
                     Definir Minha Palavra-Passe
                   </a>
                 </div>
@@ -2893,7 +2986,7 @@ Elabore um painel de inteligência de negócio focado em autonomia e rentabilida
                 <p style="color: #94a3b8; font-size: 12px; line-height: 1.5;">
                   Após definir a sua palavra-passe, poderá aceder ao portal em:
                   <br>
-                  <a href="${portalUrl}" style="color: #38bdf8; text-decoration: underline;">${portalUrl}</a>
+                  <a href="${safePortalUrl}" style="color: #38bdf8; text-decoration: underline;">${safePortalUrl}</a>
                 </p>
 
                 <hr style="border: none; border-top: 1px solid #334155; margin: 24px 0;">
@@ -2940,6 +3033,13 @@ Elabore um painel de inteligência de negócio focado em autonomia e rentabilida
       }
       return res.status(500).json({ success: false, error: "Erro interno ao processar convite do parceiro." });
     }
+  });
+
+  // Rotas seguras de pré-visualização e aceitação de convites (Admin SDK + email_verified + transação)
+  registerInviteRoutes(app, {
+    adminDb,
+    adminAuth,
+    isAdminPermissionError,
   });
 
   // Middleware global de tratamento de erros (JSON inválido, payload excessivo e erros inesperados)

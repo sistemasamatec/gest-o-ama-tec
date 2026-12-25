@@ -84,7 +84,19 @@ const isInternalTransferTx = (tx: Transaction): boolean => {
 const isRealInvoice = (inv: Invoice): boolean => {
   if (!isRealRecord(inv)) return false;
   const docType = String(inv.type || inv.invoiceType || (inv as any).documentType || "").toLowerCase();
-  if (docType.includes("proforma") || docType.includes("pro forma") || docType === "fp") return false;
+  const invNo = String((inv as any).invoiceNo || inv.invoiceNumber || "").toLowerCase();
+  if (docType.includes("proforma") || docType.includes("pro forma") || docType === "fp" || docType === "pp") return false;
+  if (
+    docType === "nc" ||
+    docType.includes("nota de crédito") ||
+    docType.includes("nota de credito") ||
+    docType === "ci" ||
+    docType.includes("cancelamento interno") ||
+    invNo.startsWith("nc ") ||
+    invNo.startsWith("ci ")
+  ) {
+    return false;
+  }
   const st = String(inv.status || "").toLowerCase();
   if (st === "anulado" || st === "cancelado" || st === "convertida" || st === "rascunho") {
     return false;

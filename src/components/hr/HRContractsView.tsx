@@ -17,7 +17,7 @@ import {
   syncUpdateDoc as updateDoc,
 } from "../../lib/syncOperations";
 import { db } from "../../firebase";
-import { uploadFile } from "../../lib/fileStorage";
+import { uploadFile, sanitizeStoragePath } from "../../lib/fileStorage";
 import { Card } from "../../ui/Card";
 import { Badge } from "../../ui/Badge";
 import { Employee, EmployeeContract } from "../../types";
@@ -41,6 +41,7 @@ export const HRContractsView: React.FC<HRContractsViewProps> = ({
   const [showModal, setShowModal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [docFile, setDocFile] = useState<File | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [form, setForm] = useState({
     employeeId: "",
     contractType: "efetivo" as EmployeeContract["contractType"],
@@ -87,8 +88,11 @@ export const HRContractsView: React.FC<HRContractsViewProps> = ({
     try {
       let documentUrl = "";
       if (docFile) {
-        documentUrl = await uploadFile(
+        const safeContractPath = sanitizeStoragePath(
           `employees/${emp.id}/contracts/${Date.now()}_${docFile.name}`,
+        );
+        documentUrl = await uploadFile(
+          safeContractPath,
           docFile,
           docFile.type || undefined,
         );
@@ -156,8 +160,13 @@ export const HRContractsView: React.FC<HRContractsViewProps> = ({
   };
 
   const handleDeleteContract = async (c: EmployeeContract) => {
+    if (confirmDeleteId !== c.id) {
+      setConfirmDeleteId(c.id);
+      return;
+    }
     try {
       await deleteDoc(doc(db, "employee_contracts", c.id));
+      setConfirmDeleteId(null);
       showToast?.("Contrato removido.", "success");
     } catch (err: any) {
       showToast?.(err?.message || "Erro ao remover contrato.", "error");
@@ -301,9 +310,16 @@ export const HRContractsView: React.FC<HRContractsViewProps> = ({
                       )}
                       <button
                         onClick={() => handleDeleteContract(c)}
-                        className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-red-500 inline-flex"
+                        onBlur={() => setConfirmDeleteId((prev) => (prev === c.id ? null : prev))}
+                        title={confirmDeleteId === c.id ? "Clique novamente para confirmar eliminação" : "Eliminar contrato"}
+                        className={`p-1.5 rounded-lg inline-flex items-center gap-1 transition-colors ${
+                          confirmDeleteId === c.id
+                            ? "bg-red-500 text-white px-2 text-[10px] font-bold"
+                            : "bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-red-500"
+                        }`}
                       >
                         <Trash2 size={13} />
+                        {confirmDeleteId === c.id && <span>Confirmar?</span>}
                       </button>
                     </td>
                   </tr>

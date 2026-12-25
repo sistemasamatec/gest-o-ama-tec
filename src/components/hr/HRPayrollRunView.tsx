@@ -127,6 +127,7 @@ export const HRPayrollRunView: React.FC<HRPayrollRunViewProps> = ({
   );
 
   const handleProcessMonthPayroll = async () => {
+    if (processing) return;
     const activeEmployees = employees.filter((e) =>
       isEmployeeActiveStatus(e.status),
     );
@@ -138,7 +139,17 @@ export const HRPayrollRunView: React.FC<HRPayrollRunViewProps> = ({
     setProcessing(true);
     try {
       let created = 0;
-      const batch = writeBatch(db);
+      let currentBatch = writeBatch(db);
+      let opsInBatch = 0;
+      const batches = [currentBatch];
+      const pushOp = () => {
+        opsInBatch += 1;
+        if (opsInBatch >= 450) {
+          currentBatch = writeBatch(db);
+          batches.push(currentBatch);
+          opsInBatch = 0;
+        }
+      };
       const nowIso = new Date().toISOString();
 
       for (const emp of activeEmployees) {
@@ -183,7 +194,7 @@ export const HRPayrollRunView: React.FC<HRPayrollRunViewProps> = ({
             absences: gathered.absences,
             isPunctual: gathered.isPunctual,
             isParticipative: gathered.isParticipative,
-            reportQuality: 3,
+            reportQuality: 0,
             commissionAmount: gathered.commissionAmount,
             overtimeHours: gathered.overtimeHours,
             lateMinutes: gathered.lateMinutes,
@@ -196,7 +207,7 @@ export const HRPayrollRunView: React.FC<HRPayrollRunViewProps> = ({
         );
 
         const payrollRef = doc(collection(db, "payrolls"));
-        batch.set(payrollRef, {
+        currentBatch.set(payrollRef, {
           month: selectedMonth,
           employeeId: emp.id,
           employeeUserId: emp.userId || "",
@@ -218,7 +229,7 @@ export const HRPayrollRunView: React.FC<HRPayrollRunViewProps> = ({
           overtimeAmount: detailed.breakdown.overtimeAmount,
           isPunctual: gathered.isPunctual,
           isParticipative: gathered.isParticipative,
-          reportQuality: 3,
+          reportQuality: 0,
           bonusPercentage: detailed.bonusPercentage,
           grossSalary: detailed.grossSalary,
           commissionAmount: gathered.commissionAmount,
@@ -227,6 +238,7 @@ export const HRPayrollRunView: React.FC<HRPayrollRunViewProps> = ({
           taxableSalary: detailed.taxableSalary,
           irt: detailed.irt,
           netSalary: detailed.netSalary,
+          carryOverDebt: detailed.carryOverDebt || 0,
           inssEmployer: detailed.inssEmployer,
           absenceDeduction: detailed.absenceDeduction,
           lateDeduction: detailed.breakdown.lateDeduction,
@@ -237,24 +249,29 @@ export const HRPayrollRunView: React.FC<HRPayrollRunViewProps> = ({
           status: "rascunho",
           createdAt: nowIso,
         });
+        pushOp();
 
         // Link commission entries and advances to this payroll draft
         for (const cid of gathered.commissionEntryIds) {
-          batch.update(doc(db, "commission_entries", cid), {
+          currentBatch.update(doc(db, "commission_entries", cid), {
             payrollId: payrollRef.id,
           });
+          pushOp();
         }
         for (const aid of gathered.advanceIds) {
-          batch.update(doc(db, "payroll_advances", aid), {
+          currentBatch.update(doc(db, "payroll_advances", aid), {
             payrollId: payrollRef.id,
           });
+          pushOp();
         }
 
         created += 1;
       }
 
       if (created > 0) {
-        await batch.commit();
+        for (const b of batches) {
+          await b.commit();
+        }
         showToast?.(
           `${created} folha(s) gerada(s) em Rascunho para ${selectedMonth}.`,
           "success",
@@ -289,23 +306,38 @@ export const HRPayrollRunView: React.FC<HRPayrollRunViewProps> = ({
       });
 
       if (nextStatus === "pago") {
-        // Mark linked commission entries as paid & advances as descontado
+        // Mark linked commission entries as paid & advances as descontado (surfacing partial failures)
+        const syncErrors: string[] = [];
         if (Array.isArray(payroll.commissionEntryIds)) {
           for (const cid of payroll.commissionEntryIds) {
-            await updateDoc(doc(db, "commission_entries", cid), {
-              status: "paid",
-              paidAt: nowIso,
-            }).catch(() => {});
+            try {
+              await updateDoc(doc(db, "commission_entries", cid), {
+                status: "paid",
+                paidAt: nowIso,
+              });
+            } catch (e: any) {
+              syncErrors.push(`comissão ${cid}: ${e?.message || "falhou"}`);
+            }
           }
         }
         const linkedAdvances = advances.filter(
           (a) => a.payrollId === payroll.id && a.status === "aprovado",
         );
         for (const adv of linkedAdvances) {
-          await updateDoc(doc(db, "payroll_advances", adv.id), {
-            status: "descontado",
-            updatedAt: nowIso,
-          }).catch(() => {});
+          try {
+            await updateDoc(doc(db, "payroll_advances", adv.id), {
+              status: "descontado",
+              updatedAt: nowIso,
+            });
+          } catch (e: any) {
+            syncErrors.push(`adiantamento ${adv.id}: ${e?.message || "falhou"}`);
+          }
+        }
+        if (syncErrors.length > 0) {
+          showToast?.(
+            `Folha paga, mas houve erro ao atualizar registos associados: ${syncErrors.join("; ")}`,
+            "warning",
+          );
         }
       }
 
@@ -327,8 +359,19 @@ export const HRPayrollRunView: React.FC<HRPayrollRunViewProps> = ({
       return;
     }
     try {
-      await deleteDoc(doc(db, "payrolls", p.id));
-      showToast?.(`Recibo de ${p.employeeName} removido.`, "success");
+      const cleanupBatch = writeBatch(db);
+      cleanupBatch.delete(doc(db, "payrolls", p.id));
+      if (Array.isArray(p.commissionEntryIds)) {
+        for (const cid of p.commissionEntryIds) {
+          cleanupBatch.update(doc(db, "commission_entries", cid), { payrollId: null });
+        }
+      }
+      const linkedAdvs = advances.filter((a) => a.payrollId === p.id);
+      for (const adv of linkedAdvs) {
+        cleanupBatch.update(doc(db, "payroll_advances", adv.id), { payrollId: null });
+      }
+      await cleanupBatch.commit();
+      showToast?.(`Recibo de ${p.employeeName} removido e vínculos libertados.`, "success");
     } catch (err: any) {
       showToast?.(err?.message || "Erro ao remover recibo.", "error");
     }

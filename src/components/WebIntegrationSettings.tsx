@@ -35,17 +35,15 @@ export function WebIntegrationSettings({
   darkMode,
   showToast,
 }: WebIntegrationSettingsProps) {
-  // Ensure webIntegration section is initialized
+  // Ensure webIntegration section is initialized (segredo vive apenas em WEBHOOK_ORDERS_SECRET no servidor)
   const config = companyInfo.webIntegration || {
     enabled: false,
-    secretToken: "",
     syncPurchases: true,
     syncBookings: true,
     syncClients: true,
     syncTransactions: true,
   };
 
-  const [copiedToken, setCopiedToken] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [logs, setLogs] = useState<any[]>([]);
   const [loadingLogs, setLoadingLogs] = useState(false);
@@ -53,6 +51,7 @@ export function WebIntegrationSettings({
   // Simulator State
   const [selectedTemplate, setSelectedTemplate] = useState<"woocommerce" | "booking" | "contact">("woocommerce");
   const [simulatorPayload, setSimulatorPayload] = useState("");
+  const [simulatorToken, setSimulatorToken] = useState("");
   const [simulating, setSimulating] = useState(false);
   const [simulationResult, setSimulationResult] = useState<{
     status: number;
@@ -85,7 +84,13 @@ export function WebIntegrationSettings({
   const saveSettings = async (infoToSave: CompanyInfo) => {
     setSavingSettings(true);
     try {
-      const cleanInfo = cleanForFirestore(infoToSave);
+      const sanitizedWebIntegration = infoToSave.webIntegration
+        ? { ...infoToSave.webIntegration, secretToken: undefined }
+        : undefined;
+      const cleanInfo = cleanForFirestore({
+        ...infoToSave,
+        ...(sanitizedWebIntegration ? { webIntegration: sanitizedWebIntegration } : {}),
+      });
       await setDoc(doc(db, "companies", "amatec"), cleanInfo, { merge: true });
     } catch (err) {
       console.error("Error autosaving web integration settings:", err);
@@ -94,30 +99,12 @@ export function WebIntegrationSettings({
     }
   };
 
-  // Generate random token helper
-  const generateRandomToken = () => {
-    const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-    let token = "amatec_sec_";
-    for (let i = 0; i < 32; i++) {
-      token += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
-    const updated = {
-      ...companyInfo,
-      webIntegration: {
-        ...config,
-        secretToken: token,
-      },
-    };
-    setCompanyInfo(updated);
-    saveSettings(updated);
-    showToast("Novo Token Secreto gerado e guardado com sucesso!", "success");
-  };
-
   const updateConfig = (key: keyof typeof config, value: any) => {
+    const { secretToken: _removed, ...restConfig } = config as typeof config & { secretToken?: string };
     const updated = {
       ...companyInfo,
       webIntegration: {
-        ...config,
+        ...restConfig,
         [key]: value,
       },
     };
@@ -176,35 +163,10 @@ export function WebIntegrationSettings({
     setSimulatorPayload(JSON.stringify(templates[selectedTemplate], null, 2));
   }, [selectedTemplate]);
 
-  // Load secret token if empty on mount
-  useEffect(() => {
-    if (!config.secretToken) {
-      const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-      let token = "amatec_sec_";
-      for (let i = 0; i < 32; i++) {
-        token += chars.charAt(Math.floor(Math.random() * chars.length));
-      }
-      const updated = {
-        ...companyInfo,
-        webIntegration: {
-          ...config,
-          secretToken: token,
-        },
-      };
-      setCompanyInfo(updated);
-      saveSettings(updated);
-    }
-  }, []);
-
-  const copyToClipboard = (text: string, isUrl: boolean) => {
+  const copyToClipboard = (text: string) => {
     navigator.clipboard.writeText(text);
-    if (isUrl) {
-      setCopiedUrl(true);
-      setTimeout(() => setCopiedUrl(false), 2000);
-    } else {
-      setCopiedToken(true);
-      setTimeout(() => setCopiedToken(false), 2000);
-    }
+    setCopiedUrl(true);
+    setTimeout(() => setCopiedUrl(false), 2000);
     showToast("Copiado para a área de transferência!", "success");
   };
 
@@ -248,15 +210,17 @@ export function WebIntegrationSettings({
         return;
       }
 
-      // Auto-save the current configuration before invoking the simulated webhook
-      // to ensure the backend receives the exact credentials we have locally.
-      await saveSettings(companyInfo);
+      if (!simulatorToken.trim()) {
+        showToast("Informe o valor de WEBHOOK_ORDERS_SECRET para testar o webhook.", "error");
+        setSimulating(false);
+        return;
+      }
 
       const res = await fetch("/api/webhooks/orders", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${config.secretToken || ""}`
+          "Authorization": `Bearer ${simulatorToken.trim()}`
         },
         body: JSON.stringify(parsedPayload)
       });
@@ -347,7 +311,7 @@ export function WebIntegrationSettings({
                     className="flex-1 px-3 py-2 text-xs font-mono bg-transparent outline-none dark:text-slate-300"
                   />
                   <button
-                    onClick={() => copyToClipboard(webhookUrl, true)}
+                    onClick={() => copyToClipboard(webhookUrl)}
                     className="px-3 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-400 border-l border-slate-200 dark:border-slate-700 transition-colors"
                   >
                     {copiedUrl ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
@@ -355,32 +319,14 @@ export function WebIntegrationSettings({
                 </div>
               </div>
 
-              {/* Secret Token */}
+              {/* Secret Token Notice */}
               <div className="space-y-1">
                 <label className="block text-[10px] font-black uppercase tracking-wider text-slate-500">
                   Token Secreto de Segurança (Bearer Token)
                 </label>
-                <div className="flex rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/30">
-                  <input
-                    type="text"
-                    readOnly
-                    value={config.secretToken || ""}
-                    placeholder="Gerar novo token..."
-                    className="flex-1 px-3 py-2 text-xs font-mono bg-transparent outline-none dark:text-slate-300"
-                  />
-                  <button
-                    onClick={() => copyToClipboard(config.secretToken || "", false)}
-                    className="px-3 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-400 border-l border-slate-200 dark:border-slate-700 transition-colors"
-                  >
-                    {copiedToken ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
-                  </button>
+                <div className="p-3 rounded-xl border border-amber-200/80 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/30 text-[11px] text-amber-800 dark:text-amber-300 leading-relaxed">
+                  Por segurança, o segredo do webhook deixou de ser guardado no Firestore. Configure a variável de ambiente <code className="font-mono font-bold">WEBHOOK_ORDERS_SECRET</code> no servidor (Vercel) e envie-a no cabeçalho <code className="font-mono font-bold">Authorization: Bearer &lt;segredo&gt;</code>.
                 </div>
-                <button
-                  onClick={generateRandomToken}
-                  className="mt-2 text-[10px] font-black text-brand-500 uppercase hover:underline flex items-center gap-1"
-                >
-                  <RefreshCw size={10} /> Regenerar Token de Segurança
-                </button>
               </div>
 
               {/* AI Studio Environment Context Info */}
@@ -528,11 +474,26 @@ export function WebIntegrationSettings({
                 />
               </div>
 
+              {/* Ephemeral Simulator Token (never persisted) */}
+              <div className="space-y-1">
+                <label className="block text-[10px] font-black uppercase tracking-wider text-slate-500">
+                  Token Bearer para Teste Local (WEBHOOK_ORDERS_SECRET — não é guardado)
+                </label>
+                <input
+                  type="password"
+                  autoComplete="off"
+                  value={simulatorToken}
+                  onChange={(e) => setSimulatorToken(e.target.value)}
+                  placeholder="Cole temporariamente o WEBHOOK_ORDERS_SECRET do ambiente..."
+                  className="w-full px-3 py-2 text-xs font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/30 outline-none dark:text-slate-300"
+                />
+              </div>
+
               {/* Action Buttons */}
               <div className="flex items-center justify-between gap-4">
                 <span className="text-[10px] font-bold text-slate-400 flex items-center gap-1">
                   <Zap size={10} className="text-amber-500" />
-                  Autenticação: Bearer Token configurado acima
+                  Autenticação: Bearer Token informado acima
                 </span>
                 <button
                   onClick={handleSimulate}

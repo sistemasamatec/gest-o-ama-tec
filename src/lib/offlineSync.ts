@@ -121,20 +121,10 @@ export class OfflineSyncManager {
 
         await setDoc(docRef, firestoreData, { merge: true });
 
-        // If it's an invoice, try to also trigger webhook transmission automatically
+        // A transmissão server-to-server à AGT nunca deve usar segredo fixo no browser;
+        // fica marcada para processamento autenticado no servidor.
         if (item.collectionName === "invoices") {
-          try {
-            await fetch("/api/agt/webhook/transmit", {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                "Authorization": `Bearer agt_webhook_secure_token_2026`
-              },
-              body: JSON.stringify({ invoice: firestoreData })
-            });
-          } catch (e) {
-            console.warn("Auto AGT transmission failed on sync, will retry via background queue", e);
-          }
+          await addSyncLog(`Fatura offline ${item.docId || ""} sincronizada no Firestore (aguarda transmissão server-side AGT).`, "INFO");
         }
       }
 

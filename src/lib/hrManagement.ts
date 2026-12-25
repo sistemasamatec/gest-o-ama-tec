@@ -123,12 +123,20 @@ export function calculateVacationBalance(
   const approvedLeaves = yearVacations.filter((r) => r.status === "approved");
   const pendingLeaves = yearVacations.filter((r) => r.status === "pending");
 
+  const yearStart = `${year}-01-01`;
+  const yearEnd = `${year}-12-31`;
+  const countDaysInYear = (start: string, end: string) => {
+    const s = start < yearStart ? yearStart : start;
+    const e = end > yearEnd ? yearEnd : end;
+    return s > e ? 0 : calculateBusinessDaysInclusive(s, e);
+  };
+
   const usedDays = approvedLeaves.reduce(
-    (sum, r) => sum + calculateBusinessDaysInclusive(r.startDate, r.endDate),
+    (sum, r) => sum + countDaysInYear(r.startDate, r.endDate),
     0,
   );
   const pendingDays = pendingLeaves.reduce(
-    (sum, r) => sum + calculateBusinessDaysInclusive(r.startDate, r.endDate),
+    (sum, r) => sum + countDaysInYear(r.startDate, r.endDate),
     0,
   );
 

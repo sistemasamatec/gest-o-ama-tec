@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   calculateAccountBalances,
   getTransactionReversalDetails,
@@ -7,8 +7,49 @@ import {
   isTransactionCancelledOrReversed,
   getReversedOriginalTransactionIds,
   filterValidTransactions,
+  reassignTransactionAccount,
 } from '../financialAccounts';
 import { FinancialAccount, Transaction } from '../../types';
+
+vi.mock('firebase/firestore', async () => {
+  const actual = await vi.importActual<any>('firebase/firestore');
+  return {
+    ...actual,
+    collection: (_db: any, name: string) => ({ __col: name }),
+    doc: (refOrDb: any, colOrId?: string, maybeId?: string) => {
+      if (refOrDb && refOrDb.__col) {
+        return { __col: refOrDb.__col, id: colOrId || 'auto_id' };
+      }
+      return { __col: colOrId, id: maybeId || 'auto_id' };
+    },
+    getDoc: async (ref: any) => {
+      const store = globalThis.__mockTxStore as Record<string, any> | undefined;
+      const key = `${ref.__col}/${ref.id}`;
+      const data = store?.[key];
+      return { exists: () => Boolean(data), id: ref.id, data: () => data };
+    },
+    writeBatch: () => {
+      const ops: any[] = [];
+      return {
+        update: (ref: any, data: any) => ops.push({ op: 'update', ref, data }),
+        set: (ref: any, data: any, opts?: any) => ops.push({ op: 'set', ref, data, opts }),
+        commit: async () => {
+          const store = globalThis.__mockOpsLog as any[] | undefined;
+          if (store) store.push(...ops);
+        },
+      };
+    },
+    increment: (n: number) => ({ __inc: n }),
+    serverTimestamp: () => 'SERVER_TS',
+  };
+});
+
+declare global {
+  // eslint-disable-next-line no-var
+  var __mockTxStore: Record<string, any> | undefined;
+  // eslint-disable-next-line no-var
+  var __mockOpsLog: any[] | undefined;
+}
 
 describe('calculateAccountBalances', () => {
   it('1. Soma correta de transações INCOME menos EXPENSE', () => {
@@ -676,5 +717,102 @@ describe('income cancellation balance regression', () => {
     const afterCancellation = calculateAccountBalances([account], [cancelledIncome]);
     expect(afterCancellation[account.id].balance).toBe(100000);
     expect(getTransactionReversalDetails(postedIncome).accountBalanceDelta).toBe(-50000);
+  });
+});
+
+describe('point 1: internal transfer direction & missing type safety', () => {
+  it('treats isInternalTransfer=true with type expense/despesa and positive amount (no direction) as OUT', () => {
+    const account: FinancialAccount = {
+      id: 'acc_trf',
+      name: 'Conta Principal',
+      type: 'empresarial',
+      currency: 'AOA',
+      status: 'active',
+      openingBalance: 100000,
+      currentBalance: 100000,
+      isInternal: false,
+    };
+    const txs: Transaction[] = [
+      {
+        id: 'trf_exp_pos',
+        type: 'expense',
+        amount: 25000,
+        date: '2026-12-20',
+        category: 'Transferência Interna',
+        description: 'Saída para caixa',
+        status: 'completed',
+        accountId: 'acc_trf',
+        isInternalTransfer: true,
+      },
+      {
+        id: 'trf_desp_pos',
+        type: 'despesa' as any,
+        amount: 10000,
+        date: '2026-12-20',
+        category: 'Transferência Interna',
+        description: 'Saída para operacional',
+        status: 'completed',
+        accountId: 'acc_trf',
+        isInternalTransfer: true,
+      },
+    ];
+    const balances = calculateAccountBalances([account], txs);
+    expect(balances['acc_trf'].balance).toBe(65000);
+    expect(balances['acc_trf'].totalTransfersOut).toBe(35000);
+    expect(balances['acc_trf'].totalTransfersIn).toBe(0);
+    expect(balances['acc_trf'].totalIncome).toBe(0);
+    expect(balances['acc_trf'].totalExpense).toBe(0);
+  });
+
+  it('rejects missing or unknown type in getTransactionReversalDetails', () => {
+    expect(() => getTransactionReversalDetails({ type: '' as any, amount: 15000 }))
+      .toThrow(/Tipo de transação inválido ou ausente/);
+    expect(() => getTransactionReversalDetails({ type: undefined as any, amount: 15000 }))
+      .toThrow(/Tipo de transação inválido ou ausente/);
+    expect(() => getTransactionReversalDetails({ type: 'ajuste' as any, amount: 15000 }))
+      .toThrow(/Tipo de transação inválido ou ausente/);
+  });
+
+  it('reassignTransactionAccount treats isInternalTransfer expense with amount > 0 (no direction) as OUT and rejects missing type', async () => {
+    globalThis.__mockOpsLog = [];
+    globalThis.__mockTxStore = {
+      'transactions/tx_trf_out': {
+        type: 'expense',
+        amount: 25000,
+        accountId: 'conta_empresarial',
+        isInternalTransfer: true,
+        description: 'Transferência enviada',
+      },
+      'transactions/tx_no_type': {
+        type: '',
+        amount: 10000,
+        accountId: 'conta_empresarial',
+        description: 'Movimento legado sem tipo',
+      },
+    };
+
+    const res = await reassignTransactionAccount(
+      {},
+      'tx_trf_out',
+      'conta_gestao_operacional',
+      'Correção de conta',
+      { uid: 'u-admin', displayName: 'Admin' },
+    );
+    expect(res).toEqual({
+      success: true,
+      oldAccountId: 'conta_empresarial',
+      newAccountId: 'conta_gestao_operacional',
+    });
+    const oldAccOp = globalThis.__mockOpsLog.find((o) => o.ref.__col === 'financial_accounts' && o.ref.id === 'conta_empresarial');
+    const newAccOp = globalThis.__mockOpsLog.find((o) => o.ref.__col === 'financial_accounts' && o.ref.id === 'conta_gestao_operacional');
+    expect(oldAccOp.data.currentBalance).toEqual({ __inc: 25000 });
+    expect(newAccOp.data.currentBalance).toEqual({ __inc: -25000 });
+
+    await expect(
+      reassignTransactionAccount({}, 'tx_no_type', 'conta_gestao_operacional', 'Teste', { uid: 'u-admin' }),
+    ).rejects.toThrow(/Tipo de transação inválido ou ausente/);
+
+    globalThis.__mockTxStore = undefined;
+    globalThis.__mockOpsLog = undefined;
   });
 });

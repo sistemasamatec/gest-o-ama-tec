@@ -5890,6 +5890,7 @@ function App() {
       if (currentTab === "notifications")
         collectionName = "notification_configs";
     }
+    if (collectionName === "online_purchases") collectionName = "onlinePurchases";
 
     // Bloqueio absoluto e incondicional de eliminação física de faturas / documentos fiscais
     if (collectionName === "invoices") {
@@ -5927,6 +5928,8 @@ function App() {
         oldData = performanceReviews.find((r) => r.id === id);
       else if (customCollection === "leaveRequests")
         oldData = leaveRequests.find((r) => r.id === id);
+      else if (collectionName === "onlinePurchases")
+        oldData = onlinePurchases.find((p) => p.id === id);
       else if (currentTab === "os") oldData = orders.find((o) => o.id === id);
       else if (currentTab === "clients")
         oldData = clients.find((c) => c.id === id);
@@ -6800,6 +6803,37 @@ function App() {
     );
   }
 
+  if (currentUserData.role === "pending" || currentUserData.status === "pending") {
+    return (
+      <div className={`min-h-screen flex items-center justify-center p-4 sm:p-6 bg-slate-950 text-slate-900 ${darkMode ? "dark" : ""}`}>
+        <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 p-8 text-center space-y-5">
+          <div className="w-16 h-16 rounded-2xl bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
+            <Clock size={32} />
+          </div>
+          <div className="space-y-2">
+            <h1 className="text-2xl font-black text-slate-900 dark:text-white">
+              Conta Pendente de Aprovação
+            </h1>
+            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              O seu acesso ao sistema Ama Tec ainda aguarda aprovação de um administrador. Assim que o seu cargo for atribuído, poderá entrar normalmente.
+            </p>
+            <p className="text-xs font-mono text-slate-500 dark:text-slate-400 pt-1">
+              {currentUserData.email || user.email}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => signOut(auth)}
+            className="w-full py-3 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold text-sm flex items-center justify-center gap-2 hover:opacity-90 transition-opacity"
+          >
+            <LogOut size={16} />
+            Terminar Sessão
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   const handleDashboardNavigate = (tab: Tab, subTab?: string) => {
     if (tab === "finance" && subTab) {
       setFinanceSubTabOverride({ subTab: subTab as any });
@@ -7429,7 +7463,7 @@ function App() {
             onUpdateOrderStatus={(id, status) => handleUpdate(id, { status })}
             onAddOnlinePurchase={() => setViewState({ type: "add", tab: "online_purchases" })}
             onEditOnlinePurchase={(id) => setViewState({ type: "edit", id, tab: "online_purchases" })}
-            onDeleteOnlinePurchase={(id) => handleDelete(id, "online_purchases")}
+            onDeleteOnlinePurchase={(id) => handleDelete(id, "onlinePurchases")}
           />
         );
       case "analytics":

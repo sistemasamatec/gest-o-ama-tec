@@ -139,14 +139,26 @@ export function buildMonthlyFinanceSeries(
   }
 
   for (const inv of invoices || []) {
-    if (!inv || inv.status === "anulado" || inv.type === "Proforma" || (inv as any).documentType === "Proforma") continue;
+    if (!inv || inv.status === "anulado" || inv.status === "rascunho") continue;
+    const rawType = String(inv.invoiceType || inv.type || (inv as any).documentType || "").toLowerCase();
+    if (
+      rawType.includes("proforma") ||
+      rawType.includes("pro forma") ||
+      rawType === "pp" ||
+      rawType === "ci" ||
+      rawType.includes("cancelamento")
+    ) {
+      continue;
+    }
     if (inv.status !== "pago") continue;
     const d = parseSafeDate(inv.date || (inv as any).createdAt);
     if (!d) continue;
     const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
     const bucket = buckets.get(key);
     if (!bucket) continue;
-    bucket.sales += Number(inv.totalAmount ?? inv.netTotal ?? 0) || 0;
+    const isNC = rawType === "nc" || rawType.includes("crédito") || rawType.includes("credito");
+    const invTotal = Number(inv.totalAmount ?? inv.netTotal ?? 0) || 0;
+    bucket.sales += isNC ? -invTotal : invTotal;
   }
 
   return Array.from(buckets.values()).map((b) => ({
@@ -163,10 +175,11 @@ export function buildExpenseCategoryBreakdown(
   let grandTotal = 0;
 
   for (const tx of filterValidTransactions(transactions)) {
-    if (String(tx.type || "").toLowerCase() !== "expense") continue;
+    const tType = String(tx.type || "").toLowerCase();
+    if (tType !== "expense" && tType !== "despesa") continue;
     if ((tx as any).isInternalTransfer) continue;
 
-    const amt = Math.max(0, Number(tx.amount) || 0);
+    const amt = Math.abs(Number(tx.amount) || 0);
     if (amt <= 0) continue;
 
     const label =
@@ -246,7 +259,7 @@ export function computeExecutiveSummaryKPIs(
     ) {
       if (txType !== "transfer_in") {
         transfersCount += 1;
-        transfersTotal += amt;
+        transfersTotal += Math.abs(amt);
       }
       continue;
     }
@@ -368,12 +381,12 @@ export function computePaymentChannelSummaries(
       targetKey = "transferencia";
     }
 
-    const amt = Number(tx.amount) || 0;
+    const amt = Math.abs(Number(tx.amount) || 0);
     channels[targetKey].count += 1;
-    if (txType === "income") {
+    if (txType === "income" || txType === "receita") {
       channels[targetKey].income += amt;
       channels[targetKey].net += amt;
-    } else if (txType === "expense") {
+    } else if (txType === "expense" || txType === "despesa") {
       channels[targetKey].expense += amt;
       channels[targetKey].net -= amt;
     }

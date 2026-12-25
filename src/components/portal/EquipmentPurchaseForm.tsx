@@ -95,7 +95,7 @@ export function EquipmentPurchaseForm({
         await addDoc(collection(db, "notifications"), {
           title: "Novo Pedido de Cotação / Compra",
           message: `${nome.trim()} solicitou orçamento para a compra de: ${produtoDesejado.trim()}.`,
-          type: "info",
+          type: "equipment_purchase",
           targetRoles: ["admin", "gerente", "vendedor"],
           targetId: reqRef.id,
           read: false,

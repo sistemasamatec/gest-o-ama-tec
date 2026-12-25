@@ -17,9 +17,9 @@ export const TARGET_TEST_COLLECTIONS = [
   "healthAlerts",
   "onlinePurchases",
   "bookings",
-  "invoices",
+  // Documentos fiscais ("invoices") e registos de auditoria ("audit_logs") são imutáveis
+  // e nunca devem ser eliminados automaticamente por purga no cliente.
   "webhook_logs",
-  "audit_logs",
   "occupationalHealthRecords",
   "medicalAppointments",
   "healthFollowUps",

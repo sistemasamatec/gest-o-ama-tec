@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { escapeHtml } from '../lib/htmlEscape';
 import {
   Boxes,
   Package,
@@ -641,7 +642,7 @@ export const InternalInventoryView: React.FC<InternalInventoryViewProps> = ({
     printWindow.document.write(`
       <html>
         <head>
-          <title>Etiqueta de Património - ${selectedItemForQr.code}</title>
+          <title>Etiqueta de Património - ${escapeHtml(selectedItemForQr.code)}</title>
           <style>
             body { font-family: sans-serif; text-align: center; padding: 20px; }
             .tag-card { border: 2px solid #1e3a8a; border-radius: 8px; padding: 15px; width: 280px; margin: auto; background: #fff; }
@@ -655,17 +656,17 @@ export const InternalInventoryView: React.FC<InternalInventoryViewProps> = ({
         </head>
         <body>
           <div class="tag-card">
-            <div class="company-title">${comp.name}</div>
-            <div class="company-nif">NIF: ${comp.nif} | ${comp.brandName || 'Ama Tec'}</div>
+            <div class="company-title">${escapeHtml(comp.name)}</div>
+            <div class="company-nif">NIF: ${escapeHtml(comp.nif)} | ${escapeHtml(comp.brandName || 'Ama Tec')}</div>
             <div style="font-size:10px; color:#64748b; font-weight:600;">ETIQUETA DE PATRIMÓNIO / INVENTÁRIO</div>
-            <img src="${generatedQrCodeUrl}" class="qr-img" />
-            <div class="item-code">${selectedItemForQr.code}</div>
-            <div class="item-name">${selectedItemForQr.name}</div>
+            <img src="${escapeHtml(generatedQrCodeUrl)}" class="qr-img" />
+            <div class="item-code">${escapeHtml(selectedItemForQr.code)}</div>
+            <div class="item-name">${escapeHtml(selectedItemForQr.name)}</div>
             <div class="details">
-              <div><strong>Tipo:</strong> ${selectedItemForQr.inventoryType}</div>
-              <div><strong>Nº Série:</strong> ${selectedItemForQr.serialNumber || 'N/A'}</div>
-              <div><strong>Localização:</strong> ${selectedItemForQr.location}</div>
-              <div><strong>Responsável:</strong> ${selectedItemForQr.currentResponsibleName || 'Armazém'}</div>
+              <div><strong>Tipo:</strong> ${escapeHtml(selectedItemForQr.inventoryType)}</div>
+              <div><strong>Nº Série:</strong> ${escapeHtml(selectedItemForQr.serialNumber || 'N/A')}</div>
+              <div><strong>Localização:</strong> ${escapeHtml(selectedItemForQr.location)}</div>
+              <div><strong>Responsável:</strong> ${escapeHtml(selectedItemForQr.currentResponsibleName || 'Armazém')}</div>
             </div>
           </div>
           <script>

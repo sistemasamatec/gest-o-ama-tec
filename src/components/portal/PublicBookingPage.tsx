@@ -290,7 +290,7 @@ export function PublicBookingPage({ darkMode = false, onBackToApp }: PublicBooki
         await addDoc(collection(db, "notifications"), {
           title: `Novo Agendamento Online: ${clientName}`,
           message: `${serviceTitle} solicitado para ${scheduledDate} (${preferredTime}). Canal: ${source || "web"}.`,
-          type: "service",
+          type: "booking",
           category: "booking",
           targetRole: "admin",
           createdAt: new Date().toISOString(),

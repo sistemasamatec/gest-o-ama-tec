@@ -135,7 +135,7 @@ export function SupportTicketsView({ clientId, clientName = "Cliente", onBack }:
           companyId: "amatec",
           title: `Novo Ticket de Suporte (${ticketNumber})`,
           message: `${clientName} abriu ticket [${CATEGORY_LABELS[category]}]: ${descricao.slice(0, 80)}...`,
-          type: "warning",
+          type: "support_ticket",
           targetRoles: ["admin", "gerente", "tecnico"],
           targetId: docRef.id,
           read: false,
