@@ -15,7 +15,8 @@ service cloud.firestore {
              (request.auth.token != null && 'email' in request.auth.token && request.auth.token.email == 'amatec.electronica@gmail.com' && ('email_verified' in request.auth.token && request.auth.token.email_verified == true)) ? 'gerente' :
              (userExists() && ('role' in getUserData()) && getUserData().role is string) ? getUserData().role.lower() :
              (userExists() && ('perfil' in getUserData()) && getUserData().perfil is string) ? getUserData().perfil.lower() :
-             (userExists() && ('funcao' in getUserData()) && getUserData().funcao is string) ? getUserData().funcao.lower() : null;
+             (userExists() && ('funcao' in getUserData()) && getUserData().funcao is string) ? getUserData().funcao.lower() :
+             (userExists() && ('profile' in getUserData()) && getUserData().profile is string) ? getUserData().profile.lower() : null;
     }
 
     function isSuperAdmin() {

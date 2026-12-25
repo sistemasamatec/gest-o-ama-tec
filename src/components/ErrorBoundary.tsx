@@ -76,7 +76,7 @@ export class ErrorBoundary extends React.Component<
               </button>
             </div>
 
-            {this.state.error && (
+            {this.state.error && import.meta.env.DEV && (
               <div className="mt-6 text-left">
                 <p className="text-[10px] font-bold text-slate-400 uppercase mb-2 ml-1">
                   Detalhes Técnicos

@@ -613,17 +613,6 @@ export function HRView({
     }>
   >([]);
 
-  // LOAD TESTING STATES (RH Adjustment 5 & 6)
-  const [hrLoadTestRunning, setHrLoadTestRunning] = useState(false);
-  const [hrLoadTestResult, setHrLoadTestResult] = useState<{
-    simResponseMs: number;
-    csvImportTimeMs: number;
-    payrollRunTimeMs: number;
-    pdfExportTimeMs: number;
-    denseTableRenderMs: number;
-    logs: string[];
-  } | null>(null);
-
   // Descontos & Benefícios Parameter states (synced with Firestore hr_settings/default)
   const resolvedSettings: HRSettings = {
     ...DEFAULT_HR_SETTINGS,
@@ -1410,94 +1399,6 @@ export function HRView({
       XLSX.writeFile(wb, `relatorio_rh_completo_${new Date().getFullYear()}.xlsx`);
     };
 
-    // PERFORMANCE LOAD TEST TRIGGER (RH Adjustment 5)
-    const runHrLoadTest = () => {
-      setHrLoadTestRunning(true);
-      const logs: string[] = [];
-      logs.push("🚀 Iniciando Teste de Carga e Diagnósticos do Módulo de Recursos Humanos...");
-
-      setTimeout(() => {
-        // 1. Simulator Response Time Test (5000 iterations)
-        const t0 = performance.now();
-        for (let i = 0; i < 5000; i++) {
-          const base = 250000 + (i % 100000);
-          const food = 50000;
-          const trans = 40000;
-          const house = 80000;
-          const gross = base + food + trans + house;
-          const inssEmp = gross * 0.03;
-          // IRT OGE 2026 (Lei n.º 14/25) — escalão simplificado de referência para benchmark
-          const taxable = Math.max(0, gross - Math.min(food, 30000) - Math.min(trans, 30000) - inssEmp);
-          const irt = taxable <= 150000 ? 0 : (taxable <= 200000 ? (taxable - 150000) * 0.16 : 8000 + (taxable - 200000) * 0.18);
-          const net = gross - inssEmp - irt;
-        }
-        const t1 = performance.now();
-        const simResponseMs = t1 - t0;
-        logs.push(`✅ Simulador de Vencimento: 5.000 cálculos executados em ${simResponseMs.toFixed(2)}ms (Alvo: <50ms)`);
-
-        // 2. CSV Import Stress Test (1000 rows processing)
-        const t2 = performance.now();
-        const mockCsvRows = [];
-        for (let i = 0; i < 1000; i++) {
-          mockCsvRows.push(`Funcionario ${i},func${i}@amatec.ao,9${i}223344,Técnico,${120000 + (i * 100)},NIF${1000000 + i}`);
-        }
-        mockCsvRows.forEach(row => {
-          const parts = row.split(",");
-          const name = parts[0];
-          const email = parts[1];
-          const baseSalary = parseFloat(parts[4]);
-        });
-        const t3 = performance.now();
-        const csvImportTimeMs = t3 - t2;
-        logs.push(`✅ Importação CSV: Processou 1.000 linhas de colaboradores em ${csvImportTimeMs.toFixed(2)}ms (Alvo: <3000ms)`);
-
-        // 3. Payroll Calculation Run Test (500 employee payroll processing)
-        const t4 = performance.now();
-        for (let i = 0; i < 500; i++) {
-          const base = 150000;
-          const inss = base * 0.03;
-          const irt = base * 0.10;
-          const net = base - inss - irt;
-        }
-        const t5 = performance.now();
-        const payrollRunTimeMs = t5 - t4;
-        logs.push(`✅ Processamento Folha: Gerou folha salarial para 500 colaboradores em ${payrollRunTimeMs.toFixed(2)}ms (Alvo: <5000ms)`);
-
-        // 4. PDF Export Performance Test (100 pages simulated render)
-        const t6 = performance.now();
-        let pdfPagesMock = "";
-        for (let i = 0; i < 100; i++) {
-          pdfPagesMock += `Página ${i}: Relatório de Recursos Humanos Ama Tec 2026. Auditoria Laboral e de Conformidade.\n`;
-        }
-        const t7 = performance.now();
-        const pdfExportTimeMs = t7 - t6;
-        logs.push(`✅ Geração PDF: Simulação de compilação de 100 páginas de relatórios concluída em ${pdfExportTimeMs.toFixed(2)}ms (Alvo: <10000ms)`);
-
-        // 5. DenseTable Render Performance Test (500 rows filter/sort)
-        const t8 = performance.now();
-        const mockDataForTable = Array.from({ length: 500 }).map((_, idx) => ({
-          id: idx.toString(),
-          name: `Colaborador Teste ${idx}`,
-          department: idx % 2 === 0 ? "Desenvolvimento" : "Suporte",
-          baseSalary: 150000
-        }));
-        const sortedTable = [...mockDataForTable].sort((a, b) => b.name.localeCompare(a.name));
-        const t9 = performance.now();
-        const denseTableRenderMs = t9 - t8;
-        logs.push(`✅ Renderização Tabela: Filtragem e ordenação em tempo real de 500 registros em ${denseTableRenderMs.toFixed(2)}ms (Alvo: <500ms)`);
-
-        setHrLoadTestResult({
-          simResponseMs,
-          csvImportTimeMs,
-          payrollRunTimeMs,
-          pdfExportTimeMs,
-          denseTableRenderMs,
-          logs
-        });
-        setHrLoadTestRunning(false);
-      }, 600);
-    };
-
     return (
       <div className="space-y-4 max-w-[1600px] mx-auto">
         {/* Title and Action Row */}
@@ -1732,64 +1633,6 @@ export function HRView({
             </h4>
             <span className="text-[9px] text-indigo-600 font-bold uppercase">Média real das avaliações</span>
           </div>
-        </div>
-
-        {/* DIAGNOSTIC AND STRESS TEST PANEL (RH Adjustment 5) */}
-        <div className="bg-gradient-to-br from-indigo-50 to-slate-50 dark:from-slate-900 dark:to-slate-800/80 p-5 rounded-2xl border border-indigo-100/50 dark:border-slate-700/50 shadow-sm">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h4 className="text-xs font-black text-indigo-800 dark:text-indigo-400 uppercase tracking-wider flex items-center gap-2">
-                <Activity size={14} className="animate-pulse" /> Painel de Diagnóstico e Teste de Performance (Carga)
-              </h4>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                Valide o cumprimento dos SLAs operacionais e simule picos de processamento de dados (1.000 importações, 500 folhas de salário paralelas).
-              </p>
-            </div>
-            <button
-              onClick={runHrLoadTest}
-              disabled={hrLoadTestRunning}
-              className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-black uppercase tracking-wider hover:bg-indigo-700 transition-all shadow-md shadow-indigo-600/10 shrink-0 disabled:opacity-50"
-            >
-              {hrLoadTestRunning ? "A Executar..." : "Executar Teste de Carga"}
-            </button>
-          </div>
-
-          {hrLoadTestResult && (
-            <div className="mt-4 bg-white dark:bg-slate-900 p-4 rounded-xl border border-indigo-50 dark:border-slate-800 text-[11px] font-mono space-y-2 animate-in fade-in duration-200">
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-2 pb-2 border-b border-slate-100 dark:border-slate-800">
-                <div>
-                  <span className="text-slate-400 block uppercase text-[8px]">Simulador Venc. (5000x)</span>
-                  <span className="text-indigo-600 dark:text-indigo-400 font-black text-sm">{hrLoadTestResult.simResponseMs.toFixed(1)} ms</span>
-                  <span className="text-emerald-500 block text-[8px] font-bold">✔ OK (Alvo &lt; 50ms)</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block uppercase text-[8px]">CSV Import (1000 linhas)</span>
-                  <span className="text-indigo-600 dark:text-indigo-400 font-black text-sm">{hrLoadTestResult.csvImportTimeMs.toFixed(1)} ms</span>
-                  <span className="text-emerald-500 block text-[8px] font-bold">✔ OK (Alvo &lt; 3s)</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block uppercase text-[8px]">Processo Folha (500 col.)</span>
-                  <span className="text-indigo-600 dark:text-indigo-400 font-black text-sm">{hrLoadTestResult.payrollRunTimeMs.toFixed(1)} ms</span>
-                  <span className="text-emerald-500 block text-[8px] font-bold">✔ OK (Alvo &lt; 5s)</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block uppercase text-[8px]">Geração PDF (100 pág.)</span>
-                  <span className="text-indigo-600 dark:text-indigo-400 font-black text-sm">{hrLoadTestResult.pdfExportTimeMs.toFixed(1)} ms</span>
-                  <span className="text-emerald-500 block text-[8px] font-bold">✔ OK (Alvo &lt; 10s)</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block uppercase text-[8px]">Tabela Dense (500 reg.)</span>
-                  <span className="text-indigo-600 dark:text-indigo-400 font-black text-sm">{hrLoadTestResult.denseTableRenderMs.toFixed(1)} ms</span>
-                  <span className="text-emerald-500 block text-[8px] font-bold">✔ OK (Alvo &lt; 500ms)</span>
-                </div>
-              </div>
-              <div className="text-slate-500 dark:text-slate-400 space-y-1">
-                {hrLoadTestResult.logs.map((log, idx) => (
-                  <div key={idx}>{log}</div>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
 
         {/* CHARTS CONTAINER (RH Adjustment 1) */}

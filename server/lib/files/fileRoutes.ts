@@ -46,7 +46,7 @@ export const ALLOWED_CONTENT_TYPES = [
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 ];
 
-const STAFF_ROLES = ["admin", "gerente", "gestor", "financeiro", "atendente", "tecnico", "caixa", "rh"];
+const STAFF_ROLES = ["admin", "gerente", "gestor", "financeiro", "atendente", "tecnico", "caixa", "vendedor", "rh"];
 
 /** Prefixos permitidos e quem os pode escrever. "authenticated" = qualquer utilizador com perfil. */
 const PREFIX_RULES: { prefix: string; roles: string[] | "authenticated" }[] = [

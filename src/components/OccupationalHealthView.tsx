@@ -34,9 +34,7 @@ import {
   Scale,
   Stethoscope,
   Bell,
-  Sparkles,
   RefreshCw,
-  Play,
   BarChart2,
   TrendingUp,
   ClipboardList,
@@ -204,7 +202,6 @@ export function OccupationalHealthView({ employees, loading: externalLoading }: 
   const [recordModalOpen, setRecordModalOpen] = useState(false);
   const [asoModalOpen, setAsoModalOpen] = useState(false);
   const [epiModalOpen, setEpiModalOpen] = useState(false);
-  const [simulationModalOpen, setSimulationModalOpen] = useState(false);
   const [deviceModalOpen, setDeviceModalOpen] = useState(false);
   const [appointmentModalOpen, setAppointmentModalOpen] = useState(false);
   const [reportModalOpen, setReportModalOpen] = useState(false);
@@ -260,7 +257,7 @@ export function OccupationalHealthView({ employees, loading: externalLoading }: 
     stationId: "st-luanda-01",
     stationName: "Estação Central Ama Tec - Luanda",
     batteryLevel: 95,
-    isSimulated: true
+    isSimulated: false
   });
 
   const [appointmentForm, setAppointmentForm] = useState({
@@ -295,12 +292,6 @@ export function OccupationalHealthView({ employees, loading: externalLoading }: 
     status: "em_andamento" as any,
     notes: "Acompanhamento profilático de rotina."
   });
-
-  // Simulation State
-  const [simulationEmployeeId, setSimulationEmployeeId] = useState("");
-  const [simulationRunning, setSimulationRunning] = useState(false);
-  const [simulationStep, setSimulationStep] = useState(0);
-  const [lastSimulatedReading, setLastSimulatedReading] = useState<HealthReading | null>(null);
 
   // Files for upload
   const [asoFile, setAsoFile] = useState<File | null>(null);
@@ -714,102 +705,6 @@ export function OccupationalHealthView({ employees, loading: externalLoading }: 
     }
   };
 
-  // SIMULATION ENGINE: Real-time Biometric Measurement Trigger
-  const handleRunSimulation = async () => {
-    if (!simulationEmployeeId) {
-      toast.warning("Por favor selecione um colaborador para a simulação.");
-      return;
-    }
-
-    setSimulationRunning(true);
-    setSimulationStep(1);
-
-    const selectedEmp = employees.find(emp => emp.id === simulationEmployeeId);
-    const employeeName = selectedEmp ? selectedEmp.name : "Colaborador Selecionado";
-
-    // Simulate Step 1 -> Step 2 -> Step 3
-    setTimeout(() => setSimulationStep(2), 1200);
-    setTimeout(() => setSimulationStep(3), 2400);
-
-    setTimeout(async () => {
-      // Generate randomized realistic readings
-      const systolicBP = Math.floor(Math.random() * (145 - 110 + 1)) + 110;
-      const diastolicBP = Math.floor(Math.random() * (95 - 70 + 1)) + 70;
-      const heartRate = Math.floor(Math.random() * (98 - 62 + 1)) + 62;
-      const glucose = Math.floor(Math.random() * (130 - 82 + 1)) + 82;
-      const spo2 = Math.floor(Math.random() * (100 - 94 + 1)) + 94;
-      const temperature = parseFloat((Math.random() * (37.4 - 36.2) + 36.2).toFixed(1));
-      const weight = parseFloat((Math.random() * (92 - 62) + 62).toFixed(1));
-      const height = 175;
-      const bmi = parseFloat((weight / ((height / 100) * (height / 100))).toFixed(1));
-
-      let riskLevel: "normal" | "atenção" | "crítico" = "normal";
-      if (systolicBP >= 140 || diastolicBP >= 90 || spo2 < 95 || glucose > 125) {
-        riskLevel = "crítico";
-      } else if (systolicBP >= 130 || diastolicBP >= 85 || glucose > 105) {
-        riskLevel = "atenção";
-      }
-
-      const ecgOptions: Array<'normal' | 'arrhythmia' | 'tachycardia' | 'bradycardia'> = ['normal', 'normal', 'normal', 'tachycardia'];
-      const ecgStatus = ecgOptions[Math.floor(Math.random() * ecgOptions.length)];
-
-      const readingData: HealthReading = {
-        employeeId: simulationEmployeeId,
-        employeeName,
-        stationId: "st-luanda-01",
-        stationName: "Estação Smart Health - Luanda",
-        deviceId: "dev-omron-01",
-        deviceName: "Smart Station Multi-Paramétrica",
-        systolicBP,
-        diastolicBP,
-        heartRate,
-        glucose,
-        spo2,
-        temperature,
-        weight,
-        height,
-        bmi,
-        ecgStatus,
-        riskLevel,
-        isTestData: true,
-        isSimulated: true,
-        notes: `Medição capturada via Smart Health Station em ${new Date().toLocaleTimeString("pt-PT")}.`,
-        timestamp: new Date().toISOString(),
-        companyId: user?.companyId || "amatec",
-        createdAt: new Date().toISOString()
-      };
-
-      try {
-        await addDoc(collection(db, "healthReadings"), cleanForFirestore(readingData));
-
-        // Trigger automatic health alert if risk is critical or attention
-        if (riskLevel !== "normal") {
-          const alertData: HealthAlert = {
-            employeeId: simulationEmployeeId,
-            employeeName,
-            alertType: riskLevel === "crítico" ? "Tensão Arterial Crítica / Hipertensão" : "Parâmetros de Saúde Alterados",
-            severity: riskLevel === "crítico" ? "critical" : "high",
-            metricValue: `PA: ${systolicBP}/${diastolicBP} mmHg | SpO2: ${spo2}% | Glicemia: ${glucose} mg/dL`,
-            thresholdValue: "PA < 130/85 mmHg | SpO2 > 95%",
-            timestamp: new Date().toISOString(),
-            isTestData: true,
-            isSimulated: true,
-            companyId: user?.companyId || "amatec",
-            resolved: false
-          };
-          await addDoc(collection(db, "healthAlerts"), cleanForFirestore(alertData));
-        }
-
-        setLastSimulatedReading(readingData);
-        fetchData();
-      } catch (err) {
-        console.error("Erro ao guardar leitura simulada: ", err);
-      } finally {
-        setSimulationRunning(false);
-      }
-    }, 3600);
-  };
-
   // Resolve Alert
   const handleResolveAlert = async (alertId: string) => {
     try {
@@ -866,7 +761,7 @@ export function OccupationalHealthView({ employees, loading: externalLoading }: 
               Saúde Ocupacional & Smart Health Station
             </h3>
             <span className="bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300 text-[9px] font-black uppercase px-2.5 py-0.5 rounded-full flex items-center gap-1">
-              <Zap size={10} /> Online & Simulação
+              <Zap size={10} /> Online
             </span>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xl font-medium leading-relaxed">
@@ -1278,21 +1173,15 @@ export function OccupationalHealthView({ employees, loading: externalLoading }: 
               <p className="text-[10px] font-bold text-slate-400">Telemetria em tempo real</p>
             </div>
 
-            <div className="bg-emerald-500 text-white p-5 rounded-3xl shadow-sm space-y-2 flex flex-col justify-between">
+            <div className="bg-slate-800 text-white p-5 rounded-3xl shadow-sm space-y-2 flex flex-col justify-between">
               <div className="flex justify-between items-center">
-                <span className="text-[10px] font-black uppercase tracking-widest text-emerald-100">Modo Hardware</span>
-                <Sparkles size={16} />
+                <span className="text-[10px] font-black uppercase tracking-widest text-slate-300">Modo Hardware</span>
+                <Cpu size={16} />
               </div>
               <div>
-                <h4 className="text-md font-black">Modo Simulação Ativo</h4>
-                <p className="text-[10px] text-emerald-100 font-bold">Sem necessidade de sensor físico</p>
+                <h4 className="text-md font-black">Aguardando Sensor IoT</h4>
+                <p className="text-[10px] text-slate-300 font-bold">Leituras simuladas foram desativadas em produção</p>
               </div>
-              <button
-                onClick={() => setSimulationModalOpen(true)}
-                className="w-full bg-white text-emerald-800 hover:bg-emerald-50 px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center justify-center gap-2 transition-all mt-2"
-              >
-                <Play size={12} /> Executar Medição
-              </button>
             </div>
           </div>
 
@@ -1526,73 +1415,6 @@ export function OccupationalHealthView({ employees, loading: externalLoading }: 
                   <p className="text-[11px] text-brand-600 dark:text-brand-400 font-bold border-t pt-2">Recomendações: {rep.recommendations}</p>
                 </div>
               ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* SIMULATION MODAL */}
-      {simulationModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-800 rounded-3xl shadow-xl w-full max-w-md border border-slate-100 dark:border-slate-700 overflow-hidden">
-            <div className="p-6 border-b border-slate-100 dark:border-slate-700 flex justify-between items-center bg-gradient-to-r from-brand-500 to-brand-600 text-white">
-              <div className="flex items-center gap-2">
-                <Sparkles size={18} />
-                <h3 className="text-sm font-black uppercase tracking-tight">Simulador Biométrico Smart Health</h3>
-              </div>
-              <button onClick={() => setSimulationModalOpen(false)} className="text-white hover:opacity-80"><X size={18} /></button>
-            </div>
-
-            <div className="p-6 space-y-4">
-              <div className="space-y-1">
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Selecione o Colaborador *</label>
-                <select
-                  value={simulationEmployeeId}
-                  onChange={e => setSimulationEmployeeId(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-3 text-xs text-slate-700 dark:text-slate-300 outline-none"
-                >
-                  <option value="">Escolha um colaborador...</option>
-                  {employees.map(emp => (
-                    <option key={emp.id} value={emp.id}>{emp.name} ({emp.role})</option>
-                  ))}
-                </select>
-              </div>
-
-              {simulationRunning && (
-                <div className="p-6 bg-slate-50 dark:bg-slate-900 rounded-2xl text-center space-y-3">
-                  <Loader2 size={28} className="animate-spin text-brand-500 mx-auto" />
-                  <p className="text-xs font-black uppercase text-brand-500">
-                    {simulationStep === 1 && "A conectar com a Estação de Saúde..."}
-                    {simulationStep === 2 && "A realizar leitura biométrica e ECG..."}
-                    {simulationStep === 3 && "A analisar indicadores e nivel de risco por IA..."}
-                  </p>
-                </div>
-              )}
-
-              {lastSimulatedReading && !simulationRunning && (
-                <div className="p-4 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 rounded-2xl space-y-2 text-xs">
-                  <div className="flex justify-between items-center">
-                    <span className="font-black text-emerald-800 dark:text-emerald-300 uppercase">Leitura Realizada!</span>
-                    {getRiskBadge(lastSimulatedReading.riskLevel)}
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 text-[11px] font-bold text-slate-700 dark:text-slate-300">
-                    <div>PA: {lastSimulatedReading.systolicBP}/{lastSimulatedReading.diastolicBP} mmHg</div>
-                    <div>FC: {lastSimulatedReading.heartRate} bpm</div>
-                    <div>SpO2: {lastSimulatedReading.spo2}%</div>
-                    <div>Glicemia: {lastSimulatedReading.glucose} mg/dL</div>
-                    <div>IMC: {lastSimulatedReading.bmi} kg/m²</div>
-                    <div>Temp: {lastSimulatedReading.temperature} °C</div>
-                  </div>
-                </div>
-              )}
-
-              <button
-                disabled={simulationRunning || !simulationEmployeeId}
-                onClick={handleRunSimulation}
-                className="w-full bg-brand-500 hover:bg-brand-600 text-white font-black p-3.5 rounded-xl text-xs uppercase tracking-widest transition-all flex items-center justify-center gap-2 shadow-sm disabled:opacity-50"
-              >
-                <Play size={14} /> Iniciar Medição Biométrica
-              </button>
             </div>
           </div>
         </div>

@@ -17,6 +17,7 @@ describe("envio de ficheiros (Supabase Storage via servidor)", () => {
     "u-ger": { role: "gerente" },
     "u-rh": { role: "rh" },
     "u-tec": { role: "tecnico" },
+    "u-vend": { role: "vendedor" },
     "u-fin": { role: "financeiro" },
     "u-off": { role: "admin", active: false },
   };
@@ -91,6 +92,15 @@ describe("envio de ficheiros (Supabase Storage via servidor)", () => {
   it("técnico pode enviar fotos de stock; financeiro pode enviar recibos", async () => {
     expect((await call("POST", "/api/files/upload", file("stock/c1/i1/1.jpg"), "tok-u-tec")).status).toBe(200);
     expect((await call("POST", "/api/files/upload", file("receipts/y.jpg"), "tok-u-fin")).status).toBe(200);
+  });
+
+  it("vendedor tem acesso de staff aos ficheiros gerais mas continua bloqueado nos sensíveis", async () => {
+    expect((await call("POST", "/api/files/upload", file("stock/c1/v1/1.jpg"), "tok-u-vend")).status).toBe(200);
+    expect((await call("POST", "/api/files/upload", file("connect_listings/c1/l2/1.jpg"), "tok-u-vend")).status).toBe(200);
+    expect((await call("POST", "/api/files/signed-url", { path: "client_requests/123_foto.jpg" }, "tok-u-vend")).status).toBe(200);
+    expect((await call("POST", "/api/files/upload", file("receipts/v.jpg"), "tok-u-vend")).status).toBe(403);
+    expect((await call("POST", "/api/files/upload", file("employees/e1/bi.pdf", { contentType: "application/pdf", dataBase64: Buffer.from("%PDF-1.4").toString("base64") }), "tok-u-vend")).status).toBe(403);
+    expect((await call("POST", "/api/files/upload", file("backups/b.json", { contentType: "application/json", dataBase64: Buffer.from("{}").toString("base64") }), "tok-u-vend")).status).toBe(403);
   });
 
   it("sem login só aceita o formulário público do portal", async () => {

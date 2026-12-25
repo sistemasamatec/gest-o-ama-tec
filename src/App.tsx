@@ -67,6 +67,7 @@ import {
   Truck,
 } from "lucide-react";
 import { lazyWithRetry } from "./lib/lazyWithRetry";
+import { evaluateInvoiceCancellation, isCreditNoteDocument } from "./lib/invoiceCancellation";
 import { DashboardSkeleton } from "./components/DashboardSkeleton";
 const Dashboard = lazyWithRetry(() => import("./components/Dashboard"), "Dashboard");
 const MyOSOfToday = lazyWithRetry(() => import("./components/MyOSOfToday"), "MyOSOfToday");
@@ -7258,23 +7259,40 @@ function App() {
               setActiveTab("invoices");
               if (reason !== undefined) {
                 const targetInv = invoices.find((i) => i.id === id);
+                const cancelCheck = evaluateInvoiceCancellation(targetInv, invoices);
+                if (!cancelCheck.allowed) {
+                  showToast(
+                    cancelCheck.errorMessage ||
+                      "Faturas emitidas/assinadas só podem ser anuladas com Nota de Crédito vinculada.",
+                    "error",
+                  );
+                  return;
+                }
+
+                const { cancellationNoteId, cancellationNumber } = cancelCheck;
+
                 const currentUid = currentUserData?.uid || user?.uid || (currentUserData as any)?.id || "";
                 const currentName = currentUserData?.name || user?.displayName || "Utilizador";
+                const cancelledAt = new Date().toISOString();
 
-                handleUpdate(id, {
+                const cancelPayload: Record<string, any> = {
                   status: "anulado",
                   cancellationReason: reason || "Anulação Manual",
-                  cancelledAt: new Date().toISOString(),
+                  cancelledAt,
                   cancelledBy: currentName,
                   cancelledByUid: currentUid,
-                }, true, "invoices");
+                };
+                if (cancellationNoteId) cancelPayload.cancellationNoteId = cancellationNoteId;
+                if (cancellationNumber) cancelPayload.cancellationNumber = cancellationNumber;
+
+                handleUpdate(id, cancelPayload, true, "invoices");
 
                 logAction(
                   "annul",
                   "invoices",
-                  `Fatura anulada: ${targetInv?.invoiceNo || id}. Motivo: ${reason || "Anulação Manual"}`,
+                  `Fatura anulada: ${targetInv?.invoiceNo || id}. Motivo: ${reason || "Anulação Manual"}${cancellationNumber ? ` | NC: ${cancellationNumber}` : ""}`,
                   targetInv,
-                  { ...targetInv, status: "anulado", cancellationReason: reason, cancelledAt: new Date().toISOString(), cancelledBy: currentName, cancelledByUid: currentUid },
+                  { ...targetInv, ...cancelPayload },
                   currentName
                 );
                 showToast("Fatura anulada com sucesso!");
@@ -8957,7 +8975,22 @@ function App() {
                 updatedAt: new Date().toISOString(),
               };
 
-              await addDoc(collection(db, "invoices"), finalNote);
+              const noteDocRef = await addDoc(collection(db, "invoices"), finalNote);
+              if (
+                isCreditNoteDocument(finalNote) &&
+                selectedInvoiceForNote?.id &&
+                !selectedInvoiceForNote.cancellationNoteId
+              ) {
+                try {
+                  await updateDoc(doc(db, "invoices", selectedInvoiceForNote.id), {
+                    cancellationNoteId: noteDocRef.id,
+                    cancellationNumber: invoiceNo,
+                    updatedAt: serverTimestamp(),
+                  });
+                } catch (linkErr) {
+                  console.warn("[Invoices] Não foi possível vincular NC na fatura original:", linkErr);
+                }
+              }
               await logAction(
                 "CREATE_NOTE",
                 "invoices",

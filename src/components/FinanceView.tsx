@@ -56,6 +56,7 @@ import {
   Bar,
   ReferenceLine,
 } from "recharts";
+import { evaluateInvoiceCancellation } from "../lib/invoiceCancellation";
 import {
   Transaction,
   Invoice,
@@ -448,6 +449,8 @@ export function FinanceView({
   loading,
 }: FinanceViewProps) {
   const { logAction } = useAudit();
+  const [cancelTargetInvoice, setCancelTargetInvoice] = useState<Invoice | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
   const [activeSubTab, setActiveSubTab] = useState<
     | "executivo"
     | "rentabilidade"
@@ -3284,14 +3287,8 @@ export function FinanceView({
                             inv.status !== "cancelado" && (
                               <button
                                 onClick={() => {
-                                  const reason = window.prompt(
-                                    "Motivo da anulação (obrigatório para conformidade fiscal):",
-                                  );
-                                  if (reason && reason.trim().length > 0) {
-                                    onDeleteInvoice(inv.id, reason.trim());
-                                  } else if (reason !== null) {
-                                    toast.error("O motivo da anulação é obrigatório por exigência fiscal.");
-                                  }
+                                  setCancelTargetInvoice(inv);
+                                  setCancelReason("");
                                 }}
                                 className="p-1.5 bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/40 rounded-lg transition-all shadow-sm"
                                 title="Anular Fatura"
@@ -5912,6 +5909,119 @@ export function FinanceView({
           </div>
         </section>
       ) : null}
+
+      {cancelTargetInvoice && (() => {
+        const check = evaluateInvoiceCancellation(cancelTargetInvoice, invoices);
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+              <div className="flex items-start gap-3">
+                <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                  check.allowed
+                    ? "bg-red-500/10 text-red-600 dark:text-red-400"
+                    : "bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                }`}>
+                  {check.allowed ? <XCircle size={20} /> : <AlertCircle size={20} />}
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                    {check.allowed ? "Anular Documento Fiscal" : "Nota de Crédito Obrigatória"}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Documento: <b>{cancelTargetInvoice.invoiceNumber || cancelTargetInvoice.invoiceNo || cancelTargetInvoice.id}</b>
+                  </p>
+                </div>
+              </div>
+
+              {!check.allowed ? (
+                <>
+                  <p className="text-xs text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-800/50 rounded-xl p-3 leading-relaxed">
+                    {check.errorMessage}
+                  </p>
+                  <div className="flex justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCancelTargetInvoice(null);
+                        setCancelReason("");
+                      }}
+                      className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      Fechar
+                    </button>
+                    {onAddCreditNote && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const target = cancelTargetInvoice;
+                          setCancelTargetInvoice(null);
+                          setCancelReason("");
+                          onAddCreditNote(target);
+                        }}
+                        className="px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold"
+                      >
+                        Emitir Nota de Crédito
+                      </button>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const trimmed = cancelReason.trim();
+                    if (!trimmed) {
+                      toast.error("O motivo da anulação é obrigatório por exigência fiscal.");
+                      return;
+                    }
+                    onDeleteInvoice(cancelTargetInvoice.id, trimmed);
+                    setCancelTargetInvoice(null);
+                    setCancelReason("");
+                  }}
+                  className="space-y-4"
+                >
+                  {check.cancellationNumber && (
+                    <p className="text-[11px] text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-800/50 rounded-xl px-3 py-2">
+                      Nota de Crédito vinculada: <b>{check.cancellationNumber}</b>
+                    </p>
+                  )}
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                      Motivo da anulação *
+                    </label>
+                    <textarea
+                      rows={3}
+                      required
+                      value={cancelReason}
+                      onChange={(e) => setCancelReason(e.target.value)}
+                      placeholder="Ex: Erro no NIF do cliente, duplicação de fatura..."
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 p-2.5 text-xs text-slate-900 dark:text-white outline-none focus:border-red-500"
+                    />
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCancelTargetInvoice(null);
+                        setCancelReason("");
+                      }}
+                      className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold"
+                    >
+                      Confirmar Anulação
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

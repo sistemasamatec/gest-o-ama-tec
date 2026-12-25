@@ -477,5 +477,25 @@ describe("Firestore rules — zones, zoneAnalytics e ineCommunes (só gestão)",
     );
     await assertSucceeds(getDoc(doc(managerDb, "ineCommunes/talatona")));
   });
+
+  it("reconhece papel guardado no campo profile (fallback de getUserRole)", async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "users/profile-mgr"), {
+        profile: "gerente",
+        companyId: "amatec",
+        active: true,
+      });
+      await setDoc(doc(ctx.firestore(), "zones/z-prof"), {
+        companyId: "amatec",
+        name: "Kilamba",
+        center: { lat: -8.995, lng: 13.256 },
+        radiusKm: 3,
+      });
+    });
+
+    const profMgrDb = testEnv.authenticatedContext("profile-mgr").firestore();
+    await assertSucceeds(getDoc(doc(profMgrDb, "zones/z-prof")));
+  });
 });
+
 
