@@ -442,3 +442,40 @@ describe("Firestore rules — invoices (hash, locked e anulação)", () => {
     );
   });
 });
+
+describe("Firestore rules — zones, zoneAnalytics e ineCommunes (só gestão)", () => {
+  it("bloqueia leitura/criação/edição por técnico/caixa e permite admin/gerente", async () => {
+    const techDb = testEnv.authenticatedContext("tech-1").firestore();
+    const cashierDb = testEnv.authenticatedContext("cashier-1").firestore();
+    const adminDb = testEnv.authenticatedContext("admin-1").firestore();
+    const managerDb = testEnv.authenticatedContext("manager-1").firestore();
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "zones/z1"), {
+        companyId: "amatec",
+        name: "Talatona",
+        center: { lat: -8.9189, lng: 13.1856 },
+        radiusKm: 3,
+      });
+      await setDoc(doc(ctx.firestore(), "ineCommunes/talatona"), {
+        companyId: "amatec",
+        communeName: "Talatona",
+      });
+    });
+
+    await assertFails(getDoc(doc(techDb, "zones/z1")));
+    await assertFails(updateDoc(doc(techDb, "zones/z1"), { name: "Alterado" }));
+    await assertFails(
+      setDoc(doc(cashierDb, "zones/z2"), { companyId: "amatec", name: "Nova" }),
+    );
+    await assertFails(getDoc(doc(techDb, "ineCommunes/talatona")));
+
+    await assertSucceeds(getDoc(doc(adminDb, "zones/z1")));
+    await assertSucceeds(updateDoc(doc(managerDb, "zones/z1"), { radiusKm: 5 }));
+    await assertSucceeds(
+      setDoc(doc(adminDb, "zoneAnalytics/a1"), { companyId: "amatec", zoneId: "z1" }),
+    );
+    await assertSucceeds(getDoc(doc(managerDb, "ineCommunes/talatona")));
+  });
+});
+

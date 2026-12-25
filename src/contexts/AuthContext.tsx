@@ -274,10 +274,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
               const parsed = JSON.parse(cachedUserStr);
               if (parsed && parsed.status !== "inactive") {
                 const masterRole = getMasterRoleForEmail(firebaseUser.email || parsed.email);
-                const parsedRole = normalizeRole(parsed.role || parsed.perfil || parsed.funcao);
+                const parsedRole = normalizeRole(parsed.role || parsed.perfil || parsed.funcao || parsed.profile);
                 setCurrentUserData({
                   ...parsed,
-                  role: masterRole || parsedRole || "tecnico",
+                  role: masterRole || parsedRole || (parsed.status === "active" ? "tecnico" : "pending"),
                   companyId: parsed.companyId || "amatec",
                   ...(masterRole === "admin" ? { isSuperAdmin: true } : {}),
                 } as AppUser);
@@ -310,7 +310,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           const snap = await getDocs(q);
           const matched = snap.docs.find((d) => {
             const data = d.data() || {};
-            return normalizeRole(data.role || data.perfil || data.funcao) !== undefined;
+            return normalizeRole(data.role || data.perfil || data.funcao || data.profile) !== undefined;
           }) || snap.docs[0];
           if (matched) {
             return matched.data() || null;
@@ -347,8 +347,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             const rawData = docSnapshot.data() || {};
             const emailToCheck = user.email || rawData.email || "";
             const masterRole = getMasterRoleForEmail(emailToCheck);
-            const rawParsedRole = normalizeRole(rawData.role || rawData.perfil || rawData.funcao);
-            const initialEffectiveRole: AppUser["role"] = masterRole || rawParsedRole || "pending";
+            const rawParsedRole = normalizeRole(rawData.role || rawData.perfil || rawData.funcao || rawData.profile);
+            // Contas legadas criadas antes do fluxo pending não têm campo role mas têm status "active".
+            // Contas novas ou explicitamente pendentes (role/status === "pending") permanecem bloqueadas.
+            const isLegacyActiveWithoutRole =
+              !rawParsedRole &&
+              rawData.status === "active";
+            const initialEffectiveRole: AppUser["role"] =
+              masterRole || rawParsedRole || (isLegacyActiveWithoutRole ? "tecnico" : "pending");
 
             const userData = {
               id: docSnapshot.id,
@@ -398,14 +404,15 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             }
 
             // Se o documento existir mas não tiver role (criado por regra self-create), tentar resolver por e-mail
-            if (!masterRole && !rawParsedRole && emailToCheck) {
+            if (!masterRole && !rawParsedRole && rawData.status !== "pending" && emailToCheck) {
               findExistingUserByEmail(emailToCheck).then((existingData) => {
                 if (cancelled || !existingData) return;
-                const matchedRole = normalizeRole(existingData.role || existingData.perfil || existingData.funcao);
-                if (matchedRole && matchedRole !== userData.role) {
+                const matchedRole = normalizeRole(existingData.role || existingData.perfil || existingData.funcao || existingData.profile);
+                if (matchedRole && matchedRole !== "pending" && matchedRole !== userData.role) {
                   const enrichedUser: AppUser = {
                     ...userData,
                     role: matchedRole,
+                    status: rawData.status === "inactive" ? "inactive" : "active",
                     name: rawData.name || existingData.name || userData.name,
                     companyId: rawData.companyId || existingData.companyId || "amatec",
                   };
@@ -533,8 +540,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                 const existingData = await findExistingUserByEmail(user.email);
                 if (cancelled) return;
                 if (existingData) {
-                  const matchedRole = normalizeRole(existingData.role || existingData.perfil || existingData.funcao);
-                  if (matchedRole) userRole = matchedRole;
+                  const matchedRole = normalizeRole(existingData.role || existingData.perfil || existingData.funcao || existingData.profile);
+                  if (matchedRole && matchedRole !== "pending") userRole = matchedRole;
                   if (existingData.name) userName = existingData.name;
                   if (existingData.companyId) resolvedCompanyId = existingData.companyId;
                 }
@@ -670,10 +677,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         if (cachedUserStr) {
           try {
             const parsed = JSON.parse(cachedUserStr);
-            const cachedRole = normalizeRole(parsed?.role || parsed?.perfil || parsed?.funcao);
+            const cachedRole = normalizeRole(parsed?.role || parsed?.perfil || parsed?.funcao || parsed?.profile);
             restoredUser = {
               ...parsed,
-              role: masterRole || cachedRole || "tecnico",
+              role: masterRole || cachedRole || (parsed?.status === "active" ? "tecnico" : "pending"),
               companyId: parsed?.companyId || "amatec",
               ...(masterRole === "admin" ? { isSuperAdmin: true } : {}),
             } as AppUser;

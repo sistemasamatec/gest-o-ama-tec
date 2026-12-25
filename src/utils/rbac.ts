@@ -53,7 +53,11 @@ export type Action =
 
 export const normalizeRole = (role?: unknown): UserRole | undefined => {
   if (typeof role !== 'string') return undefined;
-  const cleaned = role.trim().toLowerCase();
+  const cleaned = role
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
   const valid: UserRole[] = [
     'admin',
     'gerente',
@@ -92,7 +96,7 @@ export const canIssueCreditNotes = (role?: UserRole | string): boolean => {
 
 export const hasPermission = (user: AppUser | null, action: Action): boolean => {
   if (!user) return false;
-  const r = normalizeRole((user as any).role || (user as any).perfil || (user as any).funcao);
+  const r = normalizeRole((user as any).role || (user as any).perfil || (user as any).funcao || (user as any).profile);
   if (!r || r === 'pending') return false;
   if (r === 'admin') return true;
 

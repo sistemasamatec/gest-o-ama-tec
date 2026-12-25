@@ -2070,6 +2070,11 @@ export interface Zone {
   companyId?: string;
   branchId?: string;
   createdAt: string;
+  createdByUid?: string;
+  createdByName?: string;
+  updatedAt?: string;
+  updatedByUid?: string;
+  updatedByName?: string;
 }
 
 export interface ZoneAnalytics {
@@ -2085,17 +2090,24 @@ export interface ZoneAnalytics {
   averageServiceValue: number;
   isEligibleForReport: boolean;
   lastCalculatedAt: string;
+  matchedByGpsCount?: number;
+  matchedByTextCount?: number;
+  excludedOrdersCount?: number;
+  serviceOrdersCount?: number;
+  bookingsCount?: number;
+  schedulesCount?: number;
+  channelCounts?: Record<string, number>;
 }
 
 export interface IneCommuneData {
   id: string;
   communeName: string;
-  municipalityName: string;
-  provinceName: string;
-  socioEconomicClass: 'Alta' | 'Média-Alta' | 'Média' | 'Média-Baixa' | 'Baixa';
-  estimatedPopulation: number;
-  avgMonthlyIncomeKz: number;
-  housingTypePredominance: string;
+  municipalityName?: string;
+  provinceName?: string;
+  socioEconomicClass?: 'Alta' | 'Média-Alta' | 'Média' | 'Média-Baixa' | 'Baixa';
+  estimatedPopulation?: number;
+  avgMonthlyIncomeKz?: number;
+  housingTypePredominance?: string;
   notes?: string;
 }
 
